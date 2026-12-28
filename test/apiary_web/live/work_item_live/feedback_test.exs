@@ -295,13 +295,36 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
       |> render_submit(%{"comment" => "Keep the coupon field."})
 
       assert comments(view) == [
-               ["1", "“It has 16 digits.”", "Some have 19."],
+               ["3", "Shape", "Keep the coupon field."],
                ["2", "Spec", "Name the shops."],
-               ["3", "Shape", "Keep the coupon field."]
+               ["1", "“It has 16 digits.”", "Some have 19."]
              ]
 
       assert %{"marks" => [%{"n" => 1, "at" => "It has 16 digits."}]} =
                sentences(view, "work-item-tab-output-spec")
+
+      # The field, then the one line and the buttons, then all that grows with the comments,
+      # which a small window folds.
+      parts = ~w(stage unread send more comments)
+
+      assert view
+             |> render()
+             |> LazyHTML.from_document()
+             |> LazyHTML.query(
+               "#work-item-stage-gate-approve-go, " <>
+                 Enum.map_join(parts, ", ", &"#{@column}-#{&1}")
+             )
+             |> LazyHTML.attribute("id") ==
+               ~w(work-item-feedback-stage work-item-feedback-unread work-item-stage-gate-approve-go) ++
+                 ~w(work-item-feedback-send work-item-feedback-more work-item-feedback-comments)
+
+      assert has_element?(view, "#{@column}.q-fb-bar[phx-hook=FootBar]")
+
+      assert has_element?(
+               view,
+               "#{@column}-fold[aria-expanded=false][aria-controls=work-item-feedback-more]",
+               "3 comments"
+             )
 
       assert has_element?(view, "#work-item-tab-output-spec-comment .q-fb-n", "2")
       assert has_element?(view, "#{@column}-unread", "Approve leaves 3 comments unread.")
@@ -342,7 +365,7 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
       |> render_click()
 
       view |> form(@new, %{"text" => "Add the empty basket."}) |> render_submit()
-      assert List.last(comments(view)) == ["2", "Mockup", "Add the empty basket."]
+      assert hd(comments(view)) == ["2", "Mockup", "Add the empty basket."]
     end
 
     test "stay after a reload, and the person's other window follows; another member sees none",
@@ -401,7 +424,7 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
       refute has_element?(view, "#{form.(second)}-text")
 
       view |> form(form.(first), %{"text" => "Take 19 too."}) |> render_submit()
-      assert [["1", _place, "Take 19 too."], ["2", _other, "Which one?"]] = comments(view)
+      assert [["2", _other, "Which one?"], ["1", _place, "Take 19 too."]] = comments(view)
     end
 
     test "that a changed stage or work item refuses say so, by Add and by Save",
@@ -532,7 +555,7 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
       assert has_element?(view, "#work-item-tab-output-spec #{@new}", "Name the shops.")
       assert has_element?(view, change, "Take 19 too.")
       view |> form(@new, %{"text" => "Name the shops."}) |> render_submit()
-      assert [_first, ["2", "Spec", "Name the shops."]] = comments(view)
+      assert [["2", "Spec", "Name the shops."], _first] = comments(view)
 
       # Over a mockup, whose frame still takes the clicks.
       mockup = version(work_item, "mockup")
@@ -875,7 +898,7 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
 
       assert has_element?(view, "#{@proposal}[disabled]", "Approve")
       assert has_element?(view, "#{@send}[disabled]", "Send")
-      unfixed = "#work-item-step-unfixed-list-0-0"
+      unfixed = "#work-item-look-unfixed-list-0-0"
       assert has_element?(view, unfixed, "The total is wrong")
 
       # Another option: Send, and a click of Approve does nothing.
@@ -1206,7 +1229,7 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
       before = runs(work_item)
       view = open!(conn, scope, work_item, "/explore")
       assert has_element?(view, "#{@column}-questions-h", "Questions")
-      assert has_element?(view, "#{@column}-questions-h", "0 of 2 answered")
+      assert has_element?(view, "#{@column}-answered", "0 of 2 answered")
 
       send_feedback(
         view,
@@ -1214,7 +1237,7 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
         "#work-item-explore-questions-open-form"
       )
 
-      assert has_element?(view, "#{@column}-questions-h", "1 of 2 answered")
+      assert has_element?(view, "#{@column}-answered", "1 of 2 answered")
       assert has_element?(view, "#spend-dialog-title", "Send 1 answer and 1 comment?")
       confirm_spend(view)
       assert runs(work_item) == before + 1

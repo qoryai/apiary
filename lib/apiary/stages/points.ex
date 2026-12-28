@@ -102,8 +102,8 @@ defmodule Apiary.Stages.Points do
     do: %{"severity" => severity, "text" => text}
 
   # start_fix/1 is the fix of a round limit's point with `count` open findings where the
-  # escalation card shows the name of an entry in place of Accept as it is, in the calling
-  # process's locale. It names no button: the card's buttons say what each starts.
+  # accept button shows the name of an entry in place of Accept as it is, in the calling
+  # process's locale. It names no button: the buttons say what each starts.
   @doc false
   @spec start_fix(pos_integer) :: String.t()
   def start_fix(count),

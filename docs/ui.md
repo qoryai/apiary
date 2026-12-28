@@ -246,55 +246,60 @@ place:
   that stage passes on. Then, while the workspace has a trial process version, the field
   **Process version** for owners and admins (`process.edit`): "Current", chosen, or "Trial
   4". The line follows the pick: none where the act starts no run in Current. A
-  trial in which it starts none is not listed. Then the act's fields where it has them,
-  such as its note, and Cancel with the act's name. Focus goes to Cancel, not to the act's
-  button, so an Enter held down on the button that opened the dialog starts nothing. For a
+  trial in which it starts none is not listed. Then Cancel with the act's name. A note and
+  its ticks stay on the page, and the dialog does not repeat them. A Switch has a second
+  line, "Approvals after Explore no longer count.". Move back names the stage in its title,
+  "Move back to Shape?", or "Restart Build?" for the stage the work item is in. Focus goes
+  to Cancel, not to the act's button, so an Enter held down on the button that opened the dialog starts nothing. For a
   dialog whose first focus belongs on a field, set `focus` on
   `ApiaryWeb.SpendDialog.frame/1` to the field's id. Use a textarea or another control
   where Enter does not submit: Enter in a single-line input confirms the spend. Focus
   stays in the dialog; Cancel, Escape and a click outside close it, change nothing and
   keep what was typed on the page, and focus goes back to the button that opened it. An
   act that starts a run only in some states (Approve, Send at a gate, Accept as it is,
-  Move back, Switch, Check the harness again) opens the dialog only where it starts one,
-  and acts at once otherwise. Where an accept of an escalation starts a run of the stage, or
-  an entry whose workflow the stage then waits for, the card's button reads "Go on to" and
+  Move back, Check the harness again) opens the dialog only where it starts one, and acts
+  at once otherwise. A Switch always opens it, as does the accept of a review with an
+  unknown result: with no run to start, the dialog has only the line on what the act
+  changes. Where an accept of an escalation starts a run of the stage, or
+  an entry whose workflow the stage then waits for, the block's button reads "Go on to" and
   the name of that entry, from the process, else its workflow's name, and its dialog's
   title the button's words as a question: **Go on to Record demos** and "Go on to Record
   demos?" in place of **Accept as it is** and "Accept as it is?". Where the accept takes
   the stage to its gate, or the stage escalates again, the button stays **Accept as it
   is**. Where the next entry only runs after another in one run, as a review does, the
-  card has no accept, and the button that runs another round can name an earlier workflow.
+  block has no accept, and the button that runs another round can name an earlier workflow.
   The button under the points
   of "Your decision on Build" that runs another round names the workflow the round starts
   (`Apiary.Stages.starts_in/4`), with the note typed or without it: **Write acceptance
   checks again**, the loop's workflow, or the stage's first entry where the note starts
   the stage again. Its dialog's title, the button's words as a question ("Write
-  acceptance checks again?"), and its button follow the note typed there. Where the round
+  acceptance checks again?"), and its button follow that note too. Where the round
   starts no run, it reads **Run Build again**.
   A work item's page has one filled button at a time. While a red confirmation is open,
   Close work item's, a comment's Delete comment on the Thread tab, Cancel Build's on a
   run's line, or Remove link's in Details, its red button is that one: every other is plain
   until it closes, and opening one closes the others. The form of **Link a change request**
   in Details counts as one of them, with its **Link** filled. Where the stage offers only
-  another round (a question of a process that starts besides at take in, whose card has no
-  button; or the run's verdict escalated, the run stopped or a check failed, with no
+  another round (a question of a process that starts besides at take in, whose block has no
+  other button; or the run's verdict escalated, the run stopped or a check failed, with no
   switch, not paused, and every point a `run_again` point with no fix), the another-round
   button under the points of "Your decision on Build" is the filled button, and the
-  card's accept button, **Go on to** the entry or **Accept as it is**, is plain, as Move back is
+  accept button, **Go on to** the entry or **Accept as it is**, is plain, as Move back is
   (`ApiaryWeb.WorkItemLive.StageComponents.another_round_first?/1`). Elsewhere, as at a
-  round or return limit, the card's next step is the filled button and the another-round
+  round or return limit, the accept button is the filled button and the another-round
   button is plain. In the column of comments (below) the form that is open has the filled
   button, **Add** or **Save**, else **Add** of the field with the menu once it has text, else
   **Send** where it has something to send, else **Approve** where it is on. While the stage is
-  escalated the column has none, except on a tab without the block where the stage offers only
-  another round, and where the card has no accept button and the block's another-round button is
-  plain.
+  escalated the column has none, except on a tab without the block, and where the block has no
+  filled button.
   The Thread tab's **Comment** is plain where a stage action on the page is the filled
-  button: the card's next step, a button of the column of comments, the block's
-  another-round button, or Run Explore again or Confirm on the step card; it is filled where none
-  is. Where the block is on the page,
-  the card has no "Waits for you" line: the block lists the points. The block has the
-  points, the note and the button, and no output of the stage: the stage's tab shows those.
+  button: a button of the column of comments, the filled button of the block, or Run Explore
+  again or Confirm on the step card; it is filled where none is. Where the block is on the page,
+  the card has no "Waits for you" line: the block lists the points. On another tab, at
+  Explore, the card links to the block: "Waits for you: 2 points", or "Your decision on
+  Explore" where the block lists no point. The block has the points, the note, "Criteria
+  this note changes" and one row with every button that sends them, in this order, and no
+  output of the stage: the stage's tab shows those.
   An open finding in a point has no finding id. Below the points the block lists the
   findings that sent the work item back to the stage: the blocking findings still open of
   every return from the later stage that returned it last, on every target, each with its
@@ -303,27 +308,28 @@ place:
   ones as accepted by the member. If one was added or closed after the page was drawn,
   accept changes nothing and the page reads the stage again. A member's Move back is not
   such a return, and a paused stage lists none.
-  The note under the points has no hint.
-  The card of a stage that waits for a person has two controls: **Go on to** the entry or
-  **Accept as it is**, and **Move back**. Move back opens a menu of the
+  The note under the points has no hint. Under it are only buttons that send it, and every
+  button that sends it is there: the another-round button, **Go on to** the entry or
+  **Accept as it is**, and **Move back**. The row stays at the bottom of the window while the
+  block reaches below it. The stage's card has only the stage and its state, with no control.
+  Move back opens a menu of the
   earlier stages, nearest first, and last the escalated stage, "Build, from its first
   step", and picking one moves back to it. A first stage whose return names it has one
   option, the stage itself, and the button reads "Restart Explore". A first stage with no
-  such return has no Move back. Switch buttons show only where
+  such return has no Move back. Switch buttons, in the same row, show only where
   the stage offers a switch. **Close work item…** is in the work item's **More** menu, not
-  on the card.
+  in the block.
   A review whose verdict has a kind Qory Apiary does not know, such as
   `approve-with-conditions`, reads as `escalate`, and its block reads differently
   (`ApiaryWeb.WorkItemLive.StageComponents.review?/1`): the first line is "The review of
   Verify found 2 problems outside the acceptance criteria.", followed by "Answer question
   1, then click Send: Verify runs again on both." where a point needs an answer,
   each point its text and under it "To fix: …" or "Needs your answer: question 1" with the
-  question, and the last line, small, "The review sent the result
+  question, and under the points, small, "The review sent the result
   `approve-with-conditions`, which this Qory Apiary does not know, so Verify waits for
-  you." On the card, a line under **Accept as it is** reads "Verify counts as passed, and
-  these 2 problems stay open.", and one under **Move back** "The stage you pick starts
-  again, and the agent gets these 2 problems." Close keeps its question and its line "To
-  bring it back, use Take in again in the Backlog.".
+  you." The dialog of its accept says "Verify counts as passed, and these 2 problems stay
+  open." Close keeps its question and its line "To bring it back, use Take in again in the
+  Backlog.".
 
 - **A form is a page** of its section at a separate path, never a dialog over a list:
   Invite people, New machine, a policy's New rule and Edit rule,
@@ -2890,12 +2896,11 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        frame, such as Walkthrough, has a link to the newest version of each artifact. No
        output frame has the model families, the file count or the run: the list under the
        tab's attempts links the newest version of each artifact and its run; the version's
-       page lists the earlier ones. Verify's gate card has no list of outputs. It has **Look
-       at this before you merge** under its pull request line: "Sensitive areas:
-       dependencies, secrets", the names as the verification has them, then each point of
-       the verification, as formatted Markdown. Once a member approves, the change request
-       gets the same lines where the verification has criteria. With no area and no point
-       there is no heading.
+       page lists the earlier ones. At the gate, **Look at this before you merge** above the outputs has "Sensitive
+       areas: dependencies, secrets", the names as the verification has them, then each
+       point of the verification, as formatted Markdown (What a person reads before an
+       approval, below). Once a member approves, the change request gets the same lines
+       where the verification has criteria.
 
      A run of the step `prebuild` from before, a run of the queue that only built its
      target's environment image, built it in one session that `qory` started with no
@@ -3335,16 +3340,16 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   pauses its stage: the fault is in Qory, not in the work item
   (`Apiary.Stages.StopCause.paused?/1`). A run a member cancelled does not pause it. "Your
   decision on Build" then shows one line in place of the numbered point, "Paused: a
-  problem in Qory, not in this work item.", in every kind of workspace, and under it only
-  **Run Build again**: no note, no hint and no criteria. Its spend dialog has no note
-  either, and the round carries none, even where a request sends one
-  (`Apiary.Stages.resolve_escalation/5`). That round starts the loop again at round 1,
+  problem in Qory, not in this work item.", in every kind of workspace, and under it
+  **Run Build again**, above the note, as the round carries none, even where a request sends
+  one (`Apiary.Stages.resolve_escalation/5`). That round starts the loop again at round 1,
   with its full rounds, as Run Build again does after any escalation. The stage's
   label on its card, in the page's head and in the Work items list reads Paused in place
   of "Waits for a person", and so does the workflow's entry on the work item's Executions
   tab. The run reads stopped in the list of its runs, as do a shared run's line and its
   newest session with no report. The card has no "Waits for you" line, as the member has
-  no point; the rest of the card stays: Move back.
+  no point. Below **Run Build again** are the note, the criteria, the accept button and Move
+  back; with neither of the two buttons there is no note.
   Explore pauses by the same rule. On a harness shared with every workspace these
   escalations pause their stage too (`Apiary.Stages.StopCause.paused_stage?/2`): a failed
   check (`check_failed`), a run with no verdict, and a run that ended with an error,
@@ -4172,12 +4177,14 @@ gate or a question: that card keeps its form.
   the tab of the stage that wrote them take the comment, with the tick, for that gate, and
   the gate's card links that list: **Acceptance criteria**.
 - **The column** is in the stage's card, at the right of the page
-  (`Feedback.column/1`): **Questions** with "1 of 2 answered", each a link to its question;
-  **Decisions**, the ones the person changed; **Comments**, each with its place, **Change** and
-  **Delete**; and "Comment on Shape", the field of a comment on the stage. A text
-  edited in **Change** stays open while another field opens. A click on a place shows it, on its
-  stage's tab. The buttons are at the card's foot, and a card taller than the window scrolls
-  above them.
+  (`Feedback.column/1`). What a person does is first, and nothing that grows is above it:
+  "Comment on Shape", the field of a comment on the stage, one line, and **Approve** and
+  **Send**. The line is a reason that **Approve** is off, else "Approve leaves 3 comments
+  unread.", else "1 of 2 answered". Below the buttons are **Questions**, each a link to its
+  question; **Decisions**, the ones the person changed; and **Comments**, the newest first,
+  each with its place, **Change** and **Delete**. A text edited in **Change** stays open
+  while another field opens. A click on a place shows it, on its stage's tab. The card has
+  no scroll of its own.
 - **Send** says what it sends: "Send 2 answers and 3 comments". It counts the text typed in
   "Comment on Shape", a new comment being written at a place, and the comments that a reply of
   a person opened again. A text typed in **Change** and not saved is sent as typed, with its
@@ -4185,9 +4192,9 @@ gate or a question: that card keeps its form.
   reads no comments. Where one of these texts is refused, its field says why, and nothing is
   sent; any other refusal is above the buttons. At the gate of a stage that ran no agent, the text of "Comment on
   Review" goes to the next run as the note of the request for changes; a gate `none` has no
-  Send there, but for the answers to another process's questions. "Approve leaves 3 comments unread." under Approve counts the unsent
-  comments, and those sent from the gate that are still open. The line is not there while
-  the gate waits for a run that reads the comments.
+  Send there, but for the answers to another process's questions. "Approve leaves 3 comments
+  unread." counts the unsent comments, and those sent from the gate that are still open. The
+  line is not there while the gate waits for a run that reads the comments.
 - **Approve while questions wait.** Where the stage's run ended `passed`, recommends an
   option without a `proposal` for every open question, and the stage could be approved with
   no question open (`Apiary.Stages.on_answers/1`), a member who may approve has **Approve**
@@ -4195,16 +4202,18 @@ gate or a question: that card keeps its form.
   nothing else, it takes the place of **Send**: one click, with the dialog of an approval,
   saves the answers, approves the stage and starts the next one, with no new round. With
   another option, a note, a comment or a changed decision, **Send** shows and **Approve** is
-  off. Before the picks and after them, the card has what the gate's card shows of the
-  changes, in its order: what changed since the reader last looked, the changed acceptance
-  criteria, **What Qory changed**, and **Findings left unfixed**. At Explore it approves the
-  proposal: the card has **Findings left unfixed** before the picks too, and is then the one
-  at Confirm, with the tracks that the gate offers.
+  off. Before the picks and after them, the tab has what it has at the
+  gate (What a person reads before an approval, below). At Explore it approves the
+  proposal: the card is the one at Confirm, and the tracks that the gate offers are above the
+  field, and in a small window at the end of the page.
 - **Unsent comments** are the person's alone. They stay after a reload, in every window of
   theirs. After the stage moves on they stay on its tab, under **Comments not sent**, with
   **Delete** only.
-- **Under 1007px** the card is above the page, as every stage's card, and its foot does not
-  stay in sight. The field opens at its place there too.
+- **Under 1007px** the column is a bar at the foot of the window (`.q-fb-bar`, the hook
+  `FootBar`), above a phone's keyboard and its safe area: the field, which grows with its
+  text, the button "3 comments", which opens what is folded, the line, and the buttons. The
+  page ends above the bar, and a control that gets the focus stands above it. The card's
+  short lines are under the header, and **Details** is under the tab.
 
 In the Thread one Send is one entry, with each comment, its place and the replies to it. The
 text of "Comment on Review" at a stage that ran no agent is the note of the request for
@@ -4215,14 +4224,13 @@ changes there.
 At a gate or while questions wait, a person's comments go to the stage's next run (above). A
 note that goes to a stage's next run is written in
 **Move back** at the gate or while a stage waits for inputs, and under the points of "Your decision on
-Build" while a stage waits for a person, but for a paused stage, which has no note (a
-run that stopped on a fault in Qory, above). Under **Note**, each of these forms has the
+Build" while a stage waits for a person. Under **Note**, each of these forms has the
 group "Criteria this note changes" where the criteria are locked and the work item has
 acceptance criteria. The criteria are locked at a stage after the last stage, in the order
 of the process version, whose outputs list `acceptance-criteria`
 (`Apiary.Stages.NoteCriteria.locked?/2`); with no such stage they are locked nowhere. In
-the software factory that is Build and every stage after it: at Explore and Shape neither
-the forms nor the spend dialog show the group. The stage is the one whose run reads the
+the software factory that is Build and every stage after it: at Explore and Shape the
+forms do not show the group. The stage is the one whose run reads the
 note last: for Move back at the gate or while a stage waits for inputs, the stage picked in
 its list, so the group shows again when the list changes, with the note and the ticks kept; for an
 escalation's note, also with its Move back, the
@@ -4233,65 +4241,89 @@ stage is the last stage to read it. A request that sends ticks where the group i
 shown keeps none. The group is a `<fieldset>` with that `<legend>`, a hint, and one
 checkbox per criterion with no `removed`, in their order, labelled "AC-3 · " and the
 criterion's text (`ApiaryWeb.WorkItemLive.StageComponents.note_criteria/1`). The hint
-reads "The next run can change only the criteria you tick. Tick none if your note changes
-no criterion." where the act's run starts in a stage whose criteria are locked. Where it
-starts in an earlier stage whose criteria are not locked, that run can change every
-criterion, and the ticks limit the runs from the first stage after it, in the process's
-order, where the criteria are locked: the hint reads "From Build on, runs can change only
-the criteria you tick. Tick none if your note changes no criterion." It names the first
-locked stage in the process's order, even where the work item's track passes over that
-stage. Each spend dialog with the group reads the stage its act's run starts in as the act
-steps it (`Apiary.Stages.starts_in/4`, or `Apiary.Stages.accept_starts/1` for Accept as it
-is), so a stage a return or a move enters that passes on counts as the later stage the run
-starts in. The
-escalation's card has one note for all its acts, and its hint follows the stage that Move
+reads "The next run changes only the criteria you tick or ask to change in your note."
+where the act's run starts in a stage whose criteria are locked. Where it starts in an earlier stage whose criteria are not locked, that run can change every
+criterion, and the limit holds from the first stage after it, in the process's order,
+where the criteria are locked: the hint reads "From Build on, runs change only the
+criteria you tick or ask to change in your note." A criterion opens by a tick, by an
+answer, or by the member's note that asks for the change: a request for changes, a Move
+back, an escalation's note or a comment with a run; never by a comment on the change
+request. The hint names the first locked stage in the process's order, even where the work item's track passes over that
+stage. The escalation has one note for all its acts, and its hint follows the stage that Move
 back stands for: the return's stage, else the nearest earlier stage
-(`ApiaryWeb.WorkItemLive.Workflow.move_back_target/2`, which the line under Move back
-follows too). Each item of the Move back menu sends its stage. The menu ends with the
-escalated stage, "Build, from its first step"; where the return of a return limit names
+(`ApiaryWeb.WorkItemLive.Workflow.move_back_target/2`). Each item of the Move back menu sends
+its stage. The menu ends with the escalated stage, "Build, from its first step"; where the return of a return limit names
 that stage, Move back stands for it. A Move back to it enters the stage again at its first
 entry, round 1, where the criteria are locked when the boxes show, so the hint reads "The
-next run can change only the criteria you tick. Tick none if your note changes no
-criterion." Earlier stages keep their results, and nothing runs there. A
-Move back enters that stage as a person's move
+next run changes only the criteria you tick or ask to change in your note." Earlier
+stages keep their results, and nothing runs there. A Move back enters that stage as a person's move
 and runs it, so the hint reads that stage's lock from the process, with no other read, and
 a change of the note or of the ticks leaves it as it is. The hint holds for the other acts
 too: Run Build again starts its run in the escalated stage, and Accept as it is starts
 it there too, or, where the escalated stage's gate is `none` and passes it on, in a later
 stage, and those stages are locked wherever the boxes show, so the stage the hint names,
-or a later one, reads the ticks. A switch makes no choice on the card, so only its dialog
-shows its hint. Accept as it is that approves the escalated stage, at a gate `none` it
-passes, closes the note with that approval before any run reads it: its dialog shows no
-group, and the escalation keeps no ticks. The criteria are those of the newest version of
+or a later one, reads the ticks. The criteria are those of the newest version of
 `acceptance-criteria` `main` that no cancelled run wrote, and there are none when that
-version is a withdrawal. With no such criteria the group is not shown. Where the act opens
-the spend dialog, the dialog shows the group again under its note, with the boxes ticked
-as on the page, and its ticks are the ones the act keeps. The ticks go to the next run
-with the note (`criteria` in the run API's `notes`), until a run of the stage ends with a
-result, and never beyond the take in they were written in.
+version is a withdrawal. With no such criteria the group is not shown. The ticks go to the
+next run with the note (`criteria` in the run API's `notes`), until a run of the stage, for an
+accept of any stage, ends with a result, and never beyond the take in they were written in.
 
-## What Qory changed, on the gate card
+## What a person reads before an approval
 
-At a gate, the stage card lists under its outputs what runs changed since the last
-approval by a person at a gate with a person, of any stage of the take in, under the
-heading "What Qory changed" (`ApiaryWeb.WorkItemLive.GateChanges.note/1`). An approval at
-a gate `none` does not count, also where a member's **Accept as it is** wrote it. A run counts when its run of the queue was
-made after that approval, a withdrawn approval included. With no such approval in the take
-in, every run of the take in counts. A run a member cancelled counts for nothing
-(`Apiary.Stages.runs_since_approval/1`). So a later stage's gate does not list again a
-change a member approved at an earlier gate.
+At a gate, and while questions wait whose recommended options approve the stage, the tab of
+the stage starts with what to read, at the full width of the page
+(`ApiaryWeb.WorkItemLive.GateReading`). Each part is a frame, and one with nothing to say is
+not there:
+
+1. what runs changed since the reader last looked;
+2. **Look at this before you accept the work**: the areas and the points of the
+   verification, then a line for each kind of change a person asked for, "Changed on your
+   request: AC-2, AC-3", each a link to the criterion's row;
+3. **What Qory changed**;
+4. **Findings left unfixed**, those of the stages before with those of the stage. Explore's
+   gate has this part alone;
+5. "Verify needs the walkthrough", the required outputs that are missing;
+6. on a tab with a verification, a version of another stage that Approve records and no
+   frame shows;
+7. a line for each optional output that was not made, "Demo video · Optional, none".
+
+Then come the outputs, each with its version, how its check went and its marks in the
+caption. On another tab, the card links to the first part by its heading. A stage with no tab
+has the parts above the tabs.
+
+**A changed criterion** has its text and check once, in its row (`GateChanges.marked/1`):
+the words that went are struck through in red, the new ones green, with "Removed:" and
+"Added:" for a screen reader. Where less than half of the words stayed, the new text is
+there, with the old one folded under **Earlier**. A word ends at white space; in a script
+written without spaces, such as Han or Thai, each character is a word. Under the text is the
+mark of the version that changed this criterion last: "Changed on your request" and its like
+where that version links a person's note (`decision_id`), whether the note ticked the
+criterion or not, else "Changed by Qory", with "New" or "Removed" and the reason. The
+comparison is of the version that Approve records with the one a person approved last. The
+rows come in this order: not met, yours to judge, changed, new, removed, the rest. Where no
+frame of the tab has the criteria, the changed ones are a list in part 2, and those Qory
+changed in part 3.
+
+### What Qory changed
+
+The part lists what runs changed since the last approval by a person at a gate with a
+person, of any stage of the take in (`ApiaryWeb.WorkItemLive.GateChanges.note/1`). An
+approval at a gate `none` does not count, also where a member's **Accept as it is** wrote
+it. A run counts when its run of the queue was made after that approval, a withdrawn approval
+included. With no such approval in the take in, every run of the take in counts. A run a
+member cancelled counts for nothing (`Apiary.Stages.runs_since_approval/1`). So a later
+stage's gate does not list again a change a member approved at an earlier gate.
 
 A run records each change as a decided question whose `decision.changed` names the kind
 of change, such as `criterion` or `already_met`: any kind a module names, lower-case
 letters, digits and `_`. Each change has one line, the record's sentence, the decision's
 `reason`, such as "AC-3 was already met.". Where the question's `about` is an item of the
 acceptance criteria whose text or check differs between the version a person approved last
-and the newest version, "Earlier:" and "New:" follow (`GateChanges.compare/2`). Qory Apiary
-reads no kind's value: a kind it does not know shows as the others do, and the card has no
-words of its own for any kind. Each line links to the decision's row in the Decisions frame on the tab of the stage whose
+and the newest version, a link to the criterion's row follows. Qory Apiary reads no kind's
+value: a kind it does not know shows as the others do, with the record's sentence alone. Each line links to the decision's row in the Decisions frame on the tab of the stage whose
 run made it, `#work-item-tab-decisions-decision-<n>`, or
 `#work-item-explore-decisions-decision-<n>` on Explore's tab, `n` the question's number.
-Every reader sees the same list. With no change, the card shows nothing.
+Every reader sees the same list.
 
 A record, of any kind, links the version of the output its `about` names that its run
 pushed, as a person's note links a version (`Apiary.Explore.Questions.linked/1`).
@@ -4302,23 +4334,24 @@ delivers its type (`deliver` in the harness) and a process that starts besides a
 made it: Approve records the newest version of each artifact of such a type that a run of
 such processes made in the stage.
 
-## What runs changed since the reader last looked, on the gate card
+### What runs changed since the reader last looked
 
-At a gate, the stage card shows above its outputs what runs changed since the reader last
-saw the gate asking, under "Changed since you last looked". A reader who never saw it
-asking gets what changed since the last approval, under "Changed since Verify was last
-approved", or "Changed since you last looked" if they gave that approval
-(`Apiary.Stages.changes_since/4`, `Apiary.Stages.gate_mark/2`,
-`Apiary.Stages.mark_gate/2`, `ApiaryWeb.WorkItemLive.GateChanges.since/3`). Each run, of
-any of the work item's processes, that made a version that Approve records so has one
-sentence, and its "What changed" links to that version's page. The sentence follows the
-fact that the processes of the run answered, by their `start`: a conflict with the base,
-else a member's note, else failed checks. A run of a process that starts besides at take
-in that ran no session, and only merged the base, has one too. Else a run of a process has
-"Run 12 of Release.", with the process's name. A run with none of these has no sentence,
-and with no sentence there is no block. Under the sentences, the reader who approved the
-stage reads that the approval stays on record, and every reader that Approve also covers
-the change. The line about Approve is not there where change requests pass the gate.
+The first part is what runs changed since the reader last saw the gate asking, under
+"Changed since you last looked". The reader sees it asking where the page shows these parts,
+so the page on another tab leaves the list for later. A reader who never saw it asking gets
+what changed since the last approval, under "Changed since Verify was last approved", or
+"Changed since you last looked" if they gave that approval (`Apiary.Stages.changes_since/4`,
+`Apiary.Stages.gate_mark/2`, `Apiary.Stages.mark_gate/2`,
+`ApiaryWeb.WorkItemLive.GateChanges.since/3`). Each run, of any of the work item's
+processes, that made a version that Approve records so has one sentence, and its "What
+changed" links to that version's page. The sentence follows the fact that the processes of
+the run answered, by their `start`: a conflict with the base, else a member's note, else
+failed checks. A run of a process that starts besides at take in that ran no session, and
+only merged the base, has one too. Else a run of a process has "Run 12 of Release.", with
+the process's name. A run with none of these has no sentence, and with no sentence there is
+no block. Under the sentences, the reader who approved the stage reads that the approval
+stays on record, and every reader that Approve also covers the change. The line about
+Approve is not there where change requests pass the gate.
 
 ## The gate card where change requests pass the gate
 
@@ -4438,8 +4471,8 @@ click that waits reads "You asked for a run just now.", and there is no Take in.
 
 At a gate, a work item's More menu has **Move back…** over **Close work item…**, for a
 reader who may decide at the stage (`gate.approve`), where the process has an earlier stage
-(`ApiaryWeb.WorkItemLive.Workflow.gate_move?/1`). It opens, under the header where Close's
-question opens, the form that the stage card has while a stage waits for inputs: **Move back
+(`ApiaryWeb.WorkItemLive.Workflow.gate_move?/1`). It opens, above the tabs, the block "Your
+decision on Build" with the form that is there while a stage waits for inputs: **Move back
 to**, a list of the earlier stages, nearest first, **Note**, **Move back** and **Cancel**. The
 list has every earlier stage of the process, also one that the work item's track skips: a move
 to it runs it. Where the move starts a run, the spend dialog opens first. Move back… closes

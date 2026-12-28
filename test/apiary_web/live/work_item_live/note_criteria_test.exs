@@ -2,12 +2,11 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
   # The tick "Let the run change AC-n" on a comment at a gate, and the group "Criteria this
   # note changes" under the note of Move back
   # while a stage waits for inputs, and of an escalation: one box per live criterion of the
-  # work item's newest acceptance criteria, none without criteria. The spend dialog shows
-  # the boxes again, ticked as on the page, and the act keeps the dialog's ticks
-  # (`Apiary.Stages.NoteCriteria`). The group shows only where the criteria are locked:
+  # work item's newest acceptance criteria, none without criteria. The spend dialog
+  # repeats neither, and the act keeps the page's ticks (`Apiary.Stages.NoteCriteria`). The group shows only where the criteria are locked:
   # after Shape, the last stage whose outputs list them. An escalation whose run stopped on
-  # a fault in Qory pauses the stage: no note and no group, only a pause line and Run
-  # another round (`Apiary.Stages.StopCause.paused?/1`). Every state comes from real runs.
+  # a fault in Qory pauses the stage: a pause line and Run another round above the note
+  # (`Apiary.Stages.StopCause.paused?/1`). Every state comes from real runs.
   #
   # The fake changes the whole node (`ApiaryWeb.WorkflowFake.install/0`), so the module is
   # not async.
@@ -35,11 +34,11 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
   @workflows ~w(shape-a-ticket plan-the-build verify-a-ticket)
 
   @legend "Criteria this note changes"
-  @hint "The next run can change only the criteria you tick. Tick none if your note changes no criterion."
+  @hint "The next run changes only the criteria you tick or ask to change in your note."
 
   # The hint where the act's run starts in a stage whose criteria are not locked: that run
   # changes any criterion, and the ticks limit the runs from the first locked stage on.
-  @from_build "From Build on, runs can change only the criteria you tick. Tick none if your note changes no criterion."
+  @from_build "From Build on, runs change only the criteria you tick or ask to change in your note."
 
   setup_all do
     previous = WorkflowFake.install()
@@ -317,22 +316,20 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
     assert has_element?(view, "label[for='#{id}-ac-1']")
   end
 
-  # Confirms the spend dialog that the act opened: it shows the group with `ticked`, and
-  # Confirm sends `criteria`, or the boxes as they are for nil.
-  defp confirm!(view, ticked, criteria \\ nil) do
+  # Confirms the spend dialog that the act opened, which repeats neither the note nor the
+  # boxes of the page.
+  defp confirm!(view) do
     assert has_element?(view, "#spend-dialog")
-    assert has_element?(view, "fieldset#spend-dialog-criteria > legend", @legend)
-    assert boxes(view, "spend-dialog-criteria") == {@labels, ticked}
-
-    form = form(view, "#spend-dialog-form")
-    if criteria, do: render_submit(form, %{"criteria" => criteria}), else: render_submit(form)
+    refute has_element?(view, "#spend-dialog textarea")
+    refute has_element?(view, "#spend-dialog input[type=checkbox]")
+    view |> form("#spend-dialog-form") |> render_submit()
   end
 
   # A change of Move back's form while the stage waits for inputs, with `params` over what
   # the form holds.
   defp pick!(view, params), do: view |> form("#work-item-stage-move") |> render_change(params)
 
-  # A change of the escalation card's form, with `params` over what the form holds.
+  # A change of the form of an escalation's block, with `params` over what the form holds.
   defp escalation_change!(view, params),
     do: view |> form("#work-item-stage-escalation-form") |> render_change(params)
 
@@ -670,7 +667,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       })
       |> render_submit()
 
-      confirm!(view, ["ac-3"])
+      confirm!(view)
 
       assert %GateDecision{note: "Show the gift card total.", criteria: ["ac-3"]} =
                decision(work_item, :move)
@@ -761,7 +758,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
       pick!(view, %{"stage" => @build, "note" => note, "criteria" => ["ac-3"]})
       view |> form("#work-item-stage-move") |> render_submit()
-      confirm!(view, ["ac-3"])
+      confirm!(view)
 
       assert %WorkItem{stage_id: @build} = reload(work_item)
 
@@ -794,7 +791,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert_group(view, "work-item-stage-move-criteria")
     end
 
-    test "to Shape, the spend dialog shows no boxes and the move keeps none, even with hand-made ticks",
+    test "to Shape, the move keeps no ticks, even hand-made ones",
          %{conn: conn, scope: scope} do
       work_item = waiting_inputs!(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
@@ -809,9 +806,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
         "criteria" => ["ac-3"]
       })
 
-      assert has_element?(view, "#spend-dialog")
-      refute has_element?(view, "#spend-dialog-criteria")
-      view |> form("#spend-dialog-form") |> render_submit()
+      confirm!(view)
 
       assert %GateDecision{to_stage_id: @shape, criteria: []} = decision(work_item, :move)
     end
@@ -869,9 +864,10 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       # Move back's list opens on Shape, where the criteria are not locked.
       assert_group(view, id, @from_build)
 
-      # The boxes are under the points, outside the escalation card's form, which they
-      # name.
-      assert has_element?(view, "##{id}-ac-1[form='work-item-stage-escalation-form']")
+      # The note, the boxes and the buttons are one form in the block, and the stage's card
+      # has no control.
+      assert has_element?(view, "#work-item-needs #work-item-stage-escalation-form ##{id}-ac-1")
+      refute has_element?(view, "#work-item-stage :is(form, button, textarea)")
 
       view
       |> element("#work-item-stage-escalation-form")
@@ -881,15 +877,67 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
         "criteria" => ["ac-1"]
       })
 
-      confirm!(view, ["ac-1"])
+      confirm!(view)
 
       assert %Escalation{note: "Use the sale price.", criteria: ["ac-1"]} =
                Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
     end
 
+    test "the block: the points, the note, the criteria, then one row of buttons", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = escalated!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      block = view |> element("#work-item-needs") |> render()
+
+      at =
+        for part <- [
+              ~s(id="work-item-needs-points"),
+              ~s(id="work-item-stage-escalation-note"),
+              ~s(id="work-item-stage-escalation-criteria"),
+              "q-xp-needs-acts",
+              ~s(id="work-item-stage-escalation-another"),
+              ~s(id="work-item-stage-escalation-move")
+            ],
+            do: block |> :binary.match(part) |> elem(0)
+
+      assert at == Enum.sort(at)
+
+      refute has_element?(
+               view,
+               "#work-item-needs button[type=submit]:not(.q-xp-needs-acts *)"
+             )
+    end
+
+    test "the text and the ticks stay when the dialog is cancelled and when the page is read again",
+         %{conn: conn, scope: scope} do
+      work_item = escalated!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      typed = %{"note" => "Use the sale price.", "criteria" => ["ac-3"]}
+
+      stay = fn ->
+        assert has_element?(view, "#work-item-stage-escalation-note", "Use the sale price.")
+        assert boxes(view, "work-item-stage-escalation-criteria") == {@labels, ["ac-3"]}
+      end
+
+      view |> element("#work-item-stage-escalation-form") |> render_change(typed)
+      send(view.pid, {:stage_changed, work_item.id})
+      stay.()
+
+      view
+      |> element("#work-item-stage-escalation-form")
+      |> render_submit(Map.put(typed, "how", "another_round"))
+
+      assert has_element?(view, "#spend-dialog")
+      view |> element("#spend-dialog-cancel") |> render_click()
+      refute has_element?(view, "#spend-dialog")
+      stay.()
+    end
+
     # Cancel is shared by a comment's delete and Close work item…:
-    # it leaves the card's hint as it is.
-    test "Cancel of Close work item… leaves the card's hint", %{conn: conn, scope: scope} do
+    # it leaves the block's hint as it is.
+    test "Cancel of Close work item… leaves the block's hint", %{conn: conn, scope: scope} do
       work_item = escalated!(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
       id = "work-item-stage-escalation-criteria"
@@ -1018,14 +1066,25 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
                "#work-item-stage-escalation-stage[value='#{@shape}']"
              )
 
-      # The switch starts no run, as Build waits for the spec: it opens no spend dialog and
-      # acts at once, and the escalation keeps the note and the ticks of the page.
+      # The switch starts no run, as Build waits for the spec: its dialog has only what the
+      # switch undoes, and the escalation keeps the note and the ticks of the page.
       view
       |> form("#work-item-stage-escalation-form")
       |> put_submitter("#work-item-stage-escalation-switch-standard")
       |> render_submit()
 
-      refute has_element?(view, "#spend-dialog")
+      assert %Escalation{resolution: nil} =
+               Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
+
+      refute has_element?(view, "#spend-dialog-line")
+
+      assert has_element?(
+               view,
+               ~s|#spend-dialog[aria-describedby="spend-dialog-effect"] #spend-dialog-effect|,
+               ~r/^\s*Approvals after \w+ no longer count\.\s*$/
+             )
+
+      confirm!(view)
 
       assert %Escalation{resolution: :switch, note: ^note, criteria: ["ac-1"]} =
                Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
@@ -1110,7 +1169,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert %GateDecision{criteria: []} = decision(work_item, :request_changes)
     end
 
-    test "at an escalation of Explore, the note and the spend dialog show no group, and the note keeps none",
+    test "at an escalation of Explore, the note shows no group and keeps none",
          %{conn: conn, scope: scope} do
       # Explore's run stored acceptance criteria, then failed: Explore escalates.
       work_item =
@@ -1132,9 +1191,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       |> element("#work-item-stage-escalation-form")
       |> render_submit(%{"how" => "another_round", "note" => "Use the sale price."})
 
-      assert has_element?(view, "#spend-dialog-note")
-      refute has_element?(view, "#spend-dialog-criteria")
-      view |> form("#spend-dialog-form") |> render_submit()
+      confirm!(view)
 
       assert %Escalation{note: "Use the sale price.", criteria: []} =
                Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
@@ -1185,10 +1242,10 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       end_run(work_item, fn run, _registered -> json!(run, "verdict", verdict) end)
     end
 
-    # The card has one note for each of its acts, and its hint follows the stage Move
-    # back's list shows. Escalated at Verify, the list opens on Build, where the criteria
+    # The block has one note for each of its acts, and its hint follows the stage Move
+    # back stands for. Escalated at Verify, the list opens on Build, where the criteria
     # are locked; Shape is not locked, and the runs from Build on read the ticks.
-    test "the escalation's Move back to Shape names Build on the card and in its dialog",
+    test "the escalation's Move back to Shape names Build",
          %{conn: conn, scope: scope} do
       process!(scope, %{}, Map.delete(@verify_returns, "sequence"))
       work_item = at_verify!(scope, @escalate)
@@ -1210,14 +1267,13 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
         "note" => "Use the sale price."
       })
 
-      assert hint(view, "spend-dialog-criteria") == @from_build
-      confirm!(view, [], ["ac-1"])
+      confirm!(view)
       assert %WorkItem{stage_id: @shape, stage_state: :running} = reload(work_item)
     end
 
     # Escalated at Build, the list opens on Shape, the nearest earlier stage, where the
     # criteria are not locked.
-    test "the card opens with the hint of the stage its list shows",
+    test "the block opens with the hint of the stage its list shows",
          %{conn: conn, scope: scope} do
       work_item = escalated!(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
@@ -1227,7 +1283,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
     # Verify's run returns the work item to Shape once (limit 1); the second
     # changes-requested escalates at the return limit, and the list opens on Shape, the
     # return's stage, not on Build, the nearest one.
-    test "the card opens on the return's stage with its hint", %{conn: conn, scope: scope} do
+    test "the block opens on the return's stage with its hint", %{conn: conn, scope: scope} do
       changes = %{
         "verdict" => "changes-requested",
         "points" => [%{"text" => "The ticket names two prices.", "action" => "run_again"}]
@@ -1269,8 +1325,8 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert hint(view, "work-item-stage-escalation-criteria") == @from_build
     end
 
-    # The list is in the card's form, so each change sends the stage it shows.
-    test "a change of the ticks or of the note leaves the card's hint as it is",
+    # The block's form has the stage, so each change sends it.
+    test "a change of the ticks or of the note leaves the block's hint as it is",
          %{conn: conn, scope: scope} do
       work_item = escalated!(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
@@ -1282,7 +1338,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert hint(view, id) == shown
     end
 
-    test "the card keeps the hint of the stage picked when the page reads the work item again",
+    test "the block keeps the hint of the stage picked when the page reads the work item again",
          %{conn: conn, scope: scope} do
       process!(scope, %{}, Map.delete(@verify_returns, "sequence"))
       work_item = at_verify!(scope, @escalate)
@@ -1298,6 +1354,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert %WorkItem{stage_id: @verify, stage_state: :escalated} = work_item
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
       escalation_change!(view, %{"stage" => @build})
+      assert hint(view, "work-item-stage-escalation-criteria") == @hint
 
       view
       |> element("#work-item-stage-escalation-form")
@@ -1307,8 +1364,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
         "note" => "Use the sale price."
       })
 
-      assert hint(view, "spend-dialog-criteria") == @hint
-      confirm!(view, [], ["ac-1"])
+      confirm!(view)
       assert %WorkItem{stage_id: @build, stage_state: :running} = reload(work_item)
     end
 
@@ -1371,113 +1427,42 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       end)
     end
 
-    defp switch_dialog!(view) do
-      view
-      |> element("#work-item-stage-escalation-form")
-      |> render_submit(%{"switch" => "standard", "note" => "Use the sale price."})
-    end
-
-    # On Fast track Build escalated: Switch to Standard starts Shape, which writes the
-    # criteria.
-    test "a switch whose run starts in Shape names Build in its dialog",
+    # On Fast track Build escalated: Switch to Standard starts Shape. Its dialog has what
+    # starts and what the switch undoes, and the note goes with it.
+    test "a switch: its dialog has one line on the approvals, and it keeps the note",
          %{conn: conn, scope: scope} do
       work_item = on_fast_track!(scope, @escalate, %{}, %{}, %{})
       assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
-      switch_dialog!(view)
-      assert hint(view, "spend-dialog-criteria") == @from_build
-      confirm!(view, [], ["ac-1"])
+
+      view
+      |> element("#work-item-stage-escalation-form")
+      |> render_submit(%{"switch" => "standard", "note" => "Use the sale price."})
+
+      assert has_element?(
+               view,
+               "#spend-dialog-effect",
+               "Approvals after Explore no longer count."
+             )
+
+      assert has_element?(
+               view,
+               ~s|#spend-dialog[aria-describedby="spend-dialog-line spend-dialog-effect"]|
+             )
+
+      confirm!(view)
       assert %WorkItem{stage_id: @shape, stage_state: :running} = reload(work_item)
+
+      assert %Escalation{resolution: :switch, note: "Use the sale price."} =
+               Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
     end
 
-    # Explore writes the criteria and Shape does not, so they are locked at Shape too.
-    test "a switch whose run starts in a locked Shape keeps the hint",
-         %{conn: conn, scope: scope} do
-      outputs = %{"outputs" => [%{"type" => "acceptance-criteria", "required" => false}]}
-      work_item = on_fast_track!(scope, @escalate, outputs, %{"outputs" => []}, %{})
-      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
-      switch_dialog!(view)
-      assert hint(view, "spend-dialog-criteria") == @hint
-      confirm!(view, [], ["ac-1"])
-      assert %WorkItem{stage_id: @shape, stage_state: :running} = reload(work_item)
-    end
-
-    test "Move back while a stage waits for inputs keeps the hint in its dialog",
-         %{conn: conn, scope: scope} do
-      work_item = waiting_inputs!(scope)
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
-      pick!(view, %{"stage" => @build})
-
-      view
-      |> form("#work-item-stage-move", %{"stage" => @build, "note" => "Use the sale price."})
-      |> render_submit()
-
-      assert hint(view, "spend-dialog-criteria") == @hint
-    end
-
-    test "Run another round keeps the hint in its dialog", %{conn: conn, scope: scope} do
-      work_item = escalated!(scope)
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
-
-      view
-      |> element("#work-item-stage-escalation-form")
-      |> render_submit(%{"how" => "another_round", "note" => "Use the sale price."})
-
-      assert hint(view, "spend-dialog-criteria") == @hint
-    end
-
-    # Build's second entry runs on Accept as it is.
-    test "Accept as it is keeps the hint in its dialog", %{conn: conn, scope: scope} do
-      process!(scope, %{
-        "sequence" => [%{"workflow" => "plan-the-build"}, %{"workflow" => "verify-a-ticket"}]
-      })
-
-      work_item = escalated!(scope)
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
-
-      view
-      |> element("#work-item-stage-escalation-form")
-      |> render_submit(%{"how" => "accept", "note" => "Use the sale price."})
-
-      assert hint(view, "spend-dialog-criteria") == @hint
-    end
-
-    # Escalated at Verify, the work item moves back to Shape: the hint names Build, the
-    # first stage from Shape on where the criteria are locked, not Verify.
-    test "Move back from Verify to Shape names Build", %{conn: conn, scope: scope} do
-      process!(scope, %{}, Map.delete(@verify_returns, "sequence"))
-      work_item = at_verify!(scope, @escalate)
-      assert %WorkItem{stage_id: @verify, stage_state: :escalated} = work_item
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
-      escalation_change!(view, %{"stage" => @shape})
-      assert hint(view, "work-item-stage-escalation-criteria") == @from_build
-
-      view
-      |> element("#work-item-stage-escalation-form")
-      |> render_submit(%{
-        "how" => "move_back",
-        "stage" => @shape,
-        "note" => "Use the sale price."
-      })
-
-      assert hint(view, "spend-dialog-criteria") == @from_build
-    end
-
-    # Build's gate is `none`: Accept as it is approves Build, which closes the note before
-    # Verify's run starts, so the ticks would limit no run.
-    test "Accept as it is that passes a gate none shows no boxes and keeps no ticks",
-         %{conn: conn, scope: scope} do
+    # Build's gate is `none`: Accept as it is approves Build and starts Verify's run, which
+    # reads the note and its ticks, as an accepted note stays open for the take in.
+    test "Accept as it is that passes a gate none keeps the ticks for the next stage's run",
+         %{scope: scope} do
       process!(scope, %{"gate" => %{"kind" => "none"}}, %{"inputs" => []})
       work_item = escalated!(scope)
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
-
-      view
-      |> element("#work-item-stage-escalation-form")
-      |> render_submit(%{"how" => "accept", "note" => "Use the sale price."})
-
-      assert has_element?(view, "#spend-dialog")
-      refute has_element?(view, "#spend-dialog-criteria")
 
       # An id that is not a live criterion is refused, as for every act.
       assert {:error, {:invalid, :criteria}} =
@@ -1492,17 +1477,33 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
           expect_stage: @build
         )
 
-      assert %Escalation{id: escalation_id, resolution: :accept, criteria: []} =
+      assert %Escalation{id: escalation_id, resolution: :accept, criteria: ["ac-1"]} =
                Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
 
       work_item = reload(work_item)
       assert %WorkItem{stage_id: @verify, stage_state: :running} = work_item
 
-      # An accept stays for the take in: Verify's run reads it, with no ticks.
+      # Verify's run reads the note with its ticks.
       escalation = Repo.get!(Escalation, escalation_id)
 
-      assert [%{resolution: :accept, criteria: []}] =
+      assert [%{resolution: :accept, criteria: ["ac-1"]}] =
                Enum.filter(Stages.notes(work_item), &(&1.id == escalation.public_id))
+
+      # Verify's run delivers on the ticks. They stay used after a move back to Build, whose
+      # runs all started before the accept.
+      work_item =
+        end_run!(work_item, fn run, _registered ->
+          json!(run, "verdict", %{"verdict" => "passed"})
+        end)
+
+      assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
+
+      {:ok, work_item} =
+        Stages.move(scope, work_item, @build, "Only fix the typo.", expect_stage: @verify)
+
+      assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
+      criteria = for %{criteria: ticks} <- Stages.notes(work_item), do: ticks
+      assert criteria == [[], []]
     end
   end
 
@@ -1853,7 +1854,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       refute has_element?(view, "#run-announcer", "Run failed")
     end
 
-    test "on Qory's harness: a pause line and Run another round, which sends no note",
+    test "on Qory's harness: a pause line, Run another round, which sends no note, then the note",
          %{conn: conn, scope: scope} do
       work_item = harness_stopped!(scope, :qory)
       assert %Escalation{cause: :run_stopped} = escalation!(work_item)
@@ -1861,15 +1862,24 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
       assert has_element?(view, "#work-item-needs-paused", @pause_line)
       refute has_element?(view, "#work-item-needs-points")
-      refute has_element?(view, "#work-item-stage-escalation-note")
-      refute has_element?(view, "#work-item-stage-escalation-criteria")
-      refute render(view) =~ "The agent reads your note the next time it works on this work item."
       assert has_element?(view, "#work-item-stage-escalation-another", "plan-the-build again")
 
-      # A paused stage keeps Run another round plain, and its card has no next step.
+      # Only Move back, below the note, sends it.
+      block = view |> element("#work-item-needs") |> render()
+
+      at =
+        for id <- ~w(work-item-needs-paused work-item-stage-escalation-another
+                     work-item-stage-escalation-note work-item-stage-escalation-criteria
+                     work-item-stage-escalation-move),
+            do: block |> :binary.match(~s(id="#{id}")) |> elem(0)
+
+      assert at == Enum.sort(at)
+      refute has_element?(view, ".q-xp-needs-acts #work-item-stage-escalation-another")
+
+      # A paused stage keeps Run another round plain, and has no other next step.
       assert filled(view) == []
 
-      # The rail card stays as it is, but for the stage's label; the head says it too.
+      # The rail card has the stage's label; the head says it too.
       assert has_element?(view, "#work-item-stage-state", "Paused")
       refute has_element?(view, "#work-item-stage-state", "Waits for a person")
       assert has_element?(view, "#work-item-head-stage-status", "Build · Paused")
@@ -1883,8 +1893,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert [row] = fold_rows(view)
       assert row =~ "plan-the-build · review round 1 · stopped"
 
-      # A note and ticks sent by hand go nowhere: the dialog has neither, and the round
-      # carries no note.
+      # The round carries neither the note nor the ticks of the form.
       view
       |> element("#work-item-stage-escalation-form")
       |> render_submit(%{
@@ -1893,10 +1902,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
         "criteria" => ["ac-1"]
       })
 
-      assert has_element?(view, "#spend-dialog")
-      refute has_element?(view, "#spend-dialog-note")
-      refute has_element?(view, "#spend-dialog-criteria")
-      view |> form("#spend-dialog-form") |> render_submit()
+      confirm!(view)
 
       assert %Escalation{resolution: :another_round, note: nil, criteria: []} =
                Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
@@ -1940,6 +1946,46 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
                Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
     end
 
+    test "at Explore on another tab, the card has only the link to the block",
+         %{conn: conn, scope: scope} do
+      work_item =
+        scope |> taken_in_fixture() |> harness!(:qory) |> end_run!(nil, @harness_invalid)
+
+      assert %WorkItem{stage_id: @explore, stage_state: :escalated} = work_item
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/thread")
+
+      refute has_element?(view, "#work-item-needs")
+      refute has_element?(view, "#work-item-stage :is(form, button, textarea)")
+
+      assert has_element?(
+               view,
+               ~s|#work-item-stage a[href="#{page(scope, work_item.number)}/explore#work-item-needs"]|,
+               "Your decision on Explore"
+             )
+    end
+
+    test "at Explore on another tab, a member who may not decide gets no link to the block",
+         %{scope: scope} do
+      document = Processes.default_document("software")
+      gate = %{"kind" => "person", "approvers" => %{"members" => [scope.user.id]}}
+
+      stages =
+        for stage <- document["stages"],
+            do: if(stage["id"] == @explore, do: Map.put(stage, "gate", gate), else: stage)
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, %{document | "stages" => stages})
+
+      work_item =
+        scope |> taken_in_fixture() |> harness!(:qory) |> end_run!(nil, @harness_invalid)
+
+      %{user: other} = Apiary.OrganisationsFixtures.member_fixture(scope, :member)
+      conn = log_in_user(build_conn(), other)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/thread")
+
+      assert has_element?(view, "#work-item-stage-state", "Paused")
+      refute has_element?(view, "#work-item-stage-decision")
+    end
+
     test "on Qory's harness after the run pushed a verdict: paused all the same",
          %{conn: conn, scope: scope} do
       work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
@@ -1969,7 +2015,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert has_element?(view, "#work-item-needs-paused", @pause_line)
-      refute has_element?(view, "#work-item-stage-escalation-note")
+      assert has_element?(view, "#work-item-stage-escalation-note")
       assert has_element?(view, "#work-item-stage-state", "Paused")
       assert has_element?(view, "#work-item-record-fold", "stopped")
     end
@@ -1980,7 +2026,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
       assert has_element?(view, "#work-item-needs-paused", @pause_line)
       refute has_element?(view, "#work-item-needs-points")
-      refute has_element?(view, "#work-item-stage-escalation-note")
+      assert has_element?(view, "#work-item-stage-escalation-note")
       assert has_element?(view, "#work-item-stage-state", "Paused")
     end
 
@@ -2042,7 +2088,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
       assert has_element?(view, "#work-item-needs-paused", @pause_line)
       refute has_element?(view, "#work-item-needs-points")
-      refute has_element?(view, "#work-item-stage-escalation-note")
+      assert has_element?(view, "#work-item-stage-escalation-note")
       assert has_element?(view, "#work-item-stage-state", "Paused")
     end
 
@@ -2368,7 +2414,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert has_element?(view, "#work-item-needs-paused", @pause_line)
       refute has_element?(view, "#work-item-needs-points")
       refute render(view) =~ @escalated_point
-      refute has_element?(view, "#work-item-stage-escalation-note")
+      assert has_element?(view, "#work-item-stage-escalation-note")
       assert has_element?(view, "#work-item-stage-state", "Paused")
 
       # Run again starts the stage's workflow again, with no note.
@@ -2588,7 +2634,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
         assert has_element?(view, "#work-item-needs-paused", @pause_line)
         refute render(view) =~ point
-        refute has_element?(view, "#work-item-stage-escalation-note")
+        assert has_element?(view, "#work-item-stage-escalation-note")
         assert has_element?(view, "#work-item-stage-escalation-another", "plan-the-build again")
         assert has_element?(view, "#work-item-stage-escalation-move")
         assert has_element?(view, "#work-item-stage-state", "Paused")

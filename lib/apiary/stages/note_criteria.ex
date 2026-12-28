@@ -5,7 +5,7 @@ defmodule Apiary.Stages.NoteCriteria do
   # person ticked. The run API sends them with the note, until a run of the stage ends
   # with a result and within the take in the note was written in
   # (`Apiary.Stages.notes/1`), and a consumer lets the next run change only those
-  # criteria.
+  # criteria, the ones an answer opens and the ones the note itself asks to change.
   #
   # The criteria a person can tick are the live ones, those with no `removed`, of the
   # newest acceptance criteria of the work item: the newest version of

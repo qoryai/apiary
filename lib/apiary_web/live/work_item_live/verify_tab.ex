@@ -22,7 +22,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   alias ApiaryWeb.SourceComponents
   alias ApiaryWeb.TargetComponents
   alias ApiaryWeb.WorkItemComponents
-  alias ApiaryWeb.WorkItemLive.Feedback
+  alias ApiaryWeb.WorkItemLive.{Feedback, GateChanges}
 
   # The types whose versions are a scenario's film or pictures.
   @media ~w(demo-video screenshot)
@@ -353,14 +353,27 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   attr :feedback, :map, default: nil, doc: "`ApiaryWeb.WorkItemLive.Feedback.comment_button/1`"
   attr :version, :string, default: nil, doc: "the public id of the criteria's version"
   attr :frame, :string, default: nil, doc: "the DOM id of the output's frame"
+  attr :changes, :list, default: [], doc: "`GateChanges.marked/1` of the version, at its gate"
 
   @doc false
   # criteria_body/1 is the frame of the acceptance criteria: the summary, then the table of
-  # the criteria, Id, Criterion and Check, in the document's order, each id in upper case;
+  # the criteria, Id, Criterion and Check, in the document's order, but for `changes`, those
+  # that an approval would cover, which come first (`change_rank/1`), each with its changed
+  # words and its mark; each id in upper case;
   # a removed criterion with its text struck through, the badge Removed and the reason,
   # and its check muted. Under 640 px the check moves under the criterion. Each row's DOM id
   # ends in the criterion's id, which an About line links to.
   def criteria_body(assigns) do
+    changes = Map.new(assigns.changes, &{&1.id, &1})
+
+    assigns =
+      assign(assigns,
+        rows:
+          assigns.criteria.criteria
+          |> Enum.map(&{&1, changes[&1.id]})
+          |> Enum.sort_by(fn {_criterion, change} -> change_rank(change) end)
+      )
+
     ~H"""
     <div id={@id} class="grid gap-4">
       <div :if={@criteria.summary} id={"#{@id}-summary"} class="text-[14px]/6">
@@ -384,16 +397,20 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
             </tr>
           </thead>
           <tbody id={"#{@id}-rows"}>
-            <tr :for={criterion <- @criteria.criteria} id={"#{@id}-#{criterion.id}"}>
+            <tr :for={{criterion, change} <- @rows} id={"#{@id}-#{criterion.id}"}>
               <td class={["whitespace-nowrap font-medium", criterion.removed && "text-muted"]}>
                 {shown_id(criterion.id)}
               </td>
               <td class="whitespace-normal">
-                <div class={criterion.removed && "text-muted line-through"}>
+                <div :if={!change} class={criterion.removed && "text-muted line-through"}>
                   <WorkItemComponents.run_text value={criterion} key={:text} />
                 </div>
+                <div :if={change} class="wrap-anywhere">
+                  <p><GateChanges.marked_words words={change.text} /></p>
+                  <GateChanges.change_lines id={"#{@id}-#{criterion.id}"} change={change} />
+                </div>
                 <div
-                  :if={criterion.removed}
+                  :if={criterion.removed && !change}
                   class="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px]/5 text-muted"
                 >
                   <.badge>{gettext("Removed")}</.badge>
@@ -401,7 +418,10 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
                     <WorkItemComponents.run_text value={criterion} key={:removed} />
                   </div>
                 </div>
-                <div :if={criterion.check} class="q-to-sm mt-1 text-[12.5px]/5 text-muted">
+                <div
+                  :if={criterion.check && !check_with?(change)}
+                  class="q-to-sm mt-1 text-[12.5px]/5 text-muted"
+                >
                   {criterion.check}
                 </div>
               </td>
@@ -409,7 +429,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
                 "q-from-sm whitespace-normal text-[13px]/5",
                 criterion.removed && "text-muted"
               ]}>
-                {criterion.check}
+                {if !check_with?(change), do: criterion.check}
               </td>
               <td :if={@feedback} class="q-fb-cell">
                 <Feedback.comment_button
@@ -430,6 +450,10 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
     </div>
     """
   end
+
+  # Whether a changed criterion's check is with its change, or gone with the criterion.
+  defp check_with?(nil), do: false
+  defp check_with?(change), do: change.check != nil or change.kind == :removed
 
   attr :id, :string, required: true
 
@@ -459,14 +483,21 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   attr :criteria_version, :string, default: nil, doc: "the public id of the newest criteria"
   attr :frame, :string, default: nil, doc: "the DOM id of the output's frame"
 
+  attr :changes, :list,
+    default: [],
+    doc: "`GateChanges.marked/1` of the newest criteria, at the stage's gate"
+
   @doc false
   # verification_body/1 is the verification frame's body: who accepted the escalation, then
   # each target's film and list (`verified/1`), with several under the target's name. The
-  # row of the criterion `linked` is highlighted, in one of them (`linked/3`).
+  # row of the criterion `linked` is highlighted, in one of them (`linked/3`). A changed
+  # criterion that no list has, such as a removed one, has its row in the first.
   def verification_body(assigns) do
     several? = length(assigns.verifications) > 1
 
     linked = linked(assigns.verifications, assigns.linked, assigns.linked_target)
+    first = List.first(assigns.verifications)
+    listed = for v <- assigns.verifications, row <- v.rows, do: row.criterion
 
     assigns =
       assign(assigns,
@@ -475,7 +506,12 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
             %{
               id: if(several?, do: "#{assigns.id}-#{target_key(verification)}", else: assigns.id),
               verification: verification,
-              linked: if(verification == linked, do: assigns.linked)
+              linked: if(verification == linked, do: assigns.linked),
+              unlisted:
+                if(verification == first,
+                  do: for(%{id: id} <- assigns.changes, id not in listed, do: unlisted_row(id)),
+                  else: []
+                )
             }
           end,
         several?: several?
@@ -499,9 +535,24 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
         feedback={@feedback}
         criteria_version={@criteria_version}
         frame={@frame}
+        changes={@changes}
+        unlisted={shown.unlisted}
       />
     </div>
     """
+  end
+
+  # The row of a criterion with no result.
+  defp unlisted_row(id),
+    do: %{criterion: id, state: nil, evidence: nil, stand_ins: [], proof: []}
+
+  @doc false
+  # row_id/3 is the DOM id of the row of `criterion` in the lists that `verification_body/1`
+  # draws of `verifications` under the DOM id `id`: the first that has it, else the first.
+  @spec row_id(String.t(), [map], String.t()) :: String.t()
+  def row_id(id, [first | rest] = verifications, criterion) do
+    result = linked(verifications, criterion, nil) || first
+    "#{if(rest == [], do: id, else: "#{id}-#{target_key(result)}")}-matrix-#{criterion}"
   end
 
   @doc false
@@ -533,10 +584,14 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   attr :feedback, :map, required: true
   attr :criteria_version, :string, required: true
   attr :frame, :string, required: true
+  attr :changes, :list, required: true
+  attr :unlisted, :list, required: true
 
   # A target's result: its film (`Verification.film/1`), where the proof has one, then each
   # criterion of the matrix, those that are not met first, then those for a person to
-  # judge, then those that are met, each group in the matrix's order: its id in upper case
+  # judge, then `changes`, those that an approval would cover (`change_rank/1`), each with
+  # its changed words and its mark, then those that are met, each group in the matrix's
+  # order: its id in upper case
   # and its text from the newest acceptance criteria, its state, and a link to each moment
   # of the film that shows it. Its observed line shows where it has no moment or is not met.
   # A met row whose every check used a stand-in for an outside system says so in its badge,
@@ -554,13 +609,18 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   defp verified(assigns) do
     %{verification: verification, linked: linked, opening: opening} = assigns
     film = Verification.film(verification)
+    changes = Map.new(assigns.changes, &{&1.id, &1})
 
     rows =
-      for row <- Enum.sort_by(verification.rows, &rank(&1.state)) do
+      for row <-
+            Enum.sort_by(verification.rows ++ assigns.unlisted, fn row ->
+              rank(row.state, changes[row.criterion])
+            end) do
         moments = Verification.moments(row, film)
 
         Map.merge(row, %{
           answer: assigns.answers[{verification.version.public_id, row.criterion}],
+          change: changes[row.criterion],
           moments: moments,
           files:
             row.proof
@@ -626,11 +686,15 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
           aria-current={row.criterion == @linked && "true"}
         >
           <p id={"#{@id}-matrix-#{row.criterion}-criterion"} class="min-w-0 text-[14px]/6">
-            <.criterion id={row.criterion} criteria={@verification.criteria} />
+            <.criterion
+              id={row.criterion}
+              criteria={@verification.criteria}
+              change={row.change}
+            />
           </p>
           <div class="q-verify-result">
             <div class="q-verify-state">
-              <.state_badge state={row.state} stand_ins={row.stand_ins} />
+              <.state_badge :if={row.state} state={row.state} stand_ins={row.stand_ins} />
               <.link
                 :if={row.answer}
                 id={"#{@id}-matrix-#{row.criterion}-answer"}
@@ -665,9 +729,14 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
             </div>
           </div>
           <div
-            :if={observed?(row) or row.stand_ins != []}
+            :if={observed?(row) or row.stand_ins != [] or row.change}
             class="q-verify-observed min-w-0 text-[13px]/5 text-muted"
           >
+            <GateChanges.change_lines
+              :if={row.change}
+              id={"#{@id}-matrix-#{row.criterion}"}
+              change={row.change}
+            />
             <div :if={observed?(row)} id={"#{@id}-matrix-#{row.criterion}-observed"}>
               <WorkItemComponents.run_text value={row} key={:evidence} />
             </div>
@@ -708,9 +777,16 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   defp target_words(%{target: %{name: name}}), do: name
   defp target_words(_verification), do: WorkItemComponents.output_heading("verification")
 
-  defp rank(:not_met), do: 0
-  defp rank(:met), do: 2
-  defp rank(_person), do: 1
+  # The place of a row by its state, a changed one after those for a person to judge.
+  defp rank(:not_met, _change), do: 0
+  defp rank(state, change) when state in [:met, nil], do: 2 + change_rank(change)
+  defp rank(_person, _change), do: 1
+
+  # The place of a criterion by its change: changed, new, removed, then the rest.
+  defp change_rank(%{kind: :added}), do: 1
+  defp change_rank(%{kind: :removed}), do: 2
+  defp change_rank(%{}), do: 0
+  defp change_rank(nil), do: 3
 
   attr :id, :string, required: true
   attr :film, :map, required: true, doc: "`Verification.film/1`"
@@ -822,9 +898,17 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
 
   attr :id, :string, required: true
   attr :criteria, :map, default: nil
+  attr :change, :map, default: nil
 
   # A criterion of the matrix: its id in upper case, then its text from
-  # the newest acceptance criteria, where they have that id.
+  # the newest acceptance criteria, where they have that id, with its changed words.
+  defp criterion(%{change: %{}} = assigns) do
+    ~H"""
+    <span class="font-medium">{shown_id(@id)}</span>
+    <GateChanges.marked_words words={@change.text} />
+    """
+  end
+
   defp criterion(assigns) do
     assigns = assign(assigns, :text, Verification.criterion_text(assigns.criteria, assigns.id))
 
@@ -864,8 +948,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   attr :scenario, :map, required: true, doc: "`script_scenario/2`"
 
   @doc false
-  # scenario_steps/1 is a scenario's title and its steps, each with its expected result, on
-  # the gate card under a changed demo script.
+  # scenario_steps/1 is a scenario's title and its steps, each with its expected result, for
+  # a changed demo script on the tab of a stage.
   def scenario_steps(assigns) do
     ~H"""
     <h3 id={"#{@id}-h"} class="q-xp-sec-t"><.rich text={scenario_title(@scenario)} /></h3>

@@ -7199,12 +7199,10 @@ defmodule Apiary.Stages do
   # (`Apiary.Findings.accept_open/3`) and the findings that the card listed of the later
   # stage that returned the work item (`returned` of `start` in `opts`,
   # `returned_findings/3`), in the same transaction, before the gate reads them.
-  # `criteria` in `opts` is the ids of
-  # the acceptance criteria the note changes (`note_criteria/5`), which the escalation
-  # keeps; none for an accept that approves the stage (`escalation_criteria/7`). Another
-  # round of a paused escalation, one that a fault in Qory raised
-  # (`Apiary.Stages.StopCause.paused_stage?/2`), keeps no note and no criteria, whatever the
-  # request sends (`paused_round/4`).
+  # `criteria` in `opts` is the ids of the acceptance criteria the note changes
+  # (`note_criteria/5`), which the escalation keeps. Another round of a paused escalation,
+  # one that a fault in Qory raised (`Apiary.Stages.StopCause.paused_stage?/2`), keeps no
+  # note and no criteria, whatever the request sends (`paused_round/4`).
   @doc false
   @spec resolve_escalation(Scope.t(), WorkItem.t(), resolution, String.t() | nil, expect) ::
           {:ok, WorkItem.t()} | {:error, refusal}
@@ -7225,8 +7223,9 @@ defmodule Apiary.Stages do
          {:ok, work_item, version, stage} <- hold(scope, work_item, opts),
          %Escalation{} = escalation <- escalation!(work_item, version, stage),
          {note, opts} = paused_round(escalation, resolution, note, opts),
-         {:ok, criteria} <-
-           escalation_criteria(work_item, note, opts, version, stage, escalation, resolution),
+         # Kept for an accept that approves the stage too: its note stays open for the rest
+         # of the take in (`open?/3`), so the runs of the next stages read the ticks.
+         {:ok, criteria} <- note_criteria(work_item, note, opts, version, stage["id"]),
          escalation = %{escalation | criteria: criteria},
          :ok <- shown_start(work_item, stage, escalation, resolution, opts),
          :ok <- resolution_checks(work_item, version, stage, resolution),
@@ -7294,32 +7293,6 @@ defmodule Apiary.Stages do
     do: StopCause.paused_stage?(escalation, Repo.get(DispatchRun, id))
 
   defp paused_escalation?(_escalation), do: false
-
-  # The ticks the escalation keeps (`note_criteria/5`), checked first, so an id that is not
-  # a live criterion is refused for every act. An accept that approves the stage, at a gate
-  # `none` it passes, closes the note with that approval (`closing_stage/1`) before any run
-  # reads it, so it keeps none; that step is read only where there are ticks to keep.
-  defp escalation_criteria(work_item, note, opts, version, stage, escalation, resolution) do
-    case note_criteria(work_item, note, opts, version, stage["id"]) do
-      {:ok, [_ | _]} = checked when resolution == :accept ->
-        if accept_approves?(work_item, version, stage, escalation), do: {:ok, []}, else: checked
-
-      checked ->
-        checked
-    end
-  end
-
-  # Whether an accept of `escalation` approves the stage as the runner steps it
-  # (`Runner.step/4`, as `accept_starts/1` reads it), with the stage's open findings
-  # accepted as the accept accepts them.
-  defp accept_approves?(work_item, version, stage, %Escalation{cause: cause}) do
-    if position(work_item, stage) do
-      facts = findings_accepted(facts(work_item, version, stage))
-      :approve in step(work_item, stage, {:accept, cause}, facts).actions
-    else
-      false
-    end
-  end
 
   # The stage's open findings, and those of `returned_findings/3` that the person was shown.
   defp accept_findings(scope, work_item, stage, :accept, opts) do
@@ -9864,31 +9837,62 @@ defmodule Apiary.Stages do
   # item's current take in and after the newest run of the work item's current stage that
   # ended with a result started (`handled_at/5`: a verdict `passed` or
   # `changes-requested`; a run that stopped, escalated, asked questions or gave no
-  # verdict delivered nothing). Every other note keeps its text and gets `criteria` [].
+  # verdict delivered nothing). For an escalation a member accepted, which every later
+  # stage reads (`open?/3`), that is the newest such run of any stage of the process.
+  # Every other note keeps its text and gets `criteria` [].
   # A note written at the same time as that run's start was the one that started it, so
   # it gets [] too. A verdict whose file cannot be read counts as no result. The rows
   # stay as they are: this is a rule of the read.
   defp current_criteria(notes, work_item) do
-    if Enum.any?(notes, &(Map.get(&1, :criteria, []) != [])) do
-      delivered =
-        case placed(work_item) do
-          {:ok, _version, stage} -> handled_at(work_item, stage, false, nil, nil)
-          :not_placed -> nil
-        end
+    {accepted, others} =
+      notes
+      |> Enum.filter(&(Map.get(&1, :criteria, []) != []))
+      |> Enum.split_with(&accept?/1)
+
+    if accepted == [] and others == [] do
+      notes
+    else
+      {own, any} = delivered_at(work_item, accepted != [])
 
       Enum.map(notes, fn
         %{criteria: [_ | _]} = note ->
-          if this_take_in?(note, work_item) and after?(note, delivered),
-            do: note,
-            else: %{note | criteria: []}
+          if this_take_in?(note, work_item) and
+               after?(note, if(accept?(note), do: any, else: own)),
+             do: note,
+             else: %{note | criteria: []}
 
         note ->
           note
       end)
-    else
-      notes
     end
   end
+
+  # When the newest run that ended with a result started: of the work item's stage, and,
+  # where `any?`, of any stage of its process. Each is nil for none.
+  defp delivered_at(work_item, any?) do
+    case placed(work_item) do
+      {:ok, version, stage} ->
+        own = handled_at(work_item, stage, false, nil, nil)
+
+        others =
+          if any?,
+            do:
+              for(
+                other <- process_stages(version, stage),
+                other["id"] != stage["id"],
+                do: handled_at(work_item, other, false, nil, nil)
+              ),
+            else: []
+
+        {own, latest([own | others])}
+
+      :not_placed ->
+        {nil, nil}
+    end
+  end
+
+  defp accept?(%{kind: :escalation, resolution: :accept}), do: true
+  defp accept?(_note), do: false
 
   # A gate decision keeps its take in. An escalation has the take in of the run it came
   # from; one with no run (an output check's) belongs to the current take in where it was
@@ -10739,57 +10743,27 @@ defmodule Apiary.Stages do
 
   @doc """
   switch_tracks/1 is the tracks that an escalation of `work_item` offers a switch to, each
-  `%{id, name, description, gate, first, later}`: the other tracks of the gate that recorded
+  `%{id, name, description, gate}`: the other tracks of the gate that recorded
   the track the work item is on (`track/1`), where that gate offers tracks, the work item is
   not on its first track, and the gate is before the work item's stage, less each track that
   skips a stage the work item already entered in its take in. `gate` is the name
-  of that gate's stage, `first` the name of the stage a switch to the track starts and
-  `later` the names of the stages after it that run on the track (`nil` and `[]` where none
-  runs). `[]` otherwise, and where the work item is in no stage. A work item offered a switch
-  is offered no accept (`resolve_escalation/5`).
+  of that gate's stage. `[]` otherwise, and where the work item is in no stage. A work item
+  offered a switch is offered no accept (`resolve_escalation/5`).
   """
   @spec switch_tracks(WorkItem.t()) :: [
           %{
             id: String.t(),
             name: String.t(),
             description: String.t() | nil,
-            gate: String.t(),
-            first: String.t() | nil,
-            later: [String.t()]
+            gate: String.t()
           }
         ]
   def switch_tracks(%WorkItem{} = work_item) do
     with {:ok, version, stage} <- placed(work_item),
          {gate, others} <- switch_offers(work_item, version, stage) do
-      artifacts = Artifacts.list(work_item)
-
-      for track <- others do
-        {first, later} = switch_plan(work_item, version, gate, track.id, artifacts)
-        Map.merge(track, %{gate: gate["name"], first: first, later: later})
-      end
+      for track <- others, do: Map.put(track, :gate, gate["name"])
     else
       _none -> []
-    end
-  end
-
-  # The names of the stage a switch to `track` starts and of the stages after it that run
-  # on `track`: from the stage after `gate`, the stages whose condition holds on the track
-  # and that have a workflow to run there. `{nil, []}` where none does.
-  defp switch_plan(work_item, version, gate, track, artifacts) do
-    stages = process_stages(version, gate)
-    at = Enum.find_index(stages, &(&1["id"] == gate["id"]))
-    approvals = approvals_by_version(work_item)
-
-    running =
-      for stage <- Enum.drop(stages, at + 1),
-          counted = counted(work_item, version, stage, artifacts, approvals),
-          is_nil(Runner.unmet(stage, %{track: track, counted: counted})),
-          Runner.workflows(stage, counted, track) != [],
-          do: stage["name"]
-
-    case running do
-      [first | later] -> {first, later}
-      [] -> {nil, []}
     end
   end
 
@@ -13829,7 +13803,7 @@ defmodule Apiary.Stages do
   # (`started_entry/2`). `read` is what `status/2` has read (`facts/4`): the gate test
   # reads only the condition facts, and the other facts are read only where the accept
   # does not go to the gate. It is in the version the work item is in
-  # (`Processes.version_for/1`); the escalation card's accept button reads the name of the
+  # (`Processes.version_for/1`); the accept button of an escalation reads the name of the
   # entry of `accept_starts/1`, in the version the accept runs in.
   defp accept_entry(
          %WorkItem{stage_state: :escalated} = work_item,
@@ -13871,19 +13845,16 @@ defmodule Apiary.Stages do
   # accept_starts/1 is what an accept of the work item's open escalation starts, read
   # in one step, by the runner's rules on the facts read now: `entry`, the entry
   # whose name the accept button shows (`accept_entry/5`), nil where the accept takes the
-  # stage to its gate; and `run`, the run it queues, with the name of the stage it runs
-  # in, as `starts_in/4` finds it, from the same step; and `approves`, whether that step
-  # approves the stage, which closes the escalation's note (`escalation_criteria/7`); and
-  # `version`, the id of the version whose escalation it read, nil where it read none:
-  # the work item is not in a stage of that version, the checks before the runner's step
-  # refuse the accept (`escalation_checks/4`), or its questions cannot be read. The
-  # spend dialog reads them, so its title, its button, its line and its boxes come from
-  # one step, and the card's accept button reads `entry`.
+  # stage to its gate; `run`, the run it queues, with the name of the stage it runs in, as
+  # `starts_in/4` finds it, from the same step; and `version`, the id of the version whose
+  # escalation it read, nil where it read none: the work item is not in a stage of that
+  # version, the checks before the runner's step refuse the accept (`escalation_checks/4`),
+  # or its questions cannot be read. The spend dialog reads them, so its title, its button
+  # and its line come from one step, and the accept button reads `entry`.
   @doc false
   @spec accept_starts(WorkItem.t()) :: %{
           entry: String.t() | nil,
           run: {:run, String.t(), String.t()} | :none,
-          approves: boolean,
           version: Ecto.UUID.t() | nil
         }
   def accept_starts(%WorkItem{id: id} = work_item) do
@@ -13915,20 +13886,19 @@ defmodule Apiary.Stages do
                 & &1,
                 returned_read(work_item, stage, escalation)
               ),
-            approves: :approve in outcome.actions,
             version: version.id
           }
         else
-          %{entry: nil, run: :none, approves: false, version: version.id}
+          %{entry: nil, run: :none, version: version.id}
         end
       else
         _other ->
-          %{entry: nil, run: starts_in(work_item, :accept), approves: false, version: nil}
+          %{entry: nil, run: starts_in(work_item, :accept), version: nil}
       end
     end)
   rescue
     # The accept itself is refused, with the store's error, when the person confirms it.
-    Apiary.Stages.QuestionsUnreadable -> %{entry: nil, run: :none, approves: false, version: nil}
+    Apiary.Stages.QuestionsUnreadable -> %{entry: nil, run: :none, version: nil}
   end
 
   # A stage is approved only once every required output exists. The refusal is set by
@@ -14357,20 +14327,17 @@ defmodule Apiary.Stages do
   # unapproved_changes/2 is each version of `artifacts`, the work item's
   # (`Artifacts.list/1`), that is a person's change (`changes/2`, by the approvals that
   # `listed/1` reads, as for the version that later runs read), by its public id, as
-  # `%{type:, name:, version:, by:, earlier:}`. `by` is the account id of the person who
-  # wrote the note that asked for the version (`Apiary.Stages.Notes.writers/2`), nil for
-  # none. `earlier` is the version of the same artifact, below this one, that was approved
-  # before the change (`approved_before/4`), nil for none. The work item page marks each
-  # such version until an approval lists it or a later version of its artifact. A gate
-  # `none` lists no version with a `decision`, so the mark stays through it.
+  # `%{type:, name:, version:, by:}`. `by` is the account id of the person who wrote the
+  # note that asked for the version (`Apiary.Stages.Notes.writers/2`), nil for none. The
+  # work item page marks each such version until an approval lists it or a later version of
+  # its artifact. A gate `none` lists no version with a `decision`, so the mark stays
+  # through it.
   @spec unapproved_changes(WorkItem.t(), [map]) :: %{String.t() => map}
   def unapproved_changes(%WorkItem{} = work_item, artifacts) do
     if Enum.any?(artifacts, fn a -> Enum.any?(a.versions, &is_binary(&1.decision_id)) end) do
-      approvals = approvals_by_version(work_item)
-      listed = listed(approvals)
-      by_person = person_listed(approvals)
+      listed = work_item |> approvals_by_version() |> listed()
 
-      # A change a run's record links is listed on the gate card by its record
+      # A change a run's record links is in What Qory changed by its record
       # (`ApiaryWeb.WorkItemLive.GateChanges.note/1`), not here.
       found =
         for artifact <- artifacts,
@@ -14386,8 +14353,7 @@ defmodule Apiary.Stages do
            type: artifact.type,
            name: artifact.name,
            version: version,
-           by: Map.get(writers, version.decision_id),
-           earlier: approved_before(artifact, version, by_person, listed)
+           by: Map.get(writers, version.decision_id)
          }}
       end)
     else
@@ -14399,8 +14365,8 @@ defmodule Apiary.Stages do
   # approved_and_newest/2 is `{approved, newest}` for `artifact`, one of the work item's
   # (`Artifacts.list/1`): `newest`, its newest version that no cancelled run wrote, and
   # `approved`, the version below it that a person approved last, else the last that any
-  # approval lists (`approved_before/4`), the text the gate card compares a run's change
-  # with; nil for none.
+  # approval lists (`approved_before/4`), the text the work item page compares the
+  # changes with; nil for none.
   @spec approved_and_newest(WorkItem.t(), map) :: {map | nil, map | nil}
   def approved_and_newest(%WorkItem{} = work_item, artifact) do
     case Artifacts.newest_counted(artifact) do
@@ -14421,9 +14387,9 @@ defmodule Apiary.Stages do
   # approval, every run of the take in. So a later stage's gate does not count again what
   # a person approved at an earlier gate. An automatic approval does not count, and
   # neither does the one a member's Accept as it is writes at a gate `none`
-  # (`approve_none!/4`), as no gate card showed a member the changes. A run a member
-  # cancelled is left out. The gate card lists the changes these runs recorded
-  # (`ApiaryWeb.WorkItemLive.GateChanges.note/1`).
+  # (`approve_none!/4`), as no gate showed a member the changes. A run a member cancelled is
+  # left out. The tab of the stage lists the changes these runs recorded, under What Qory
+  # changed (`ApiaryWeb.WorkItemLive.GateChanges.note/1`).
   @spec runs_since_approval(WorkItem.t()) :: MapSet.t(pos_integer)
   def runs_since_approval(%WorkItem{id: id, take_in: take_in}) when is_integer(take_in) do
     since =
@@ -14491,7 +14457,7 @@ defmodule Apiary.Stages do
   # The input types of the conditions of `stage` that count: each whose version the stage
   # reads has a file of more than 0 bytes (`Runner.condition_inputs/1`).
   # `approvals` is `approvals_by_version/1`, and `moves` the moves of a read (`moves_of/2`).
-  defp counted(work_item, version, stage, artifacts, approvals, moves \\ []) do
+  defp counted(work_item, version, stage, artifacts, approvals, moves) do
     for type <- Runner.condition_inputs(stage),
         read = read_version(work_item, version, stage, artifacts, type, approvals, moves),
         read != nil and counts?(read),

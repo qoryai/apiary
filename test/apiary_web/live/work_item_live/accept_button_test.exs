@@ -1,5 +1,5 @@
 defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
-  # The escalation card's accept button on the work item page: where an accept does not
+  # The accept button of an escalation's block on the work item page: where an accept does not
   # take the stage to its gate, the button, its spend dialog and the points whose action
   # is the button read the name of the entry the accept starts: its name in the process,
   # else its workflow's name (`Apiary.Stages.status/2`'s `accept_entry`); where the accept
@@ -408,8 +408,8 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       work_item = case_one!(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      # Run another round under the points is the page's one filled button; the card's
-      # next step is plain, as Move back and Close are.
+      # Run another round is the page's one filled button; the accept beside it is plain, as
+      # Move back is.
       assert filled(view) == ["work-item-stage-escalation-another"]
 
       assert line(view, "#work-item-needs #work-item-stage-escalation-another") ==
@@ -459,8 +459,14 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
 
       assert filled(view) == ["work-item-stage-escalation-another"]
       assert has_element?(view, "#work-item-needs #work-item-stage-escalation-note")
-      # The card's form, which the block's buttons submit through, shows nothing.
-      assert has_element?(view, "#work-item-stage-escalation-form.hidden")
+      # The row has only Run another round.
+      assert view
+             |> element(".q-xp-needs-acts")
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query("button")
+             |> LazyHTML.attribute("id") == ["work-item-stage-escalation-another"]
+
       refute has_element?(view, "#work-item-stage-escalation-close")
       assert has_element?(view, "#work-item-head-close")
       refute has_element?(view, @card)
@@ -708,22 +714,18 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
 
       assert line(view, @another) == "capture-demo again"
 
-      # The dialog's title and button follow the note typed in the dialog.
-      view
-      |> form("#work-item-stage-escalation-form", %{"note" => ""})
-      |> render_submit(%{"how" => "another_round"})
+      # The dialog's title and button follow the note of the page.
+      for {note, entry} <- [
+            {"Seed the preview with two courts.", "plan-implementation"},
+            {" ", "capture-demo"}
+          ] do
+        view
+        |> form("#work-item-stage-escalation-form", %{"note" => note})
+        |> render_submit(%{"how" => "another_round"})
 
-      assert dialog(view) == {"capture-demo again?", "capture-demo again"}
-
-      view
-      |> form("#spend-dialog-form")
-      |> render_change(%{"note" => "Seed the preview with two courts."})
-
-      assert dialog(view) == {"plan-implementation again?", "plan-implementation again"}
-
-      view |> form("#spend-dialog-form") |> render_change(%{"note" => " "})
-      assert dialog(view) == {"capture-demo again?", "capture-demo again"}
-      view |> element("#spend-dialog-cancel") |> render_click()
+        assert dialog(view) == {"#{entry} again?", "#{entry} again"}
+        view |> element("#spend-dialog-cancel") |> render_click()
+      end
 
       view
       |> form("#work-item-stage-escalation-form")

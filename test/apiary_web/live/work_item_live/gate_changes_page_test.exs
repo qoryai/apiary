@@ -1,8 +1,8 @@
 defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
   # The gate after a person's Request changes: Build's second run stores a new
   # version of the acceptance criteria with that request as its `decision`, and the work
-  # item page marks the version, on the gate card and on its frame on Build's tab, and
-  # lists each changed, added or removed criterion with its earlier and new text, until a
+  # item page marks the version on its frame on Build's tab, marks the changed words of each
+  # changed, added or removed criterion in its row, and links the rows above, until a
   # person's approval lists the version. Every state comes from real runs and a real
   # Request changes. Three people: the person who asked, another approver of Build, and a
   # member Build does not list.
@@ -413,12 +413,15 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.text()
+    # The test client drops the space between two marked words.
+    |> String.replace("Added:", " Added:")
     |> String.split()
     |> Enum.join(" ")
   end
 
   @card "#work-item-stage-gate"
-  @list "#work-item-stage-gate-criteria"
+  @look "#work-item-look"
+  @rows "#work-item-tab-output-acceptance-criteria-parts"
 
   # The lines of `selector` on the page, one for each paragraph, as `text/2` has them.
   defp lines(view, selector) do
@@ -430,64 +433,48 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     |> Enum.map(&(&1 |> LazyHTML.text() |> String.split() |> Enum.join(" ")))
   end
 
-  # The criteria as the card lists them, line by line, the same for every reader but the
-  # mark.
-  defp criteria_lines(mark) do
-    [
-      {"#{@list}-ac-2",
-       [
-         "AC-2 · #{mark}",
-         "Earlier: A member can cancel up to 24 hours before the booking starts.",
-         "New: A member can cancel up to 12 hours before the booking starts.",
-         "Earlier check: Demo: Cancel 23 and 25 hours before the start",
-         "New check: Demo: Cancel 11 hours before the start"
-       ]},
-      {"#{@list}-ac-3",
-       [
-         "AC-3 · #{mark}",
-         "Earlier: The member gets an email that confirms the cancellation.",
-         "New: Removed. Reason: The club sends no emails yet."
-       ]},
-      {"#{@list}-ac-4",
-       [
-         "AC-4 · #{mark}",
-         "Earlier: none. This criterion is new.",
-         "New: The court shows as free on the booking page right after the cancellation.",
-         "New check: Demo: Open the booking page after a cancellation"
-       ]}
-    ]
+  # The lines of the row of each criterion, the changed ones first, the same for every reader
+  # but the mark.
+  defp assert_criteria(view, mark, rows \\ @rows) do
+    assert text(view, "#{rows}-ac-2 td:nth-child(2)") ==
+             "A member can cancel up to Removed: 24 Added: 12 hours before the booking starts. " <>
+               "#{mark} Check: Demo: Cancel Removed: 23 and 25 Added: 11 hours before the start"
+
+    assert text(view, "#{rows}-ac-3 td:nth-child(2)") ==
+             "Removed: The member gets an email that confirms the cancellation. " <>
+               "Removed · #{mark} The club sends no emails yet."
+
+    assert text(view, "#{rows}-ac-4 td:nth-child(2)") ==
+             "The court shows as free on the booking page right after the cancellation. " <>
+               "New · #{mark} Check: Demo: Open the booking page after a cancellation"
+
+    assert text(view, "#{rows}-ac-1") =~ "AC-1 A member cancels a booking of theirs"
+    refute has_element?(view, "#{rows}-ac-1-mark")
+
+    assert ids(view, "#{rows}-rows > tr") == for(id <- ~w(2 4 3 1), do: "ac-#{id}")
+    assert has_element?(view, "#{rows}-ac-2 del.q-word-del", "24")
+    assert has_element?(view, "#{rows}-ac-2 ins.q-word-ins", "12")
+    assert has_element?(view, "#{rows}-ac-2-mark.text-warning")
+
+    # The row above each: a line with a link to each.
+    assert text(view, "#{@look}-changed") == "#{mark}: AC-2, AC-3, AC-4"
+    assert has_element?(view, ~s(#{@look}-changed a[href="#{rows}-ac-3"]), "AC-3")
+    # The frame of the changed criteria is open.
+    assert has_element?(view, "#work-item-tab-output-acceptance-criteria details[open]")
   end
 
-  defp assert_criteria(view, mark) do
-    for {selector, expected} <- criteria_lines(mark),
-        do: assert(lines(view, selector) == expected)
-
-    assert text(view, "#{@list}-unchanged") == "AC-1 is unchanged."
-
-    assert [_ac2, _ac3, _ac4] =
-             view
-             |> render()
-             |> LazyHTML.from_document()
-             |> LazyHTML.query("#{@list}-list > li")
-             |> Enum.to_list()
-
-    # The changed lines in bold: the labels, not the texts.
-    assert has_element?(view, "#{@list}-ac-2-earlier .font-semibold", "Earlier:")
-    assert has_element?(view, "#{@list}-ac-2-new-check .font-semibold", "New check:")
-    refute has_element?(view, "#{@list}-ac-3-new-check")
-    refute has_element?(view, "#{@list}-ac-3-earlier-check")
-    refute has_element?(view, "#{@list}-ac-4-earlier-check")
+  # The id of the criterion of each row of `selector`.
+  defp ids(view, selector) do
+    view
+    |> render()
+    |> LazyHTML.from_document()
+    |> LazyHTML.query(selector)
+    |> LazyHTML.attribute("id")
+    |> Enum.map(&String.replace(&1, ~r/\A.*-(ac-\d+)\z/, "\\1"))
   end
 
-  # The marks on the version's line of the card and on its frame's caption on Build's tab.
+  # The marks on the frame's caption on Build's tab, and how the output's check went.
   defp assert_marks(view, mark) do
-    assert text(view, "#{@card}-recorded-acceptance-criteria") ==
-             "acceptance criteria v2 · #{mark}"
-
-    assert has_element?(view, "#{@card}-recorded-acceptance-criteria-changed.text-warning", mark)
-    # The build report, Build's output, has no decision: no mark.
-    assert text(view, "#{@card}-output-build-report") == "build report v2 · Passed"
-
     assert text(view, "#work-item-tab-output-acceptance-criteria-s .q-xp-cap") ==
              "Version 2 · #{mark}"
 
@@ -497,10 +484,11 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
              mark
            )
 
-    assert text(view, "#work-item-tab-output-build-report-s .q-xp-cap") == "Version 2"
+    # The build report, Build's output, has no decision: no mark.
+    assert text(view, "#work-item-tab-output-build-report-s .q-xp-cap") == "Version 2 · Passed"
   end
 
-  test "the person who asked: the marks, the line of what to do, the criteria, both controls",
+  test "the person who asked: the marks, the changed criteria above their rows, both controls",
        %{conn: conn, scope: scope, sam: sam} do
     work_item = changed!(scope)
     conn = log_in_user(conn, sam)
@@ -508,29 +496,137 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
 
     mark = "Changed on your request"
     assert_marks(view, mark)
-
-    assert text(view, "#{@list}-action") ==
-             "Check that these 3 changes to the acceptance criteria match your request."
-
     assert_criteria(view, mark)
 
-    # The block shows, in order, the line of what to do, then the first criterion's id with
-    # the mark, its earlier text and its new text.
-    assert view |> lines(@list) |> Enum.take(4) == [
-             "Check that these 3 changes to the acceptance criteria match your request.",
-             "AC-2 · #{mark}",
-             "Earlier: A member can cancel up to 24 hours before the booking starts.",
-             "New: A member can cancel up to 12 hours before the booking starts."
-           ]
+    # What to read stands above the outputs, and none of it is in the card.
+    assert view
+           |> render()
+           |> LazyHTML.from_document()
+           |> LazyHTML.query("#{@look}, #work-item-tab-output-acceptance-criteria")
+           |> LazyHTML.attribute("id") ==
+             ~w(work-item-look work-item-tab-output-acceptance-criteria)
+
+    refute text(view, @card) =~ "AC-"
+    refute has_element?(view, "#{@card}-look")
 
     # For an approver the line about who may approve stays, and both controls show.
     assert text(view, "#{@card}-approvers") == "Only the members this stage lists can approve."
     assert has_element?(view, "#{@card}-approve-go", "Approve")
     assert has_element?(view, "#work-item-feedback-send", "Send")
-    refute has_element?(view, "#{@list}-approvers")
+
+    # On another tab the card links to it by its heading.
+    {:ok, view, _html} = live(conn, page(scope, work_item.number, "/stages/#{@shape}"))
+    refute has_element?(view, @look)
+    build = page(scope, work_item.number, "/stages/#{@build}")
+
+    link =
+      ~s(#{@card}-look a[href="#{build}#work-item-look"], a#{@card}-look[href="#{build}#work-item-look"])
+
+    view |> element(link, "Look at this before you merge") |> render_click()
+    assert_patch(view, build)
+    assert has_element?(view, @look)
   end
 
-  test "a change after a member's answer or comment: the mark and the line of what to do read \"answer\" or \"comment\"",
+  test "each criterion has the mark of the request or answer that changed it",
+       %{conn: conn, scope: scope, sam: sam, alex_scope: alex_scope, names: names} do
+    # v2 on sam's request; v3 changes AC-1 alone, on alex's.
+    work_item = changed!(scope)
+
+    {:ok, _again} =
+      Stages.request_changes(alex_scope, work_item, "Say it for every member.", nil,
+        expect_stage: @build
+      )
+
+    decision =
+      Repo.one!(
+        from d in Stages.GateDecision,
+          where: d.work_item_id == ^work_item.id and d.kind == :request_changes,
+          order_by: [desc: d.inserted_at],
+          limit: 1,
+          select: d.public_id
+      )
+
+    three =
+      update_in(@criteria_two["criteria"], fn [ac1 | rest] ->
+        [%{ac1 | "text" => String.replace(ac1["text"], "A member", "Any member")} | rest]
+      end)
+
+    work_item =
+      end_run(work_item, fn run, _registered ->
+        json!(run, "acceptance-criteria", three, decision: decision)
+        passed!(run)
+      end)
+
+    {:ok, view, _html} =
+      conn |> log_in_user(sam) |> live(page(scope, work_item.number, "/stages/#{@build}"))
+
+    assert lines(view, "#{@look}-changed") == [
+             "Changed on #{names.alex}'s request: AC-1",
+             "Changed on your request: AC-2, AC-3, AC-4"
+           ]
+
+    assert text(view, "#{@rows}-ac-1-mark") == "Changed on #{names.alex}'s request"
+    assert text(view, "#{@rows}-ac-2-mark") == "Changed on your request"
+  end
+
+  test "the note of an escalation, with no criterion ticked, gives its mark by the version's " <>
+         "link; a version that links no note is Qory's change",
+       %{conn: conn, scope: scope, sam: sam, alex: alex, names: names} do
+    work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
+    {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1)
+
+    work_item =
+      end_run(work_item, fn run, _registered ->
+        json!(run, "acceptance-criteria", @criteria_one)
+        passed!(run)
+      end)
+
+    {:ok, _at_build} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
+
+    work_item =
+      end_run(work_item, fn run, _registered ->
+        json!(run, "verdict", %{
+          "verdict" => "escalate",
+          "points" => [%{"text" => "Which rule counts?", "action" => "run_again"}]
+        })
+      end)
+
+    assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+
+    {:ok, _again} =
+      Stages.resolve_escalation(scope, work_item, :another_round, @note, expect_stage: @build)
+
+    assert %{public_id: note, criteria: []} =
+             Repo.get_by!(Stages.Escalation, work_item_id: work_item.id)
+
+    # The run changes AC-1 by itself, then the other criteria for the note.
+    any = &%{&1 | "text" => String.replace(&1["text"], "A member", "Any member")}
+    alone = update_in(@criteria_one["criteria"], fn [ac1 | rest] -> [any.(ac1) | rest] end)
+    asked = update_in(@criteria_two["criteria"], fn [ac1 | rest] -> [any.(ac1) | rest] end)
+
+    work_item =
+      end_run(work_item, fn run, _registered ->
+        json!(run, "acceptance-criteria", alone)
+        json!(run, "acceptance-criteria", asked, decision: note)
+        passed!(run)
+      end)
+
+    assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
+
+    for {user, mark} <- [
+          {sam, "Changed on your request"},
+          {alex, "Changed on #{names.sam}'s request"}
+        ] do
+      {:ok, view, _html} =
+        conn |> log_in_user(user) |> live(page(scope, work_item.number, "/stages/#{@build}"))
+
+      assert text(view, "#{@look}-changed") == "#{mark}: AC-2, AC-3, AC-4"
+      assert text(view, "#{@rows}-ac-1-mark") == "Changed by Qory"
+      assert text(view, "#{@rows}-ac-2-mark") == mark
+    end
+  end
+
+  test "a change after a member's answer or comment: the marks read \"answer\" or \"comment\"",
        %{conn: conn, scope: scope, sam: sam, alex: alex, names: names} do
     for {kind, word} <- [answer: "answer", comment: "comment"] do
       work_item = scope |> changed!() |> linked!(kind, scope)
@@ -540,9 +636,6 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
 
       assert_marks(view, "Changed after your #{word}")
 
-      assert text(view, "#{@list}-action") ==
-               "Check that these 3 changes to the acceptance criteria match your #{word}."
-
       {:ok, view, _html} =
         build_conn()
         |> log_in_user(alex)
@@ -550,14 +643,11 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
 
       assert_marks(view, "Changed after #{names.sam}'s #{word}")
 
-      assert text(view, "#{@list}-action") ==
-               "Check that these 3 changes to the acceptance criteria match #{names.sam}'s #{word}."
-
       assert_criteria(view, "Changed after #{names.sam}'s #{word}")
     end
   end
 
-  test "an answer that adds a criterion and a scenario: the card shows both, the scenario " <>
+  test "an answer that adds a criterion and a scenario: the tab shows both, the scenario " <>
          "with its title and steps; another type shows only the mark",
        %{conn: conn, scope: scope, sam: sam} do
     {:ok, _type} =
@@ -622,7 +712,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     mark = "Changed after your answer"
     assert_criteria(view, mark)
 
-    line = "#{@card}-recorded-demo-script--scenario-1--"
+    line = "#work-item-tab-output-demo-script--scenario-1--"
     assert has_element?(view, "#{line}-changed.text-warning", mark)
 
     assert text(view, "#{line}-scenario-h") == "Scenario 1: Cancel 11 hours before the start"
@@ -631,14 +721,14 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
              "Step 1: Book a court for 11 hours from now Expected: The booking is listed. " <>
                "Step 2: Pick Cancel booking"
 
-    # The spec, another type, shows its line with the mark and nothing under it.
-    assert text(view, "#{@card}-recorded-spec") == "spec v2 · #{mark}"
-    refute has_element?(view, "#{@card}-recorded-spec-scenario")
-    refute has_element?(view, "#{@card}-recorded-acceptance-criteria-scenario")
+    # The spec, another type, shows the mark and nothing under it.
+    assert text(view, "#work-item-tab-output-spec-s .q-xp-cap") == "Version 2 · #{mark}"
+    refute has_element?(view, "#work-item-tab-output-spec-scenario")
+    refute has_element?(view, "#work-item-tab-output-acceptance-criteria-scenario")
   end
 
-  test "a demo script among Build's outputs: a changed one shows its scenario under its row; " <>
-         "an unchanged one, or one whose file is not a JSON object, shows nothing under it",
+  test "a demo script among Build's outputs: a changed one shows its scenario in its frame; " <>
+         "an unchanged one, or one whose file is not a JSON object, shows none",
        %{conn: conn, scope: scope, sam: sam, alex: alex} do
     {:ok, _type} =
       Artifacts.create_type(scope, scope.workspace, %{
@@ -671,21 +761,21 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     {:ok, view, _html} =
       conn |> log_in_user(sam) |> live(page(scope, work_item.number, "/stages/#{@build}"))
 
-    row = "#{@card}-output-demo-script--scenario-1--"
+    row = "#work-item-tab-output-demo-script--scenario-1--"
     assert text(view, "#{row}-scenario-h") == "Scenario 1: Cancel 11 hours before the start"
 
     assert text(view, "#{row}-scenario-steps") ==
              "Step 1: Pick Cancel booking Expected: The booking stays."
 
-    assert has_element?(view, "#{@card}-output-demo-script--scenario-3--")
-    assert has_element?(view, "#{@card}-output-demo-script--scenario-3---changed")
-    refute has_element?(view, "#{@card}-output-demo-script--scenario-3---scenario")
-    assert has_element?(view, "#{@card}-output-demo-script--scenario-2--")
-    refute has_element?(view, "#{@card}-output-demo-script--scenario-2---changed")
-    refute has_element?(view, "#{@card}-output-demo-script--scenario-2---scenario")
+    assert has_element?(view, "#work-item-tab-output-demo-script--scenario-3--")
+    assert has_element?(view, "#work-item-tab-output-demo-script--scenario-3---changed")
+    refute has_element?(view, "#work-item-tab-output-demo-script--scenario-3---scenario")
+    assert has_element?(view, "#work-item-tab-output-demo-script--scenario-2--")
+    refute has_element?(view, "#work-item-tab-output-demo-script--scenario-2---changed")
+    refute has_element?(view, "#work-item-tab-output-demo-script--scenario-2---scenario")
   end
 
-  test "another approver: the person's name in every mark and in the line of what to do",
+  test "another approver: the person's name in every mark",
        %{conn: conn, scope: scope, alex: alex, names: names} do
     work_item = changed!(scope)
     conn = log_in_user(conn, alex)
@@ -694,16 +784,13 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     mark = "Changed on #{names.sam}'s request"
     assert_marks(view, mark)
 
-    assert text(view, "#{@list}-action") ==
-             "Check that these 3 changes to the acceptance criteria match #{names.sam}'s request."
-
     assert_criteria(view, mark)
     assert text(view, "#{@card}-approvers") == "Only the members this stage lists can approve."
     assert has_element?(view, "#{@card}-approve-go", "Approve")
     assert has_element?(view, "#work-item-feedback-send", "Send")
   end
 
-  test "a member who may not approve: who decides, in place of what to do; no controls",
+  test "a member who may not approve: who decides; no controls",
        %{conn: conn, scope: scope, kim: kim, names: names} do
     work_item = changed!(scope)
     conn = log_in_user(conn, kim)
@@ -712,11 +799,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     mark = "Changed on #{names.sam}'s request"
     assert_marks(view, mark)
 
-    assert text(view, "#{@list}-approvers") ==
+    assert text(view, "#{@card}-approvers") ==
              "An approver of Build decides: #{names.sam} and #{names.alex}."
 
-    refute has_element?(view, "#{@list}-action")
-    refute has_element?(view, "#{@card}-approvers")
     assert_criteria(view, mark)
 
     refute has_element?(view, "#{@card}-approve")
@@ -766,8 +851,6 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     {:ok, view, _html} = live(conn, page(scope, work_item.number, "/stages/#{@build}"))
 
     assert has_element?(view, "#{@card}-change-requests", "#34")
-    refute has_element?(view, "#{@list}-approvers")
-    refute has_element?(view, "#{@list}-action")
     assert_criteria(view, "Changed on #{names.sam}'s request")
     refute has_element?(view, "#{@card}-approvers")
   end
@@ -783,14 +866,11 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     mark = "Changed on a member's request"
     assert_marks(view, mark)
 
-    assert text(view, "#{@list}-action") ==
-             "Check that these 3 changes to the acceptance criteria match a member's request."
-
     assert_criteria(view, mark)
   end
 
   test "after a move back to Shape, Shape's approval of v1 no longer counts: the change " <>
-         "keeps its mark, with no approval mark and no list of changes",
+         "keeps its mark, with no approval mark and no changed criteria",
        %{conn: conn, scope: scope, sam: sam} do
     work_item = changed!(scope)
     {:ok, moved} = Stages.move(scope, work_item, @shape, nil, expect_stage: @build)
@@ -803,14 +883,12 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     mark = "Changed on your request"
 
     # The move back withdrew Shape's approval of v1, so no approved version is there to
-    # compare v2 with: no "Approved v1" mark and no list of the changed criteria.
-    assert text(view, "#{@card}-output-acceptance-criteria") ==
-             "acceptance criteria v2 · Passed · #{mark}"
+    # compare v2 with: no "Approved v1" mark and no changed criteria.
+    assert text(view, "#work-item-tab-output-acceptance-criteria-s .q-xp-cap") ==
+             "Version 2 · Passed · #{mark}"
 
-    assert has_element?(view, "#{@card}-output-acceptance-criteria-changed.text-warning", mark)
-    refute has_element?(view, "#{@card}-recorded")
-    refute has_element?(view, "#{@list}-action")
-    refute has_element?(view, "#{@list}-list")
+    refute has_element?(view, "#{@rows}-ac-2-mark")
+    refute has_element?(view, @look)
     assert has_element?(view, "#{@card}-approve-go", "Approve")
     assert has_element?(view, "#work-item-feedback-send", "Send")
   end
@@ -830,16 +908,21 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     conn = log_in_user(conn, sam)
     {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-    assert text(view, "#{@list}-action") ==
-             "Check that these 3 changes to the acceptance criteria match your request."
-
     refute has_element?(view, "#{@card}-approve-go")
     assert has_element?(view, "#work-item-feedback-send", "Send")
-    assert_criteria(view, "Changed on your request")
+
+    # The stage's tab has no list of the criteria, so the changed ones are a list above.
+    assert text(view, "#{@look}-criterion-ac-2-text") ==
+             "AC-2 A member can cancel up to Removed: 24 Added: 12 hours before the booking starts."
+
+    assert text(view, "#{@look}-criterion-ac-2-mark") == "Changed on your request"
+
+    assert ids(view, "li[id^=work-item-look-criterion-ac-]") == ~w(ac-2 ac-3 ac-4)
+    assert has_element?(view, "#{@look}-missing", "Verify needs the verify report")
   end
 
   test "a change that Build's gate none passed: Verify's gate, which started no run, marks " <>
-         "it and lists its criteria",
+         "it and its criteria",
        %{conn: conn, scope: scope, sam: sam, alex: alex} do
     process!(scope, [sam.id, alex.id], true)
     work_item = passed_to_verify!(scope)
@@ -864,14 +947,11 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     assert text(view, "#work-item-tab-output-build-report-s .q-xp-cap") =~
              ~r/\AVersion 2 · from Build, attempt 4\z/
 
-    assert text(view, "#{@list}-action") ==
-             "Check that these 3 changes to the acceptance criteria match your request."
-
     assert_criteria(view, mark)
     assert has_element?(view, "#{@card}-approve-go", "Approve")
   end
 
-  test "a change at Verify after a change approved at Build: the card compares it with " <>
+  test "a change at Verify after a change approved at Build: the tab compares it with " <>
          "the version approved at Build",
        %{conn: conn, scope: scope, sam: sam} do
     # v1 approved at Shape, v2 changed on sam's request and approved at Build.
@@ -917,16 +997,13 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
 
     mark = "Changed on your request"
 
-    assert text(view, "#{@card}-recorded-acceptance-criteria") ==
-             "acceptance criteria v3 · #{mark}"
+    assert text(view, "#work-item-tab-output-acceptance-criteria-s .q-xp-cap") ==
+             "Version 3 · #{mark}"
 
-    assert lines(view, @list) == [
-             "Check that this change to the acceptance criteria matches your request.",
-             "AC-2 · #{mark}",
-             "Earlier: A member can cancel up to 12 hours before the booking starts.",
-             "New: A member can cancel up to 6 hours before the booking starts.",
-             "AC-1, AC-3 and AC-4 are unchanged."
-           ]
+    assert text(view, "#{@look}-changed") == "#{mark}: AC-2"
+
+    assert text(view, "#{@rows}-ac-2 td:nth-child(2)") =~
+             "A member can cancel up to Removed: 12 Added: 6 hours before the booking starts. #{mark}"
   end
 
   # What `run` leaves besides: a finding that does not block, the record of a change it made
@@ -974,7 +1051,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     Repo.update_all(Apiary.Findings.Finding, set: [severity: "non-blocking"])
   end
 
-  test "while questions wait, the card has what the gate's card shows above Approve, before and after the picks",
+  test "while questions wait, the tab has what it has at the gate, before and after the picks",
        %{conn: conn, scope: scope, sam: sam, kim: kim} do
     work_item = changed!(scope, nil, &asked!/2, :waiting_answers)
     build = page(scope, work_item.number, "/stages/#{@build}")
@@ -983,22 +1060,19 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     shown = fn ->
       assert_criteria(view, "Changed on your request")
 
-      assert text(view, "#{@list}-action") ==
-               "Check that these 3 changes to the acceptance criteria match your request."
-
-      assert text(view, "#{@card}-note") =~
+      assert text(view, "#{@look}-note") =~
                "What Qory changed The check of AC-1 uses a booking made today."
 
-      assert text(view, "#{@card}-unfixed-list-0-0") == "Not blocking The total is wrong."
+      assert text(view, "#{@look}-unfixed-list-0-0") == "Not blocking The total is wrong."
 
-      # In the gate's order, above the questions and Approve.
-      ids = ~w(criteria note unfixed approve-go)
+      # In the gate's order.
+      ids = Enum.map(~w(at note unfixed), &"work-item-look-#{&1}")
 
       assert view
              |> render()
              |> LazyHTML.from_document()
-             |> LazyHTML.query(Enum.map_join(ids, ", ", &"#{@card}-#{&1}"))
-             |> LazyHTML.attribute("id") == Enum.map(ids, &"work-item-stage-gate-#{&1}")
+             |> LazyHTML.query(Enum.map_join(ids, ", ", &"##{&1}"))
+             |> LazyHTML.attribute("id") == ids
     end
 
     assert has_element?(view, "#{@card}-approve-go[disabled]")
@@ -1013,7 +1087,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
 
     # A member who may not approve has none of it.
     {:ok, view, _html} = live(log_in_user(build_conn(), kim), build)
-    for id <- ~w(criteria note unfixed), do: refute(has_element?(view, "#{@card}-#{id}"))
+    refute has_element?(view, @look)
   end
 
   test "after a person's approval lists the version, no mark and no criteria",
@@ -1027,7 +1101,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
 
     assert text(view, "#work-item-tab-output-acceptance-criteria-s .q-xp-cap") == "Version 2"
     refute has_element?(view, "#work-item-tab-output-acceptance-criteria-changed")
-    refute has_element?(view, @list)
+    refute has_element?(view, @look)
     refute html =~ "Changed on"
 
     # Verify reads v2 at its gate, with no mark.
@@ -1036,6 +1110,6 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     {:ok, view, html} = live(conn, page(scope, work_item.number))
     assert has_element?(view, "#{@card}-approve-go")
     refute html =~ "Changed on"
-    refute has_element?(view, @list)
+    refute has_element?(view, @look)
   end
 end

@@ -4140,7 +4140,7 @@ defmodule Apiary.StagesTest do
 
       assert %DispatchRun{workflow: "plan-the-build", stage_id: @build} = newest_run(work_item)
       assert starts == {:run, "plan-the-build", "Build"}
-      assert %{run: {:run, "plan-the-build", "Build"}, approves: true} = accept
+      assert %{run: {:run, "plan-the-build", "Build"}} = accept
     end
 
     # The process of `feedback_process!/1` with Review between Shape and Build, `review`
@@ -9892,15 +9892,7 @@ defmodule Apiary.StagesTest do
       work_item = escalated_in_build!(scope, "fast-track")
       assert Stages.track(work_item) == "fast-track"
 
-      assert [
-               %{
-                 id: "standard",
-                 name: "Standard",
-                 gate: "Explore",
-                 first: "Shape",
-                 later: ["Build"]
-               }
-             ] =
+      assert [%{id: "standard", name: "Standard", gate: "Explore"}] =
                Stages.switch_tracks(work_item)
 
       assert Stages.starts_in(work_item, {:switch, "standard"}) ==
@@ -10621,6 +10613,13 @@ defmodule Apiary.StagesTest do
                Stages.inputs(work_item)
     end
 
+    # The public id of the version of the criteria that `approved_and_newest/2` gives.
+    defp approved_id(work_item) do
+      artifact = Enum.find(Artifacts.list(work_item), &(&1.type == "acceptance-criteria"))
+      {approved, _newest} = Stages.approved_and_newest(work_item, artifact)
+      approved.public_id
+    end
+
     test "unapproved_changes/2 lists a change with its writer and the version a person " <>
            "approved before, through a gate none, until a person's approval lists it",
          %{scope: scope} do
@@ -10643,7 +10642,7 @@ defmodule Apiary.StagesTest do
       user_id = scope.user.id
 
       # The escalation's note asked for the version: its writer is the person who resolved
-      # the escalation. The earlier version is the one Shape's approval lists.
+      # the escalation. The approved version is the one Shape's approval lists.
       assert [{^new_id, change}] =
                Map.to_list(Stages.unapproved_changes(work_item, Artifacts.list(work_item)))
 
@@ -10651,9 +10650,10 @@ defmodule Apiary.StagesTest do
                type: "acceptance-criteria",
                name: "main",
                version: %{public_id: ^new_id},
-               by: ^user_id,
-               earlier: %{public_id: ^shaped_id}
+               by: ^user_id
              } = change
+
+      assert approved_id(work_item) == shaped_id
 
       # Build's gate none lists no change, so the change stays.
       work_item = end_run!(work_item, verdict("passed"))
@@ -10688,13 +10688,11 @@ defmodule Apiary.StagesTest do
       [shaped_id, second_id, third_id] =
         for number <- 1..3, do: criteria(work_item, number).public_id
 
-      # Both changes are marked; the earlier version of each is the one Shape's approval
-      # lists.
+      # Both changes are marked; the approved version is the one Shape's approval lists.
       changes = Stages.unapproved_changes(work_item, Artifacts.list(work_item))
       assert Enum.sort(Map.keys(changes)) == Enum.sort([second_id, third_id])
 
-      for id <- [second_id, third_id],
-          do: assert(%{earlier: %{public_id: ^shaped_id}} = changes[id])
+      assert approved_id(work_item) == shaped_id
 
       # Verify's approval lists v3 alone, the highest: no change is left, v2 included.
       work_item = end_run!(work_item, verdict("passed"))
@@ -10756,9 +10754,11 @@ defmodule Apiary.StagesTest do
       second_id = criteria(work_item, 2).public_id
       shaped_id = criteria(work_item, 1).public_id
 
-      # No person approved v1; Shape's gate none did, so v1 is the earlier version.
-      assert [{^second_id, %{earlier: %{public_id: ^shaped_id}}}] =
-               Map.to_list(Stages.unapproved_changes(work_item, Artifacts.list(work_item)))
+      # No person approved v1; Shape's gate none did, so v1 is the approved version.
+      assert [^second_id] =
+               Map.keys(Stages.unapproved_changes(work_item, Artifacts.list(work_item)))
+
+      assert approved_id(work_item) == shaped_id
 
       # Moved back to Shape, whose run writes v3; Shape's gate none lists v3, a later
       # version of the criteria, so v2 has no mark.
@@ -11741,8 +11741,7 @@ defmodule Apiary.StagesTest do
       # At the click, the entry and the run come from one step.
       assert Map.delete(Stages.accept_starts(work_item), :version) == %{
                entry: "capture-demo",
-               run: {:run, "capture-demo", "Shape"},
-               approves: false
+               run: {:run, "capture-demo", "Shape"}
              }
     end
 
@@ -11767,8 +11766,7 @@ defmodule Apiary.StagesTest do
 
       assert Map.delete(Stages.accept_starts(work_item), :version) == %{
                entry: "Second review",
-               run: {:run, "review-spec", "Shape"},
-               approves: false
+               run: {:run, "review-spec", "Shape"}
              }
     end
 
@@ -11814,8 +11812,7 @@ defmodule Apiary.StagesTest do
 
       assert Map.delete(Stages.accept_starts(work_item), :version) == %{
                entry: "write-spec",
-               run: {:run, "write-spec", "Shape"},
-               approves: false
+               run: {:run, "write-spec", "Shape"}
              }
     end
 
@@ -11834,8 +11831,7 @@ defmodule Apiary.StagesTest do
 
       assert Map.delete(Stages.accept_starts(work_item), :version) == %{
                entry: "Film the demo",
-               run: :none,
-               approves: false
+               run: :none
              }
 
       assert {:ok, %WorkItem{stage_state: :waiting_workflow, stage_entry: 1}} =

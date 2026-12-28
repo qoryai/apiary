@@ -32,86 +32,24 @@ defmodule ApiaryWeb.SpendDialogTest do
     assert html =~ ~r/<p[^>]* id="spend-dialog-line"/
   end
 
-  # A note that changes what starts changes the line, the confirm button's words and the
-  # title with it (`SpendDialog.noted/2`).
-  test "a note that changes what starts: the line, the button and the title follow the note typed" do
+  test "with an effect, the dialog has it under the line, and aria-describedby points at both" do
     spend =
-      SpendDialog.ask("stage_resolve", %{"note" => ""},
-        title: "capture-demo again?",
-        noted_title: "plan-implementation again?",
-        action: "capture-demo again",
-        noted_action: "plan-implementation again",
-        line: "Starts Build on a machine.",
-        noted_line: "Starts Build again on a machine.",
-        note: []
+      SpendDialog.ask("stage_resolve", %{"switch" => "standard"},
+        title: "Switch to Standard?",
+        action: "Switch to Standard",
+        line: "Starts Shape on a machine.",
+        effect: "Approvals after Explore no longer count."
       )
 
-    assert {spend.title, spend.action, spend.line} ==
-             {"capture-demo again?", "capture-demo again", "Starts Build on a machine."}
-
-    noted = SpendDialog.noted(spend, "Seed the preview with two courts.")
-
-    assert {noted.title, noted.action, noted.line} ==
-             {"plan-implementation again?", "plan-implementation again",
-              "Starts Build again on a machine."}
-
-    assert {SpendDialog.noted(noted, " ").title, SpendDialog.noted(noted, " ").action} ==
-             {"capture-demo again?", "capture-demo again"}
-  end
-
-  @criteria [
-    %{id: "ac-1", text: "The checkout takes a gift card code."},
-    %{id: "ac-3", text: "The basket shows what the gift card leaves to pay."}
-  ]
-
-  defp request_changes(params, criteria) do
-    SpendDialog.ask("stage_request_changes", params,
-      title: "Request changes?",
-      action: "Request changes",
-      line: "Starts Build on a machine.",
-      note: [optional: false],
-      criteria: criteria
-    )
-  end
-
-  test "a note's criteria: the boxes ticked as the click sent them, and Confirm sends the dialog's ticks" do
-    params = %{"number" => "1", "note" => "Split it.", "criteria" => ["ac-3"]}
-    spend = request_changes(params, @criteria)
-
-    assigns = %{spend: spend}
-    html = rendered_to_string(~H"<SpendDialog.dialog spend={@spend} />")
-    document = LazyHTML.from_fragment(html)
-
-    assert document |> LazyHTML.query("fieldset#spend-dialog-criteria legend") |> LazyHTML.text() ==
-             "Criteria this note changes"
-
-    assert document |> LazyHTML.query("#spend-dialog-criteria-ac-1[checked]") |> Enum.count() == 0
-    assert document |> LazyHTML.query("#spend-dialog-criteria-ac-3[checked]") |> Enum.count() == 1
-
-    assert html =~ "AC-1 · The checkout takes a gift card code."
-
-    # The dialog's ticks replace the click's, also when none is ticked.
-    assert {"stage_request_changes", %{"criteria" => ["ac-1"], "note" => "Split it."}} =
-             SpendDialog.take(spend, %{"note" => "Split it.", "criteria" => ["ac-1"]})
-
-    assert {"stage_request_changes", %{"criteria" => []}} =
-             SpendDialog.take(spend, %{"note" => "Split it."})
-
-    # A change of the dialog's form keeps its ticks.
-    assert %{criteria: %{ticked: ["ac-1", "ac-3"]}} =
-             SpendDialog.ticked(spend, ["ac-1", "ac-3"])
-  end
-
-  test "with no criteria, the dialog shows no group and Confirm keeps the click's params" do
-    params = %{"number" => "1", "note" => "Split it."}
-    spend = request_changes(params, [])
-
     assigns = %{spend: spend}
     html = rendered_to_string(~H"<SpendDialog.dialog spend={@spend} />")
 
-    refute html =~ "spend-dialog-criteria"
-    refute html =~ "Criteria this note changes"
-    assert SpendDialog.take(spend, %{"note" => "Split it."}) == {"stage_request_changes", params}
+    assert described_by(html) == "spend-dialog-line spend-dialog-effect"
+
+    assert html
+           |> LazyHTML.from_fragment()
+           |> LazyHTML.query("#spend-dialog-line + #spend-dialog-effect")
+           |> LazyHTML.text() == "Approvals after Explore no longer count."
   end
 
   test "a frame with no line has no aria-describedby" do

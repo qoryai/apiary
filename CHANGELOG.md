@@ -50,8 +50,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A criterion that a demo showed only with a stand-in for an outside system reads "Met with
   a stand-in" on Verify, with "Not tested with the real payment service." in its row. The
   verification names the systems in `stand_ins` of the criterion's row.
-- Verify's gate card shows "Sensitive areas: <names>" when the change touches any. It no
-  longer lists the stage's outputs.
+- At a gate you read on the stage's tab and decide in the card. The tab starts with what
+  changed since you last looked, **Look at this before you accept the work** ("before you
+  merge" in a software workspace) with "Sensitive areas: <names>" and links to the changed
+  criteria, **What Qory changed** and **Findings left unfixed**. Then come the outputs,
+  each with its version and how its check went. On another tab, the card links to the
+  first of them.
+- The card has the field of your comment, **Approve** and **Send** first, and under them
+  the links to the questions and your comments, the newest first. In a window under 1007
+  px they are a bar at the bottom of the window, with the comments folded, and **Details**
+  is under the tab. **Details** has the work item's track.
 - A change that the destination refused, did not answer or did not permit is sent again
   on each periodic check of its integration, for 24 hours from its first failure. So is a
   change written again because its work item was handed over for review. Its row on
@@ -61,8 +69,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   Give <integration> write access to <target>." while one it did not permit is.
 - An adapter gets the outcome of an approved verification with the change request:
   each acceptance criterion with its result and proof, the sensitive areas, and what to
-  look at. It gets the change request again when the outcome changes. Verify's gate card
-  shows what to look at under **Look at this before you merge**, before you approve.
+  look at. It gets the change request again when the outcome changes.
 - Each link in a pull request's comment opens Verify at its criterion and plays the film
   from its moment, with several repositories the film of the pull request's repository.
 - Verify shows a criterion's observed line on the lines it was written with.
@@ -79,8 +86,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The menu in **Comment on Verify** puts a comment on the film, on one picture or on the
   pull request.
 - A comment on a locked acceptance criterion has **Let the run change AC-4**. The next run
-  can change only the criteria you ticked. The card of a gate whose tab does not show the
-  criteria, such as Release's, links them: **Acceptance criteria**.
+  changes only the criteria you ticked or asked to change in your comments. The card of a
+  gate whose tab does not show the criteria, such as Release's, links them: **Acceptance
+  criteria**.
 - A run reads in `run.can_return` whether `changes-requested` from its current workflow
   returns the work item to a stage or, once the limit is reached, stops it for a person.
 - A run reads in `verdicts` each workflow's newest verdict that counts, without its
@@ -838,13 +846,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   again, in the process's output order. Where agents of a stage asked questions and none
   is open, its tab shows one line: “The agents of this stage asked 3 questions. See them
   on the Questions tab.”, or “The agents of this stage asked 1 question. See it on the
-  Questions tab.”, which counts only the questions of that stage. The runs fold and the
-  gate card's list of outputs do not list “questions v5”; the list of **Artifacts** lists
-  the questions artifact. “Answer question 4.” in the wait block and “Asked as question
-  2” go to the Questions tab. “Follows question 1” goes to that question on the same tab,
-  so in a stage tab's frame **Open questions** to the question on that tab, or to the
-  Questions tab where that frame does not show it. “Follows question 1” and “Asked as
-  question 2” are links only where the tab shows that question, else plain text.
+  Questions tab.”, which counts only the questions of that stage. The runs fold does not
+  list “questions v5”; the list of **Artifacts** lists the questions artifact. “Answer
+  question 4.” in the wait block and “Asked as question 2” go to the Questions tab. “Follows
+  question 1” goes to that question on the same tab, so in a stage tab's frame **Open
+  questions** to the question on that tab, or to the Questions tab where that frame does not
+  show it. “Follows question 1” and “Asked as question 2” are links only where the tab shows
+  that question, else plain text.
 - An option of a question about an acceptance criterion (its `criterion`, such as `ac-4`)
   may have a `proposal`, the new wording of the criterion that the agent proposes, 1 to
   2,000 characters. The questions format, as qory's harness contract v1 has it since qory
@@ -1149,7 +1157,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   a move back to a stage at or before that approval; the gate of that stage then shows and
   approves it, in `outputs` of `GET work-item` and on the stage's tab of the work item
   page. An approval at a gate records a version of each name of each output type, and
-  the gate card lists one row for each name. The tab of a stage with no
+  the tab has a frame for each name. The tab of a stage with no
   `verification` output has a frame for every version that an approval at its gate
   records: one for each name of a type, one of an earlier take in, and a change. A frame
   of an artifact not named `main` has the name after the type in its heading. Once the
@@ -1162,37 +1170,27 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   <a>"; another input version has "Version <n>".
   When another input remains, the version of the type in `submit.type` of a process
   version saved with a submit step has no frame in this tab; it stays in the stage's
-  artifacts. Where it is the only input, it has the frame. On the stage card, each
-  output's version at the gate links to that version's page, and the gate also links
-  every further version that an approval would record. In `GET artifacts`, each version
+  artifacts. Where it is the only input, it has the frame. In `GET artifacts`, each version
   has `decision` and `decision_at`, the time of that note.
 - The work item page marks a version that a run stored with a `decision` until a person's
   approval lists it: "Changed on your request" for the person who wrote the note, "Changed
   on sam's request" for any other reader, with the part of the writer's email before "@",
-  and "Changed on a member's request" where the writer's account is gone. The mark shows on
-  the version's line of the gate card ("acceptance criteria v2 · Changed on your request"),
-  after an output's check ("acceptance criteria v2 · Passed · Changed on your request",
-  then " · " and the approval marks the line shows, such as "Approved v1; v2 is newer"),
-  and on the caption of the version's frame on the stage's tab ("Version 2 · Changed on
-  your request"). For acceptance criteria approved before, the gate card compares each
-  criterion by its id with the version that a person approved, else with the one that a
-  gate `none`'s approval lists, and lists each changed, added or removed one: its id with
-  the mark, then "**Earlier:**" and "**New:**" with the two texts, then "**Earlier
-  check:**" and "**New check:**" where its check changed. An added criterion shows
-  "**Earlier:** none. This criterion is new." and its new check; a removed one shows
-  "**New:** Removed. Reason: …" and no check line; a criterion whose check alone changed
-  shows "**Text:**" and the two check lines. "AC-1 is unchanged." (or "AC-1 and AC-5 are
-  unchanged.") follows the list. Above the list, a reader who may approve sees "Check that
-  these 3 changes to the acceptance criteria match your request." ("Check that this change
-  to the acceptance criteria matches your request." for one). A reader who may not approve
-  sees who decides, such as "An approver of Build decides: sam and alex.", in place of that
-  line and of "Only the members this stage lists can approve." A changed version of any
-  other type shows the mark only.
+  and "Changed on a member's request" where the writer's account is gone. The mark shows
+  on the caption of the version's frame on the stage's tab ("Version 2 · Changed on your
+  request").
+- At a gate, the row of each acceptance criterion that differs from the version a person
+  approved, else from the one that a gate `none`'s approval lists, shows its text or check
+  once: the words that went struck through in red, the new ones in green, and the mark of
+  the request, answer or comment that changed it, or "Changed by Qory". Where less than
+  half of the words stayed, the new text is there with the old one under **Earlier**. A
+  new criterion reads "New", a removed one "Removed" with its reason. The changed rows
+  come first, after those yours to judge. Where the tab has no list of the criteria, the
+  changed ones are in a list above the outputs.
+- A reader who may not approve sees who decides, such as "An approver of Build decides:
+  sam and alex.", in place of "Only the members this stage lists can approve."
 - The mark of a change reads "Changed after sam's answer" or "Changed after sam's comment"
-  for a version made after a member's answer or comment, and the
-  line above the changed criteria shows the instruction to check that they match "your
-  answer" or "your comment". When the member's account is gone, the mark reads "Changed
-  after a member's answer" or "…comment".
+  for a version made after a member's answer or comment. When the member's account is gone,
+  the mark reads "Changed after a member's answer" or "…comment".
 - On the **Explore** tab, the step card lists the tracks that Explore's gate offers, right
   above **Approve**, each with its description, in the gate's order, under "Track to run
   after you approve". The track that the stage's runs proposed is selected and has the badge
@@ -1213,8 +1211,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   needs no member." The runs fold of a stage's tab, its shared runs and the folds of earlier
   take ins list no entry the runner passed over; the work item's Executions tab shows each
   stage's workflows.
-- The gate of a later stage for a work item on a track shows "Track" and the track's name on
-  one row, and offers no choice. For a stage of a work item on a track that started no run,
+- The gate of a later stage offers no track. For a stage of a work item on a track that started no run,
   the card reads "Read the inputs below, then approve." (in a software workspace, "Read the
   build report below, then approve.") and leaves out the list of outputs, and the stage's tab
   shows the newest version of each of the stage's inputs. A work item on no track keeps both
@@ -2327,7 +2324,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - `GET work-item` has `stage.criteria_locked`: true when the work item's stage comes
   after the last stage whose outputs list `acceptance-criteria`, such as Build in the
   software factory, and false otherwise or in no stage. A harness limits a run to the
-  criteria ticked in the notes only where it is true.
+  criteria that the notes tick or ask to change only where it is true.
 - In `GET artifacts`, the `writer` of a version that a run wrote has `workflow`: the
   workflow of the run's session that pushed the version. It is null for a run with no
   workflow and for a version stored before this change. The `writer` of a person's version
@@ -2781,11 +2778,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the harness.
 <!-- /feature -->
 <!-- feature: factory -->
-- At a gate, the stage card lists under **What Qory changed** each change runs made
+- At a gate, the stage's tab lists under **What Qory changed** each change runs made
   since the last approval by a member at any gate of the take in, or since the take in
   where none approved (an accept that passes a stage with no approval does not count),
-  each as the sentence the run wrote for it, with the earlier and new text of an
-  acceptance criterion the change is about. Each line links to the run's decision in the
+  each as the sentence the run wrote for it, with a link to the row of the
+  acceptance criterion it changed. Each line links to the run's decision in the
   **Decisions** frame on the tab of the stage whose run made it. A run records a change as
   a decided question with `decision.changed`, the kind of change, such as `criterion` or
   `already_met`: an optional member that the questions format now has, any kind of
@@ -2810,6 +2807,21 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+<!-- feature: workflow_model -->
+- A run may change a locked acceptance criterion also where your note asks for it, without
+  a tick. A comment on the change request does not count.
+- A stage that waits for your decision has every button that takes your note in one row
+  under the note and the criteria, in "Your decision on Verify". The row stays at the bottom
+  of the window while you read. Before, **Go on to**, **Accept as it is**, **Move back** and
+  **Switch to** were in the box on the right, or above the note in a narrow window.
+- The dialog before a run no longer repeats your note and the criteria. The dialog of **Move
+  back** names the stage: "Move back to Build?". The dialog of a switch says which approvals
+  no longer count. The lines under the buttons are gone.
+- **Move back…** at a gate, and the form to move a work item back while an input is missing,
+  open in "Your decision on Verify" too.
+- **Accept as it is** and **Go on to** keep the criteria you ticked also where the accept
+  passes the stage, so the next stage's run can change them. Before, the ticks were dropped.
+<!-- /feature -->
 - A run whose machine could not install its runtime, such as Claude Code, reads "Failed ·
   runtime could not be installed". Before, it read "Failed · agent did not start". On the
   Qory Pool, its diagnostics give `instance_admin` as the `fixer`.
@@ -3782,7 +3794,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - While a run runs, an option's proposed wording shows as a quote under its explanation.
   An answered question shows the proposed wording of the option chosen as a quote under
   the answer.
-- **Findings left unfixed** on the gate card, and on Explore's card at its Confirm, lists
+- **Findings left unfixed** on the stage's tab at its gate, Explore's too, lists
   the stage's open findings and those a person accepted as they are, each marked
   **Blocking** or **Not blocking**. Each later
   stage's tab lists, in a frame after the stage's outputs, the open findings of the
@@ -3938,7 +3950,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- feature: workflow_model -->
 - An approval at a stage's gate covers the newest version of each name of each output
   type, such as one demo video per scenario, in place of only the newest version of each
-  type. The gate card lists one row per name, such as “demo video scenario-2 v1”, in the
+  type. The stage's tab has a frame for each name, such as “demo video scenario-2 v1”, in the
   order of the names.
 - A version that a run a member cancelled wrote no longer counts as an artifact's newest
   version: the work item's artifact list shows the newest version that counts, and the
@@ -5247,18 +5259,17 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A person ticks the acceptance criteria that a comment, or the note of Move back or an
   escalation, lets a run change, and the run API sends their ids in `criteria` on those
   notes, until a run of the stage ends with a result and within the take in, so that a
-  harness lets the next run change only those criteria. Up to this change, such a note
-  let the run change every criterion. The boxes show only at a stage after the last stage
+  harness lets the next run change only those criteria and the ones the note asks to
+  change. Up to this change, such a note let the run change every criterion. The boxes show only at a stage after the last stage
   whose outputs list `acceptance-criteria`, such as Build in the software factory. At an
-  earlier stage, such as Explore or Shape, the note and its spend dialog show none. Move
-  back while a stage waits for inputs shows them for the stage picked in its list, and a
+  earlier stage, such as Explore or Shape, the note shows none. Move back while a stage
+  waits for inputs shows them for the stage picked in its list, and a
   note to a stage where they are hidden keeps no ticks. Where the act's run starts in an
   earlier stage whose criteria are not locked, such as Shape, that run can change any
-  criterion; the ticks limit the runs from the first stage after it where they are
-  locked, and the hint under the boxes names that stage: “From Build on, runs can change
-  only the criteria you tick.” On an escalation's card the hint follows the stage that
-  Move back's list shows. Accept as it is that passes a gate `none` closes the note with
-  its approval, so its dialog shows no boxes and the escalation keeps no ticks.
+  criterion; the limit holds from the first stage after it where they are locked, and the
+  hint under the boxes names that stage: “From Build on, runs change only the criteria you
+  tick or ask to change in your note.” On an escalation the hint follows the stage that
+  Move back stands for.
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - A gateway made in a workspace receives a run's work credential, or a model key of

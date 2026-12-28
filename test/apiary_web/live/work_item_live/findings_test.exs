@@ -141,7 +141,7 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
              "Write a comment and click Send. 1 blocking finding is open. " <>
                "Explore passes only when none is open."
 
-    assert line(view, "#work-item-step-unfixed-list-0-0") == "Blocking The total is wrong."
+    assert line(view, "#work-item-look-unfixed-list-0-0") == "Blocking The total is wrong."
 
     # Nothing told the page that the work item changed, so the line stays.
     _ = :sys.get_state(view.pid)
@@ -176,8 +176,8 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
              "Write a comment and click Send. 1 blocking finding is open. " <>
                "Build passes only when none is open."
 
-    list = "#work-item-stage-gate-unfixed"
-    assert line(view, "#{list} h3") == "Findings left unfixed"
+    list = "#work-item-look-unfixed"
+    assert line(view, "#{list} h2") == "Findings left unfixed"
     assert line(view, "#{list}-list-0-0") == "Blocking The total is wrong."
     assert has_element?(view, "#work-item-feedback-send", "Send")
     assert Stages.at_row(Repo.reload!(work_item)).stage_id == @build
@@ -242,7 +242,7 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
                "Blocking The proposal is too wide. Subtract the discount first."
   end
 
-  describe "findings left unfixed on the gate card" do
+  describe "findings left unfixed above the outputs at a gate" do
     @not_blocking %{severity: "non-blocking"}
 
     test "lists the stage's open non-blocking findings, each with its severity", ctx do
@@ -251,9 +251,9 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
       assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
 
       view = open!(ctx.conn, ctx.scope, work_item)
-      list = "#work-item-stage-gate-unfixed"
+      list = "#work-item-look-unfixed"
 
-      assert line(view, "#{list} h3") == "Findings left unfixed"
+      assert line(view, "#{list} h2") == "Findings left unfixed"
       assert line(view, "#{list}-list-0-0") == "Not blocking The total is wrong."
       assert line(view, "#{list}-list-0-1") == "Not blocking The total is wrong."
       refute has_element?(view, "#{list}-list-0-by")
@@ -267,7 +267,7 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
       :ok = Findings.accept_open(Apiary.Stages.at_row(work_item), @build, ctx.scope.user.id)
 
       view = open!(ctx.conn, ctx.scope, work_item)
-      list = "#work-item-stage-gate-unfixed-list"
+      list = "#work-item-look-unfixed-list"
       name = Regex.escape(ApiaryWeb.People.short(ctx.scope.user.email))
 
       assert line(view, "#{list}-0-by") =~ ~r/\AAccepted as it is in Build by #{name}, .+\.\z/
@@ -291,11 +291,10 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
       finding!(work_item, newest_run(work_item), @explore, 2, @not_blocking)
       send(view.pid, {:stage_changed, work_item.id})
 
-      assert line(view, "#work-item-tab-unfixed-list-0-0") == "Not blocking The total is wrong."
+      assert line(view, "#work-item-look-unfixed-list-0-0") == "Not blocking The total is wrong."
     end
 
-    # At Explore's Confirm the step card is the stage's one card, with no gate card.
-    test "Explore's Confirm lists them on the step card", ctx do
+    test "Explore's Confirm lists them on Explore's tab", ctx do
       work_item =
         raised!(
           ctx.scope,
@@ -308,9 +307,9 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
       assert %WorkItem{stage_id: @explore, stage_state: :at_gate} = work_item
 
       view = open!(ctx.conn, ctx.scope, work_item)
-      list = "#work-item-step-unfixed"
+      list = "#work-item-look-unfixed"
 
-      assert line(view, "#{list} h3") == "Findings left unfixed"
+      assert line(view, "#{list} h2") == "Findings left unfixed"
       assert line(view, "#{list}-list-0-0") == "Not blocking The total is wrong."
       refute has_element?(view, "#{list}-list-1")
       assert has_element?(view, "#work-item-step-go")
@@ -432,7 +431,7 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
       assert line(view, "#work-item-needs-returned") == "Blocking The total is wrong.Verify"
     end
 
-    test "read as accepted in Build on Verify's gate card", ctx do
+    test "read as accepted in Build on Verify's tab", ctx do
       view = open!(ctx.conn, ctx.scope, ctx.work_item)
       go_on(view)
       view |> form("#spend-dialog-form") |> render_submit()
@@ -440,7 +439,7 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
       assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
 
       view = open!(ctx.conn, ctx.scope, work_item)
-      list = "#work-item-stage-gate-unfixed-list"
+      list = "#work-item-look-unfixed-list"
       assert line(view, "#{list}-0-by") =~ "Accepted as it is in Build by "
       assert line(view, "#{list}-0-0") == "Blocking The export has no PDF."
     end

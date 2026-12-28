@@ -39,7 +39,7 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
   }
   @approve "#work-item-stage-gate-approve-go"
   @hold "#work-item-stage-gate-hold"
-  @since "#work-item-stage-gate-since"
+  @since "#work-item-look-since"
 
   setup :register_and_log_in_user
 
@@ -136,6 +136,7 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
       refute has_element?(view, "#spend-dialog")
       assert [_one] = requests(work_item)
       assert has_element?(view, @hold)
+      assert has_element?(view, "#{@approve}[aria-describedby='work-item-stage-gate-hold']")
 
       # The run's end turns Approve on again, on the page as it is open.
       Repo.delete_all(GateDecision |> from(where: [kind: :request_changes]))
@@ -305,32 +306,33 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
       {checks, _version} = changes!(work_item, start_id("checks"))
       {merge, _version} = changes!(work_item, start_id("conflicts"), entry: nil)
       view = open(conn, scope, work_item)
-      assert line(view, "#{@since} h3") == "Changed since you last looked"
+      assert line(view, "#{@since} h2") == "Changed since you last looked"
 
-      assert line(view, "#{@since}-run-#{conflict}") ==
+      assert line(view, "#{@since}-runs-run-#{conflict}") ==
                "What changed: Run #{conflict} merged the base and resolved a conflict."
 
-      assert line(view, "#{@since}-run-#{checks}") ==
+      assert line(view, "#{@since}-runs-run-#{checks}") ==
                "What changed: Run #{checks} fixed the failing checks."
 
-      assert line(view, "#{@since}-run-#{merge}") == "What changed: Run #{merge} merged the base."
+      assert line(view, "#{@since}-runs-run-#{merge}") ==
+               "What changed: Run #{merge} merged the base."
 
       assert has_element?(
                view,
-               "#{@since}-run-#{conflict} a[href*='#{version.public_id}']",
+               "#{@since}-runs-run-#{conflict} a[href*='#{version.public_id}']",
                "What changed"
              )
 
-      assert line(view, "#{@since}-yours") ==
+      assert line(view, "#{@since}-runs-yours") ==
                "Your approval of Explore stays on record for the work before the change."
 
-      assert line(view, "#{@since}-approve") == "Approve also covers the change."
+      assert line(view, "#{@since}-runs-approve") == "Approve also covers the change."
 
       member = member_fixture(scope).user
       view = open(log_in_user(build_conn(), member), scope, work_item)
-      assert line(view, "#{@since} h3") == "Changed since Explore was last approved"
-      refute has_element?(view, "#{@since}-yours")
-      assert line(view, "#{@since}-approve") == "Approve also covers the change."
+      assert line(view, "#{@since} h2") == "Changed since Explore was last approved"
+      refute has_element?(view, "#{@since}-runs-yours")
+      assert line(view, "#{@since}-runs-approve") == "Approve also covers the change."
     end
 
     test "is since the reader last saw the gate asking, through a refresh, and gone once they look again",
@@ -341,17 +343,17 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
 
       {number, _version} = changes!(work_item, start_id("conflicts"))
       view = open(member, scope, work_item)
-      assert line(view, "#{@since} h3") == "Changed since you last looked"
-      assert has_element?(view, "#{@since}-run-#{number}")
-      refute has_element?(view, "#{@since}-yours")
+      assert line(view, "#{@since} h2") == "Changed since you last looked"
+      assert has_element?(view, "#{@since}-runs-run-#{number}")
+      refute has_element?(view, "#{@since}-runs-yours")
 
       send(view.pid, {:work_items_changed, [work_item.public_id]})
-      assert has_element?(view, "#{@since}-run-#{number}")
+      assert has_element?(view, "#{@since}-runs-run-#{number}")
 
       refute has_element?(open(member, scope, work_item), @since)
     end
 
-    test "is on the card too while questions wait whose recommended options approve the stage",
+    test "is there too while questions wait whose recommended options approve the stage",
          %{conn: conn, scope: scope} do
       version = Processes.current(scope.workspace)
 
@@ -378,13 +380,21 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
       assert %WorkItem{stage_state: :waiting_answers} = work_item
       {number, _version} = changes!(work_item, start_id("conflicts"))
 
-      view = open(conn, scope, work_item)
-      assert has_element?(view, "#{@approve}[disabled]")
-      assert line(view, "#{@since} h3") == "Changed since you last looked"
-      assert has_element?(view, "#{@since}-run-#{number}")
-      assert line(view, "#{@since}-approve") == "Approve also covers the change."
+      # Another tab does not show it, so the reader has not seen it.
+      {:ok, view, _html} = live(conn, page(scope, work_item) <> "/thread")
+      refute has_element?(view, @since)
 
-      # The reader saw it.
+      {:ok, view, _html} = live(conn, page(scope, work_item) <> "/thread")
+      view |> element("#work-item-tabs a", "Shape") |> render_click()
+      assert has_element?(view, "#{@approve}[disabled]")
+      assert line(view, "#{@since} h2") == "Changed since you last looked"
+      assert has_element?(view, "#{@since}-runs-run-#{number}")
+      assert line(view, "#{@since}-runs-approve") == "Approve also covers the change."
+
+      # Back on the other tab and here again, the page still has it. Then the reader saw it.
+      view |> element("#work-item-tabs-thread") |> render_click()
+      view |> element("#work-item-tabs a", "Shape") |> render_click()
+      assert has_element?(view, "#{@since}-runs-run-#{number}")
       refute has_element?(open(conn, scope, work_item), @since)
     end
 
@@ -445,9 +455,9 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
 
       {number, _version} = changes!(work_item, fix["id"])
       view = open(conn, scope, work_item)
-      assert line(view, "#{@since} h3") == "Changed since you last looked"
+      assert line(view, "#{@since} h2") == "Changed since you last looked"
 
-      assert line(view, "#{@since}-run-#{number}") ==
+      assert line(view, "#{@since}-runs-run-#{number}") ==
                "What changed: Run #{number} fixed the failing checks."
     end
 
@@ -486,7 +496,8 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
       {number, _version} = changes!(work_item, release["id"])
       view = open(conn, scope, work_item)
 
-      assert line(view, "#{@since}-run-#{number}") == "What changed: Run #{number} of Release."
+      assert line(view, "#{@since}-runs-run-#{number}") ==
+               "What changed: Run #{number} of Release."
     end
 
     test "has the sentence of the feedback", %{
@@ -498,7 +509,7 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
       {number, _version} = changes!(work_item, start_id("triage"))
       view = open(conn, scope, work_item)
 
-      assert line(view, "#{@since}-run-#{number}") ==
+      assert line(view, "#{@since}-runs-run-#{number}") ==
                "What changed: Run #{number} made the changes that were asked for."
     end
 

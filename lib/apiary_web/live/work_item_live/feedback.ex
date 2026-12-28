@@ -1112,50 +1112,21 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
     default: false,
     doc: "whether a track's radios need the form, with no column"
 
-  slot :approve, doc: "Approve, and why it is off"
-  slot :error, doc: "why an act of the card was not made"
+  attr :bar, :boolean,
+    default: false,
+    doc: "whether it stays at the foot of a window under 1007 px: where the stage waits for it"
 
-  # column/1 is the foot of the stage's card in the rail: the open questions, each a link to
-  # its place, the decisions the person changed, their comments, the field for one on the whole
-  # stage, then Approve and Send.
+  slot :approve, doc: "Approve"
+  slot :error, doc: "why an act of the card was not made"
+  slot :line, doc: "what the acts wait for, in place of the line above them"
+
+  # column/1 is the foot of the stage's card in the rail: the field for a comment on the whole
+  # stage, one line, Approve and Send, and under them all that can grow: the open questions,
+  # each a link to its place, the decisions the person changed, and their comments, the newest
+  # first. Under 1007 px a `bar` stays at the foot of the window, and what can grow is folded.
   def column(assigns) do
     ~H"""
-    <div id={@id} class="q-fb">
-      <section
-        :if={@column && @column.questions != []}
-        id={"#{@id}-questions"}
-        class="q-fb-part"
-        aria-labelledby={"#{@id}-questions-h"}
-      >
-        <h3 id={"#{@id}-questions-h"} class="q-fb-h">
-          {gettext("Questions")}
-          <span :if={@column.answered} id={"#{@id}-answered"}>
-            {gettext("%{answered} of %{total} answered",
-              answered: Format.number(@column.answered),
-              total: Format.number(length(@column.questions))
-            )}
-          </span>
-        </h3>
-        <.places id={"#{@id}-question"} questions={@column.questions} />
-      </section>
-      <section
-        :if={@column && @column.decisions != []}
-        id={"#{@id}-decisions"}
-        class="q-fb-part"
-        aria-labelledby={"#{@id}-decisions-h"}
-      >
-        <h3 id={"#{@id}-decisions-h"} class="q-fb-h">{gettext("Decisions")}</h3>
-        <.places id={"#{@id}-decision"} questions={@column.decisions} />
-      </section>
-      <.comments
-        :if={@column && (@column.on or @column.comments != [])}
-        id={@id}
-        comments={@column.comments}
-        stage={@column.stage}
-        change={@column.on}
-        changing={@column.changing}
-        filled={!@column.writing and map_size(@column.changing) == 1}
-      />
+    <div id={@id} class={["q-fb", @bar && "q-fb-bar"]} phx-hook={@bar && "FootBar"}>
       <form
         :if={@column || @form}
         id={form_id()}
@@ -1206,6 +1177,41 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
           <.icon name="hero-exclamation-triangle-micro" class="size-3.5" /><.rich text={@column.error} />
         </p>
         {render_slot(@error)}
+        <div class="q-fb-line">
+          <button
+            :if={@bar and more_words(@column)}
+            id={"#{@id}-fold"}
+            type="button"
+            class="q-fb-fold"
+            aria-expanded="false"
+            aria-controls={"#{@id}-more"}
+            phx-click={JS.toggle_attribute({"aria-expanded", "true", "false"})}
+            phx-mounted={JS.ignore_attributes(["aria-expanded"])}
+          >
+            <.icon name="hero-chevron-right-micro" class="q-xp-chev size-3.5" />{more_words(@column)}
+          </button>
+          {render_slot(@line)}
+          <p :if={@line == [] and unread?(@column, @approve)} id={"#{@id}-unread"}>
+            {ngettext(
+              "Approve leaves 1 comment unread.",
+              "Approve leaves %{number} comments unread.",
+              @column.unread,
+              number: Format.number(@column.unread)
+            )}
+          </p>
+          <p
+            :if={
+              (@line == [] and !unread?(@column, @approve) and @column) && @column.questions != [] &&
+                @column.answered
+            }
+            id={"#{@id}-answered"}
+          >
+            {gettext("%{answered} of %{total} answered",
+              answered: Format.number(@column.answered),
+              total: Format.number(length(@column.questions))
+            )}
+          </p>
+        </div>
         <div class="q-wi-acts">
           {render_slot(@approve)}
           <.button
@@ -1221,24 +1227,55 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
             <.icon name="hero-play-micro" class="size-3.5" />{@column.send.words}
           </.button>
         </div>
-        <p
-          :if={@approve != [] and @column != nil and @column.unread > 0}
-          id={"#{@id}-unread"}
-          class="q-fb-unread"
+      </div>
+      <div :if={@column} id={"#{@id}-more"} class="q-fb-more">
+        <section
+          :if={@column.questions != []}
+          id={"#{@id}-questions"}
+          class="q-fb-part"
+          aria-labelledby={"#{@id}-questions-h"}
         >
-          {ngettext(
-            "Approve leaves 1 comment unread.",
-            "Approve leaves %{number} comments unread.",
-            @column.unread,
-            number: Format.number(@column.unread)
-          )}
-        </p>
+          <h3 id={"#{@id}-questions-h"} class="q-fb-h">{gettext("Questions")}</h3>
+          <.places id={"#{@id}-question"} questions={@column.questions} />
+        </section>
+        <section
+          :if={@column.decisions != []}
+          id={"#{@id}-decisions"}
+          class="q-fb-part"
+          aria-labelledby={"#{@id}-decisions-h"}
+        >
+          <h3 id={"#{@id}-decisions-h"} class="q-fb-h">{gettext("Decisions")}</h3>
+          <.places id={"#{@id}-decision"} questions={@column.decisions} />
+        </section>
+        <.comments
+          :if={@column.on or @column.comments != []}
+          id={@id}
+          comments={Enum.reverse(@column.comments)}
+          stage={@column.stage}
+          change={@column.on}
+          changing={@column.changing}
+          filled={!@column.writing and map_size(@column.changing) == 1}
+        />
       </div>
       <%!-- Last, so of two forms that open again this one has the focus. --%>
       <.closed_form :if={@column && @column.on && !@column.writing} id="work-item-feedback-new" />
     </div>
     """
   end
+
+  defp unread?(column, approve), do: approve != [] and column != nil and column.unread > 0
+
+  # The button that opens what a bar folds: how many comments, else the heading of what is
+  # there; nil for nothing.
+  defp more_words(%{comments: [_ | _] = comments}) do
+    ngettext("%{number} comment", "%{number} comments", length(comments),
+      number: Format.number(length(comments))
+    )
+  end
+
+  defp more_words(%{questions: [_ | _]}), do: gettext("Questions")
+  defp more_words(%{decisions: [_ | _]}), do: gettext("Decisions")
+  defp more_words(_column), do: nil
 
   # menu?/1 is whether the field "Comment on <stage>" of the column has its menu.
   def menu?(%{places: places, about: about}), do: places != [] or about != nil

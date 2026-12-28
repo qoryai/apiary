@@ -30,7 +30,8 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
 
   @workflows ~w(shape-a-ticket plan-the-build verify-a-ticket)
 
-  @note "#work-item-stage-gate-note"
+  @note "#work-item-look-note"
+  @criterion "#work-item-tab-output-acceptance-criteria-parts-ac-2"
 
   @ac1 %{
     "id" => "ac-1",
@@ -405,10 +406,14 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
         assert has_element?(view, "#{@note}-#{n}-link", line.reason)
       end
 
-      assert has_element?(view, "#{@note}-1-earlier", "The booking is cancelled at once.")
-      assert has_element?(view, "#{@note}-1-new", "The booking is cancelled within 2 seconds.")
+      # AC-2 changed: a link to its row, which has the changed words, and no line of what a
+      # person asked for.
+      assert has_element?(view, ~s(#{@note}-1-row[href="#{@criterion}"]), "AC-2")
+      assert has_element?(view, "#{@criterion} del", "at once")
+      assert has_element?(view, "#{@criterion}-mark", "Changed by Qory")
+      refute has_element?(view, "#work-item-look-at")
 
-      for n <- 2..4, do: refute(has_element?(view, "#{@note}-#{n}-earlier"))
+      for n <- 2..4, do: refute(has_element?(view, "#{@note}-#{n}-row"))
 
       tab = page(scope, work_item.number, "/stages/#{@build}")
 
@@ -435,7 +440,7 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
       end
     end
 
-    test "shows a kind Qory does not know, with Earlier and New from its about", %{
+    test "shows a kind Qory does not know, with the criterion of its about", %{
       conn: conn,
       scope: scope,
       sam: sam
@@ -444,8 +449,7 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
       {:ok, view, _html} = live(log_in_user(conn, sam), page(scope, work_item.number))
 
       assert has_element?(view, "#{@note}-1-link", hd(changes()).reason)
-      assert has_element?(view, "#{@note}-1-earlier", "The booking is cancelled at once.")
-      assert has_element?(view, "#{@note}-1-new", "The booking is cancelled within 2 seconds.")
+      assert has_element?(view, "#{@note}-1-row", "AC-2")
     end
 
     test "shows nothing for a decision that changed nothing a person approved", %{
@@ -937,8 +941,7 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
       # itself is refused.
       assert Map.delete(Stages.accept_starts(work_item), :version) == %{
                entry: nil,
-               run: :none,
-               approves: false
+               run: :none
              }
 
       assert {:error, :store_unavailable} =

@@ -361,8 +361,8 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
       changed!(ctx)
       view = open(ctx)
 
-      assert has_element?(view, "#{@card}-since", "resolved a conflict")
-      refute has_element?(view, "#{@card}-since-approve")
+      assert has_element?(view, "#work-item-look-since", "resolved a conflict")
+      refute has_element?(view, "#work-item-look-since-runs-approve")
       refute has_element?(view, @card, "Approve")
     end
 
@@ -370,7 +370,11 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
       changed!(ctx)
       view = open(ctx)
 
-      assert has_element?(view, "#{@card}-since-approve", "Approve also covers the change.")
+      assert has_element?(
+               view,
+               "#work-item-look-since-runs-approve",
+               "Approve also covers the change."
+             )
     end
   end
 
