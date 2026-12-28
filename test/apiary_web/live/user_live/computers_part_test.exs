@@ -21,9 +21,17 @@ defmodule ApiaryWeb.UserLive.ComputersPartTest do
     Application.put_env(:apiary, :features, features)
   end
 
-  test "is there once the person logged in from a computer", %{conn: conn, scope: scope} do
+  test "has the command to log in, and the computers once there are some",
+       %{conn: conn, scope: scope} do
     {:ok, view, _html} = live(conn, ~p"/users/settings")
-    refute has_element?(view, "#computers")
+
+    assert has_element?(
+             view,
+             "#computers #computers-command",
+             "qory apiary login " <> ApiaryWeb.Endpoint.url()
+           )
+
+    refute has_element?(view, "#computers-list")
     refute has_element?(view, "#member-keys")
 
     %{access_key: key} = login_key_fixture(scope, "dana-macbook")
@@ -61,7 +69,7 @@ defmodule ApiaryWeb.UserLive.ComputersPartTest do
     view |> element("#{confirm}-button", "Yes, log out") |> render_click()
     assert_patch(view, ~p"/users/settings")
     assert render(view) =~ "dana-macbook is logged out."
-    refute has_element?(view, "#computers")
+    refute has_element?(view, "#computers-list")
     assert %AccessKey{revoked_at: %DateTime{}} = Repo.get!(AccessKey, key.id)
     assert AccessKeys.fetch_member_key_for_verification(key.key_id) == :error
   end

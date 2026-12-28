@@ -5,7 +5,8 @@ defmodule ApiaryWeb.UserLive.ComputersPart do
   # the computers they logged in from in the terminal, each a member key of that log-in
   # (`Apiary.AccessKeys.create_login_code/3`), newest first, with when the person logged in
   # there and when the key was last used. Log out… revokes the key, confirmed in place at
-  # `/users/settings/computers/:key_id/log-out`. With no computer, there is no part.
+  # `/users/settings/computers/:key_id/log-out`. Under them, the command that logs in from
+  # another computer.
   #
   # The Account page calls `mount/1`, `params/2`, `event/3` and `info/2`, and renders
   # `part/1`. Its assigns are named `computer*`.
@@ -16,7 +17,7 @@ defmodule ApiaryWeb.UserLive.ComputersPart do
   alias Apiary.AccessKeys
   alias Apiary.AccessKeys.AccessKey
   alias Apiary.Nodes.Node
-  alias ApiaryWeb.SettingsComponents
+  alias ApiaryWeb.{NodeComponents, SettingsComponents}
 
   # mount/1 assigns the part's state. A computer that logs in is listed at once, on the
   # topic of the person's member node, once they have one.
@@ -74,6 +75,9 @@ defmodule ApiaryWeb.UserLive.ComputersPart do
     |> push_patch(to: ~p"/users/settings")
   end
 
+  defp command,
+    do: "qory apiary login " <> NodeComponents.shell_word(ApiaryWeb.Endpoint.url())
+
   defp asked?(%AccessKey{id: id}, %AccessKey{id: id}), do: true
   defp asked?(_asked, _computer), do: false
 
@@ -83,7 +87,7 @@ defmodule ApiaryWeb.UserLive.ComputersPart do
   def part(assigns) do
     ~H"""
     <SettingsComponents.part id="computers" title={gettext("Computers")} count={length(@computers)}>
-      <ul id="computers-list" class="grid gap-3">
+      <ul :if={@computers != []} id="computers-list" class="grid gap-3">
         <li
           :for={computer <- @computers}
           id={"computer-#{computer.key_id}"}
@@ -130,6 +134,13 @@ defmodule ApiaryWeb.UserLive.ComputersPart do
           </.inline_confirm>
         </li>
       </ul>
+
+      <.code_block
+        id="computers-command"
+        code={command()}
+        copy_label={gettext("Copy command")}
+        wrap
+      />
     </SettingsComponents.part>
     """
   end

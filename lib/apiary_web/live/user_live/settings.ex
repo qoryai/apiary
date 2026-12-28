@@ -219,7 +219,7 @@ defmodule ApiaryWeb.UserLive.Settings do
         />
 
         <ComputersPart.part
-          :if={@live_action != :preferences and @computers != []}
+          :if={@live_action != :preferences and @computers?}
           computers={@computers}
           asked={@computer}
         />

@@ -9133,6 +9133,7 @@ msgstr ""
 #: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #: lib/apiary_web/live/node_live/access_key.ex
+#: lib/apiary_web/live/user_live/computers_part.ex
 #: lib/apiary_web/live/user_live/member_keys_part.ex
 #, elixir-autogen, elixir-format
 msgid "Copy command"
