@@ -320,6 +320,7 @@ defmodule ApiaryWeb.Contract.LoginControllerTest do
       # Held back, the task that looks the address up has not run, and the answer is there.
       supervisor = Process.whereis(Apiary.Runs.TaskSupervisor)
       :ok = :sys.suspend(supervisor)
+      on_exit(fn -> :sys.resume(supervisor) end)
 
       asked =
         Task.async(fn ->
@@ -328,15 +329,22 @@ defmodule ApiaryWeb.Contract.LoginControllerTest do
           conn.status
         end)
 
-      # Of the adapter, before the call to the supervisor returns.
-      refute_receive {:looked_up, _pid}, 200
+      asker = asked.pid
+      assert eventually(fn -> {:plug_conn, :sent} in messages(asker) end)
+      refute_received {:looked_up, _pid}
       :ok = :sys.resume(supervisor)
       assert Task.await(asked) == 200
 
-      asker = asked.pid
       assert_receive {:looked_up, looker} when looker != asker
       assert_receive {:email, _email}
       refute_received {:looked_up, ^asker}
+    end
+
+    defp messages(pid), do: pid |> Process.info(:messages) |> elem(1)
+
+    # Within two seconds.
+    defp eventually(check, tries \\ 200) do
+      check.() or (tries > 0 and Process.sleep(10) == :ok and eventually(check, tries - 1))
     end
 
     test "with no mail set is 409, whatever the address, and spends nothing", ctx do
