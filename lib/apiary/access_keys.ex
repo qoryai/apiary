@@ -1072,7 +1072,11 @@ defmodule Apiary.AccessKeys do
              redeem_member(found, arrival, request, now, Keyword.get(opts, :origin), code_limit)
            end) do
       # Announced once the transaction has committed, and only for a key made now.
-      if made == :new, do: broadcast_enrolled(key)
+      if made == :new do
+        broadcast_enrolled(key)
+        broadcast_to_person(key)
+      end
+
       {:ok, key}
     end
   end
@@ -1831,6 +1835,15 @@ defmodule Apiary.AccessKeys do
       }),
       do: Phoenix.PubSub.subscribe(Apiary.PubSub, topic(workspace_id, node_id))
 
+  # The member keys of the person of `scope`, as `topic/2` announces a node's: heard from
+  # before their first key makes their member node.
+  @doc false
+  @spec subscribe_member_keys(Scope.t()) :: :ok | {:error, term}
+  def subscribe_member_keys(%Scope{user: %Accounts.User{id: user_id}}),
+    do: Phoenix.PubSub.subscribe(Apiary.PubSub, person_topic(user_id))
+
+  defp person_topic(user_id), do: "access_keys:person:#{user_id}"
+
   @doc "unsubscribe/2 undoes `subscribe/2`."
   @spec unsubscribe(Scope.t(), Node.t()) :: :ok
   def unsubscribe(%Scope{}, %Node{id: node_id} = node),
@@ -1855,6 +1868,15 @@ defmodule Apiary.AccessKeys do
     Phoenix.PubSub.broadcast(
       Apiary.PubSub,
       topic(place_id(key), key.node_id),
+      {:key_enrolled, %{key_id: key.key_id, node_id: key.node_id}}
+    )
+  end
+
+  # A member key's maker is its person (`redeem_member/6`).
+  defp broadcast_to_person(%AccessKey{created_by_id: user_id} = key) do
+    Phoenix.PubSub.broadcast(
+      Apiary.PubSub,
+      person_topic(user_id),
       {:key_enrolled, %{key_id: key.key_id, node_id: key.node_id}}
     )
   end

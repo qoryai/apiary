@@ -34,15 +34,14 @@ defmodule ApiaryWeb.UserLive.ComputersPartTest do
     refute has_element?(view, "#computers-list")
     refute has_element?(view, "#member-keys")
 
+    # The first, and any after it, that logs in while the page is open is listed at once.
     %{access_key: key} = login_key_fixture(scope, "dana-macbook")
-    {:ok, view, _html} = live(conn, ~p"/users/settings")
     assert has_element?(view, "#computers", "Computers")
     assert has_element?(view, "#computer-#{key.key_id}-name", "dana-macbook")
     assert has_element?(view, "#computer-#{key.key_id}", "Signed in")
     assert has_element?(view, "#computer-#{key.key_id}", "Last used")
     assert has_element?(view, "#computer-#{key.key_id}-used", "Never")
 
-    # One that logs in while the page is open is listed at once.
     %{access_key: second} = login_key_fixture(scope, "dana-desktop")
     assert has_element?(view, "#computer-#{second.key_id}-name", "dana-desktop")
 

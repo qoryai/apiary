@@ -16,19 +16,14 @@ defmodule ApiaryWeb.UserLive.ComputersPart do
 
   alias Apiary.AccessKeys
   alias Apiary.AccessKeys.AccessKey
-  alias Apiary.Nodes.Node
   alias ApiaryWeb.{NodeComponents, SettingsComponents}
 
-  # mount/1 assigns the part's state. A computer that logs in is listed at once, on the
-  # topic of the person's member node, once they have one.
+  # mount/1 assigns the part's state. A computer that logs in is listed at once.
   def mount(socket) do
     socket = assign(socket, computers?: Apiary.Features.on?(:member_sessions), computer: nil)
 
-    with true <- socket.assigns.computers? and connected?(socket),
-         %Node{} = node <- AccessKeys.member_node(socket.assigns.current_scope) do
-      topic = AccessKeys.topic(AccessKeys.place_id(node), node.id)
-      :ok = Phoenix.PubSub.subscribe(Apiary.PubSub, topic)
-    end
+    if socket.assigns.computers? and connected?(socket),
+      do: :ok = AccessKeys.subscribe_member_keys(socket.assigns.current_scope)
 
     load(socket)
   end
