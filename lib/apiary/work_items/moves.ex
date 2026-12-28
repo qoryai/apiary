@@ -1721,6 +1721,42 @@ defmodule Apiary.WorkItems.Moves do
     end
   end
 
+  # answers_beside/2 is `answers`, answers by question id, in two parts: those to the
+  # questions that a row of another process waits on while the taken-in row, whose place
+  # `work_item` carries, waits on none, each row as `{work item at that row, answers}`
+  # (`Stages.at_row/2`), and the others. `answer/4` takes each part at its row, whatever
+  # the taken-in row waits for. While the taken-in row waits for answers too, one round
+  # takes them all (`answer_rows/2`), so every answer is among the others.
+  @doc false
+  @spec answers_beside(WorkItem.t(), [answer_by_id]) ::
+          {[{WorkItem.t(), [answer_by_id]}], [answer_by_id]}
+  def answers_beside(%WorkItem{stage_state: state}, answers)
+      when state == :waiting_answers or answers == [],
+      do: {[], answers}
+
+  def answers_beside(%WorkItem{} = work_item, answers) do
+    owners = Stages.question_rows(work_item, Enum.map(answers, & &1["id"]))
+
+    asking =
+      for id <- owners |> Map.values() |> Enum.uniq(),
+          is_binary(id),
+          %{stage_state: :waiting_answers} = at <- [Stages.at_row(work_item, id)],
+          into: %{},
+          do: {id, at}
+
+    {beside, others} = Enum.split_with(answers, &is_map_key(asking, owners[&1["id"]]))
+    by_row = Enum.group_by(beside, &owners[&1["id"]])
+    {for({id, answers} <- by_row, do: {asking[id], answers}), others}
+  end
+
+  # answer_beside/3 is `answer/5` of `Apiary.WorkItems` for one part of
+  # `answers_beside/2`, at the latest run of its row.
+  @doc false
+  @spec answer_beside(Scope.t(), WorkItem.t(), [answer_by_id]) ::
+          {:ok, WorkItem.t()} | {:error, step_refusal}
+  def answer_beside(%Scope{} = scope, %WorkItem{} = at, answers),
+    do: WorkItems.answer(scope, at, row_attempt(at, Stages.process_row(at)), answers)
+
   # The stage a round is at now (`round_stage/2`).
   defp stage_now(work_item) do
     current = work_item |> Explore.current(DateTime.utc_now()) |> Explore.member_view(work_item)

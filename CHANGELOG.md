@@ -4729,6 +4729,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A work item's title with a tag character, such as U+E0067, or with only U+200C and
   U+200D, is left out of a run's documents. Before, the documents had such a title, which
   the integration contract refuses.
+- The questions of a run that a comment or an event started can be answered at every
+  stage's gate, also where the stage runs no workflow. The answers start that run's workflow
+  again, and the gate waits as before. Before, the page showed such questions as text, with
+  no way to answer them.
 - A work item in several repositories leaves a stage once the run of each repository has
   its result. Before, where a stage's steps share one run, as in Build and Verify, the
   first run to end moved the stage on: a run still in the queue ended as no longer needed,

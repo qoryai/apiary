@@ -8098,6 +8098,7 @@ defmodule Apiary.Stages do
   # `noted` is whether the act comes with a note or a comment that is not blank, which is
   # stored as feedback before the step (`feedback_facts/5`): the note of Request changes,
   # Run another round, a switch or a move, or the comment sent with answers (`:next_run`).
+  # At the row of another process (`at_row/2`), it is the run of that row.
   #
   # Each read writes nothing, so it steps on the facts as the act's writes would change
   # them: the stages the act approves (`approving`), the track it records (`track`), its
@@ -8108,7 +8109,7 @@ defmodule Apiary.Stages do
           | {:attempt, pos_integer | nil}
           | {:answers, [%{String.t() => String.t() | nil}] | nil}
         ]) :: {:run, String.t(), String.t() | nil} | :none
-  def starts_in(%WorkItem{id: id}, act, noted \\ false, opts \\ []) do
+  def starts_in(%WorkItem{id: id} = given, act, noted \\ false, opts \\ []) do
     by_member(fn ->
       act =
         if act in [:approve, :confirm],
@@ -8118,6 +8119,7 @@ defmodule Apiary.Stages do
       act = if noted, do: {:noted, act}, else: act
 
       with %WorkItem{state: :exploring} = work_item <- at_row(Repo.get(WorkItem, id)),
+           work_item = at_row(work_item, process_row(given)),
            {found, version, stage} <- place(work_item),
            true <- found == :ok or match?({:move, _}, act) or match?({:noted, {:move, _}}, act) do
         would_start(work_item, version, stage, act)
@@ -15277,6 +15279,21 @@ defmodule Apiary.Stages do
       do: dynamic([r], r.work_item_process_id == ^work_item.process_row_id),
       else: dynamic([r], is_nil(r.work_item_process_id))
   end
+
+  # asks_beside?/1 is whether a process other than the taken-in one waits on its row for
+  # answers to its questions.
+  @doc false
+  @spec asks_beside?(WorkItem.t()) :: boolean
+  def asks_beside?(%WorkItem{id: id, taken_in_work_item_process_id: taken_in})
+      when is_binary(taken_in) do
+    Repo.exists?(
+      from p in WorkItemProcess,
+        where: p.work_item_id == ^id and p.id != ^taken_in and is_nil(p.ended_at),
+        where: p.stage_state == :waiting_answers
+    )
+  end
+
+  def asks_beside?(%WorkItem{}), do: false
 
   # process_row/1 is the id of the row of a process other than the taken-in one whose
   # place `work_item` carries (`at_row/2`); nil for the taken-in row.

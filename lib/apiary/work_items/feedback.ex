@@ -330,14 +330,33 @@ defmodule Apiary.WorkItems.Feedback do
     answers = Map.get(given, :answers) || []
 
     with {:ok, row} <- held(scope, work_item, opts, :"work_item.read"),
-         {:ok, counts} <- something(scope, row, answers, given),
-         act = act(row, counts),
-         {:ok, sent} <- go(scope, row, attempt, answers, given, act, opts) do
-      # Request changes tells of the stage; the document it wrote is told as a move's.
-      if act == :request_changes, do: Moves.tell(sent)
+         {beside, answers} = Moves.answers_beside(row, answers),
+         {:ok, counts} <- counts(scope, row, answers, given),
+         :ok <- if(beside == [] and nothing?(counts), do: {:error, :nothing_to_send}, else: :ok),
+         act = if(not nothing?(counts), do: act(row, counts)),
+         {:ok, sent} <-
+           with_beside(scope, row, beside, fn ->
+             if act, do: go(scope, row, attempt, answers, given, act, opts), else: {:ok, row}
+           end) do
+      # Request changes tells of the stage; the document it wrote is told as a move's. What
+      # one transaction with other rows wrote is told once it is stored.
+      if act == :request_changes or beside != [], do: Moves.tell(sent)
       tell(scope, sent)
       {:ok, sent}
     end
+  end
+
+  # `go`, what the work item's stage gets, then each part of `beside`, the answers to the
+  # questions of another process, at its row (`Moves.answers_beside/2`): all or nothing.
+  defp with_beside(_scope, _row, [], go), do: go.()
+
+  defp with_beside(scope, _row, beside, go) do
+    Repo.transact(fn ->
+      Enum.reduce_while(beside, go.(), fn
+        {at, answers}, {:ok, _sent} -> {:cont, Moves.answer_beside(scope, at, answers)}
+        _part, refused -> {:halt, refused}
+      end)
+    end)
   end
 
   # plan/5 is what `send_all/5` would do with the same arguments.
@@ -348,17 +367,32 @@ defmodule Apiary.WorkItems.Feedback do
     answers = Map.get(given, :answers) || []
 
     with {:ok, row} <- held(scope, work_item, opts, :"work_item.read"),
-         {:ok, counts} <- counts(scope, row, answers, given) do
+         {beside, answers} = Moves.answers_beside(row, answers),
+         {:ok, counts} <- counts(scope, row, answers, given),
+         {:ok, all} <- counts_beside(counts, beside) do
       act = act(row, counts)
+      alone = if nothing?(counts), do: List.first(beside)
 
       possible =
-        with :ok <- may(scope, row, counts), do: possible(scope, row, attempt, counts, act, opts)
+        with :ok <- may(scope, row, all),
+             do: if(alone, do: :ok, else: possible(scope, row, attempt, counts, act, opts))
 
       {:ok,
-       counts
+       all
        |> Map.take([:answers, :decisions, :comments, :reopened, :open])
-       |> Map.merge(%{act: act, noted: counts.comments + counts.reopened > 0, possible: possible})}
+       |> Map.merge(%{act: act, noted: counts.comments + counts.reopened > 0, possible: possible})
+       |> Map.put(:row, if(alone, do: elem(alone, 0), else: row))}
     end
+  end
+
+  # `counts` with what the parts of `beside` would write (`Moves.answers_beside/2`).
+  defp counts_beside(counts, beside) do
+    Enum.reduce_while(beside, {:ok, counts}, fn {at, answers}, {:ok, counts} ->
+      case Moves.answer_counts(at, answers) do
+        {:ok, more} -> {:cont, {:ok, Map.merge(counts, more, fn _what, n, m -> n + m end)}}
+        refused -> {:halt, refused}
+      end
+    end)
   end
 
   # The comments to send, as rows of which the typed ones are not stored: `drafts`, the
