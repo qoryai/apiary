@@ -14680,6 +14680,11 @@ msgstr[1] ""
 msgid "Met"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/verify_tab.ex
+#, elixir-autogen, elixir-format
+msgid "Met with a stand-in"
+msgstr ""
+
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Missing"
@@ -16517,6 +16522,11 @@ msgstr ""
 #: lib/apiary_web/live/work_item_live/executions.ex
 #, elixir-autogen, elixir-format
 msgid "Not started"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/verify_tab.ex
+#, elixir-autogen, elixir-format
+msgid "Not tested with the real %{systems}."
 msgstr ""
 
 #: lib/apiary_web/live/node_live/show.ex

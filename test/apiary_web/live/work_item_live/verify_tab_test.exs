@@ -572,10 +572,17 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
   describe "the proof" do
     test "one film on top, then the list: not met, for a person, met, each with its moments",
          %{conn: conn, scope: scope} do
+      document =
+        update_in(
+          filmed(),
+          ["matrix", Access.at(0)],
+          &Map.put(&1, "stand_ins", ["payment service"])
+        )
+
       work_item =
         at_verify_gate!(scope, fn run, work_item ->
           send(self(), {:film, demo!(run, work_item)})
-          verification!(run, work_item, filmed())
+          verification!(run, work_item, document)
         end)
 
       assert_received {:film, film}
@@ -606,7 +613,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       assert texts(view, "#{matrix} [id$=-criterion] > span.font-medium") ==
                ["AC-3", "AC-2", "AC-1", "AC-9"]
 
-      assert texts(view, "#{matrix} .badge") == ["Not met", "Yours to judge", "Met", "Met"]
+      assert texts(view, "#{matrix} .badge") ==
+               ["Not met", "Yours to judge", "Met with a stand-in", "Met"]
+
       assert has_element?(view, "#{matrix}-ac-2 .badge.bg-primary-soft")
 
       # Each moment is a button, the further ones of a row with the time alone, and a name
@@ -631,6 +640,49 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
                ["#{@parts}-matrix-ac-3-observed", "#{@parts}-matrix-ac-9-observed"]
 
       refute has_element?(view, "#{matrix}-ac-9-proof")
+
+      # A criterion that the film shows has the line of its stand-in, with no observed line.
+      assert texts(view, "#{matrix} [id$=-stand-ins]") ==
+               ["Not tested with the real payment service."]
+    end
+
+    test "a met criterion shown only with a stand-in says so, with the systems' names",
+         %{conn: conn, scope: scope} do
+      row = fn id, state, stand_ins ->
+        %{"criterion" => id, "state" => state, "evidence" => "Seen.", "stand_ins" => stand_ins}
+      end
+
+      document =
+        proved([
+          row.("ac-1", "met", ["payment service"]),
+          row.("ac-2", "met", ["payment service", "mail service"]),
+          row.("ac-3", "met", ["payment service", "mail service", "map service"]),
+          Map.delete(row.("ac-4", "met", []), "stand_ins"),
+          row.("ac-5", "not_met", ["payment service"]),
+          row.("ac-6", "person", ["payment service"])
+        ])
+
+      work_item = at_verify_gate!(scope, &verification!(&1, &2, document))
+      view = tab(conn, scope, work_item)
+      matrix = "#work-item-tab-output-verification-parts-matrix"
+
+      assert texts(view, "#{matrix} .badge") ==
+               ["Not met", "Yours to judge"] ++
+                 List.duplicate("Met with a stand-in", 3) ++ ["Met"]
+
+      assert has_element?(view, "#{matrix}-ac-1 .badge.bg-success-soft", "Met with a stand-in")
+
+      assert texts(view, "#{matrix} [id$=-stand-ins]") == [
+               "Not tested with the real payment service.",
+               "Not tested with the real payment service or mail service.",
+               "Not tested with the real payment service, mail service or map service."
+             ]
+
+      # The observed line stays, and the other rows have no line of a stand-in.
+      assert texts(view, "#{matrix} [id$=-observed]") == List.duplicate("Seen.", 6)
+
+      for id <- ~w(ac-4 ac-5 ac-6),
+          do: refute(has_element?(view, "#{matrix}-#{id}-stand-ins"))
     end
 
     test "today's films, pictures and files are links, with no film on top",
@@ -2746,12 +2798,14 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
                  %{
                    criterion: "ac-1",
                    state: :met,
+                   stand_ins: [],
                    evidence: "Film: demo-video scenario-1 v1, step 2 passed.",
                    proof: []
                  },
                  %{
                    criterion: "ac-3",
                    state: :not_met,
+                   stand_ins: [],
                    evidence: "Locked check `tests/voucher.test.ts` failed: 2 of 3 tests passed.",
                    proof: []
                  }
@@ -2793,6 +2847,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
                  %{
                    criterion: "ac-2",
                    state: :person,
+                   stand_ins: [],
                    evidence: nil,
                    proof: [
                      %{type: "screenshot", file: "scenario-2-step-1.png", at: nil},

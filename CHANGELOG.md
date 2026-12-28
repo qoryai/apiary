@@ -47,6 +47,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   A work item in several repositories has a film and a list for each, and one film plays at
   a time. **Picture** opens the picture that shows a criterion. A result from before this
   release has the list, with **Watch** or **Picture** to the page of each file.
+- A criterion that a demo showed only with a stand-in for an outside system reads "Met with
+  a stand-in" on Verify, with "Not tested with the real payment service." in its row. The
+  verification names the systems in `stand_ins` of the criterion's row.
 - Verify's gate card shows "Sensitive areas: <names>" when the change touches any. It no
   longer lists the stage's outputs.
 - A change that the destination refused, did not answer or did not permit is sent again
