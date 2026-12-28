@@ -5360,6 +5360,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+- `access_keys` (20261231160300 and 20261231160400): the check on how a key arrived also
+  takes `login`, and the index on the names of keys is replaced. No row changes. A
+  rollback deletes the keys that a log-in from the terminal made.
 - `adapter_feed` (20261231160100 and 20261231160200): the stored entries of the kind
   `watch` are deleted, and `adapter_feed_kind_check` no longer takes the kind. The first
   migration adds the check without a scan, and the second validates it with a scan that
