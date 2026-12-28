@@ -380,8 +380,9 @@ A password link is a one-time link that sets an account's password. An instance 
 one only while the instance sends no mail: `{:error, :mail_set}` once it does. A release
 command makes one mail or not (`Apiary.Release.password_link/1`), in the instance's scope,
 with no recent sign-in.
-A change of password, in Account settings or by a link, revokes the person's member keys,
-their keys for qory, as it ends their sessions (`Apiary.AccessKeys.revoke_member_keys/2`).
+A change of password, in Account settings or by a link, and the first log-in link of an
+account whose address was not confirmed, revoke the person's member keys, their keys for
+qory, as they end their sessions (`Apiary.AccessKeys.revoke_member_keys/2`).
 Revoking the last owner who may act is refused, `{:error, :last_owner}`. The set-up of a
 new instance (`Apiary.Setup`) is taken on the strength of its set-up code, which only the
 instance's log shows, or, with `QORY_SETUP_CODE_SHA256` set, only the install that made the

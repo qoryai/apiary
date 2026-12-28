@@ -5224,6 +5224,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Security
 
+<!-- feature: secrets -->
+- The first log-in link of an account whose address was not confirmed revokes the
+  account's keys for qory, as it removes its password and ends its sessions. Before, a
+  key made by whoever signed up with the address kept working.
+<!-- /feature -->
 <!-- feature: workflow_model -->
 - A person ticks the acceptance criteria that a comment, or the note of Move back or an
   escalation, lets a run change, and the run API sends their ids in `criteria` on those

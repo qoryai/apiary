@@ -887,7 +887,8 @@ defmodule Apiary.AccessKeys do
   member codes, inside the caller's transaction, which holds the account's row locked:
   the account's deletion (`Apiary.Accounts.delete_user/2`), a change of its password
   (`Apiary.Accounts.update_user_password/3`), a password link's use
-  (`Apiary.Accounts.set_password_by_link/2`) and an instance admin's revocation
+  (`Apiary.Accounts.set_password_by_link/2`), the confirmation of its address by a log-in
+  link (`Apiary.Accounts.login_user_by_magic_link/1`) and an instance admin's revocation
   (`revoke_account_member_keys/2`). It asks no action: each caller does. Each key's public
   key becomes a tombstone, and each key leaves an entry of `access_key.revoke`, recorded by
   `recorder`, a scope in the instance's organisation. Returns the key ids revoked, or

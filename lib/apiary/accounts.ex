@@ -437,7 +437,8 @@ defmodule Apiary.Accounts do
      mail, or in Account settings, before anyone showed the address was theirs. Whoever
      set it may not be the address's owner, who now follows a link sent to it. The link
      confirms the address, **removes the password** and ends every token of the account,
-     its sessions included, so whoever set it keeps no way in:
+     its sessions included, and revokes its member keys
+     (`Apiary.AccessKeys.revoke_member_keys/2`), so whoever set it keeps no way in:
      `{:ok, {user, tokens}, :password_removed}`, and the page says so. This is
      phx.gen.auth's guard for mixing log-in links and passwords ("Mixing magic link and
      password registration" in `mix help phx.gen.auth`).
@@ -467,7 +468,7 @@ defmodule Apiary.Accounts do
   end
 
   # An unconfirmed account: confirmed, its password removed if it has one (case 3 above),
-  # every token ended (cases 2 and 3). The account is read again under its lock, so a
+  # every token ended and every member key revoked (cases 2 and 3). The account is read again under its lock, so a
   # password set meanwhile goes too, and the answer says what was done.
   defp log_in(%User{confirmed_at: nil, id: id}, token) do
     Repo.transact(fn ->
@@ -510,7 +511,8 @@ defmodule Apiary.Accounts do
       |> User.confirm_changeset()
       |> Ecto.Changeset.put_change(:hashed_password, nil)
 
-    with {:ok, result} <- update_user_and_delete_all_tokens(changeset) do
+    with {:ok, _key_ids} <- revoke_member_keys(user, &%Scope{user: user, organisation: &1}),
+         {:ok, result} <- update_user_and_delete_all_tokens(changeset) do
       {:ok, {if(is_binary(hash), do: :password_removed, else: :kept), result}}
     end
   end
