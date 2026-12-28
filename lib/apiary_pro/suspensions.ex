@@ -7,13 +7,13 @@ defmodule ApiaryPro.Suspensions do
   (`Apiary.Organisations.suspend_member/2`).
 
   **A suspension pauses; it removes nothing** but what an account's log-ins made: its
-  sessions, its log-in codes sent by email, and its keys that came by a log-in. An account's suspension is a separate
-  row (`ApiaryPro.Suspensions.AccountSuspension`), inserted by the suspension and deleted
-  by the activation; an organisation's is its tenant's `suspended_at` and
-  `suspended_by_id` (`ApiaryPro.Tenants.Tenant`), which activating empties. Memberships,
-  workspace access, history, every other access key and the operators of workspaces all stay.
-  "Activating" is only the end of a suspension. Each suspension and each activation is an
-  audit entry, written in its transaction.
+  sessions, its log-in codes sent by email, and its keys that came by a log-in. An
+  account's suspension is a separate row (`ApiaryPro.Suspensions.AccountSuspension`),
+  inserted by the suspension and deleted by the activation; an organisation's is its
+  tenant's `suspended_at` and `suspended_by_id` (`ApiaryPro.Tenants.Tenant`), which
+  activating empties. Memberships, workspace access, history, every other access key and
+  the operators of workspaces all stay. "Activating" is only the end of a suspension.
+  Each suspension and each activation is an audit entry, written in its transaction.
 
   - **An account** (`suspend_account/2`, `instance.suspend_account`) signs in nowhere, its
     sessions are ended and its open pages disconnected, and it acts nowhere: every
