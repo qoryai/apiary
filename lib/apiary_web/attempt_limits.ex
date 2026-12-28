@@ -58,7 +58,13 @@ defmodule ApiaryWeb.AttemptLimits do
   text, `email` nil, spends the client's bucket alone.
   """
   @spec password_log_in(String.t() | nil, String.t() | nil) :: :ok | :limited
-  def password_log_in(email, client) do
+  def password_log_in(email, client), do: limited(password_log_in_wait(email, client))
+
+  # password_log_in_wait/2 is `password_log_in/2` with the seconds until the bucket has
+  # its next token, for a caller that is told when to try again.
+  @doc false
+  @spec password_log_in_wait(String.t() | nil, String.t() | nil) :: :ok | {:error, pos_integer}
+  def password_log_in_wait(email, client) do
     with :ok <- spend(:password_client, client_key(client)) do
       if is_binary(email),
         do: spend_address(:password_address, :password_address_total, email, client),
@@ -72,7 +78,12 @@ defmodule ApiaryWeb.AttemptLimits do
   and the address's from all networks only when that one allowed it.
   """
   @spec link_request(String.t(), String.t() | nil) :: :ok | :limited
-  def link_request(email, client),
+  def link_request(email, client), do: limited(link_request_wait(email, client))
+
+  # `link_request/2` with the seconds, as `password_log_in_wait/2` gives them.
+  @doc false
+  @spec link_request_wait(String.t(), String.t() | nil) :: :ok | {:error, pos_integer}
+  def link_request_wait(email, client),
     do: spend_address(:link_address, :link_address_total, email, client)
 
   @doc """
@@ -80,7 +91,7 @@ defmodule ApiaryWeb.AttemptLimits do
   or `:limited`.
   """
   @spec link_page(String.t() | nil) :: :ok | :limited
-  def link_page(client), do: spend(:link_page_client, client_key(client))
+  def link_page(client), do: limited(spend(:link_page_client, client_key(client)))
 
   @doc """
   A LiveView's mount of a page a link opens, counted from where its socket comes from:
@@ -125,12 +136,10 @@ defmodule ApiaryWeb.AttemptLimits do
   def network_address_key(address, nil), do: address
   def network_address_key(address, client), do: {address, network_key(client)}
 
-  defp spend(bucket, key) do
-    case RateLimit.check({__MODULE__, bucket, key}, limit(bucket)) do
-      :ok -> :ok
-      {:error, _seconds} -> :limited
-    end
-  end
+  defp spend(bucket, key), do: RateLimit.check({__MODULE__, bucket, key}, limit(bucket))
+
+  defp limited(:ok), do: :ok
+  defp limited({:error, _seconds}), do: :limited
 
   defp limit(bucket) do
     configured = Application.get_env(:apiary, __MODULE__, [])

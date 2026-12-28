@@ -5234,6 +5234,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Security
 
+<!-- feature: secrets -->
+- The first log-in link of an account whose address was not confirmed revokes the
+  account's keys for qory, as it removes its password and ends its sessions. Before, a
+  key made by whoever signed up with the address kept working.
+<!-- /feature -->
 <!-- feature: workflow_model -->
 - A person ticks the acceptance criteria that a comment, or the note of Move back or an
   escalation, lets a run change, and the run API sends their ids in `criteria` on those
@@ -5365,6 +5370,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+- `access_keys` (20261231160300 and 20261231160400): the check on how a key arrived
+  takes one more value, and the index on the names of keys is replaced. No row changes.
 - `adapter_feed` (20261231160100 and 20261231160200): the stored entries of the kind
   `watch` are deleted, and `adapter_feed_kind_check` no longer takes the kind. The first
   migration adds the check without a scan, and the second validates it with a scan that

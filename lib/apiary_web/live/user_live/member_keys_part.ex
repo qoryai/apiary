@@ -32,7 +32,8 @@ defmodule ApiaryWeb.UserLive.MemberKeysPart do
   def mount(socket) do
     socket
     |> assign(
-      member_keys?: Apiary.Features.on?(:secrets),
+      # With the log-in from the terminal, `ApiaryWeb.UserLive.ComputersPart` takes its place.
+      member_keys?: Apiary.Features.on?(:secrets) and not Apiary.Features.on?(:member_sessions),
       member_issued: nil,
       member_carry: false,
       member_key: nil,

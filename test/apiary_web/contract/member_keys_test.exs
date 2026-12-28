@@ -330,6 +330,30 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
       assert actor_id == scope.user.id
     end
 
+    # Whoever signs up with someone else's address on an instance without mail sets a
+    # password, signs in and may make a key: the owner's first link ends it.
+    test "is revoked by the first log-in link of an unconfirmed account, with its codes" do
+      user = Apiary.AccountsFixtures.unconfirmed_user_fixture()
+      user = Apiary.AccountsFixtures.set_password(user)
+      scope = Accounts.Scope.for_user(%{user | authenticated_at: DateTime.utc_now()})
+      %{access_key: key, secret: seed} = member_key_fixture(scope)
+      {:ok, _row, code} = AccessKeys.create_member_code(scope)
+
+      {link, _hashed} = Apiary.AccountsFixtures.generate_user_magic_link_token(user)
+      assert {:ok, {_user, _ended}, :password_removed} = Accounts.login_user_by_magic_link(link)
+
+      assert %AccessKey{revoked_at: %DateTime{}} = Repo.get!(AccessKey, key.id)
+      assert_unauthorized(verify_as_member(key.key_id, seed))
+      {request, _pair} = member_enrolment(code)
+      assert AccessKeys.enrol_member(request) == {:error, :unauthorized}
+
+      # A confirmed account's link ends nothing.
+      %{access_key: later} = member_key_fixture(scope)
+      {link, _hashed} = Apiary.AccountsFixtures.generate_user_magic_link_token(user)
+      assert {:ok, {_user, []}} = Accounts.login_user_by_magic_link(link)
+      assert %AccessKey{revoked_at: nil} = Repo.get!(AccessKey, later.id)
+    end
+
     test "is revoked with an account the instance deletes", %{owner: owner} do
       %{scope: member} = member_fixture(owner)
       %{access_key: key} = member_key_fixture(member)

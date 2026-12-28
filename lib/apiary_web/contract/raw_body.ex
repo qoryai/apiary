@@ -115,6 +115,10 @@ defmodule ApiaryWeb.Contract.RawBody do
   # feature is on or where the request has a signature. Past the first 64 KiB, only for
   # the key id of an active gateway key.
   @run_api_max_bytes 32 * 1024 * 1024
+  # The log-in from the terminal, `POST /v1/login` and `POST /v1/login/code`, of the
+  # feature `member_sessions`: at most 8 KiB, the member contract's limit, read where the
+  # feature is on, so no password or code reaches the request's parameters.
+  @login_max_bytes 8 * 1024
   @unauthenticated_max_bytes 64 * 1024
   @run_api_actions ["artifacts", "verdict", "pushed-commits", "findings", "next-session"]
   @events_path ["v1", "events"]
@@ -142,6 +146,7 @@ defmodule ApiaryWeb.Contract.RawBody do
   def max_bytes(:secrets), do: @secrets_max_bytes
   def max_bytes(:member), do: @member_max_bytes
   def max_bytes(:run_api), do: @run_api_max_bytes
+  def max_bytes(:login), do: @login_max_bytes
   def max_bytes(:unauthenticated), do: @unauthenticated_max_bytes
 
   def init(opts), do: opts
@@ -160,6 +165,11 @@ defmodule ApiaryWeb.Contract.RawBody do
       :member ->
         if member_served?(conn),
           do: keep_of_a_key(conn, @member_max_bytes, &member_key?/1),
+          else: conn
+
+      :login ->
+        if Apiary.Features.on?(:member_sessions),
+          do: keep(conn, @login_max_bytes),
           else: conn
 
       :run_api ->
@@ -182,6 +192,7 @@ defmodule ApiaryWeb.Contract.RawBody do
       @registration_path -> :registration
       @enrolment_path -> :enrolment
       @secrets_path -> :secrets
+      ["v1", "login"] -> :login
       path when path in @adapter_paths -> :adapter
       _other -> nil
     end
@@ -192,6 +203,7 @@ defmodule ApiaryWeb.Contract.RawBody do
       @pool_claim_path -> :pool
       path when path in @adapter_three_paths -> :adapter
       ["v1", "variables", _name] -> :member
+      ["v1", "login", "code"] -> :login
       _other -> nil
     end
   end

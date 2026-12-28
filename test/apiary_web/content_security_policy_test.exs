@@ -259,6 +259,8 @@ defmodule ApiaryWeb.ContentSecurityPolicyTest do
   defp live?(%{metadata: %{phoenix_live_view: _}}), do: true
   defp live?(_route), do: false
 
+  defp feature_on?(%{metadata: %{feature: feature}}), do: Features.on?(feature)
+
   defp feature_on?(%{metadata: %{phoenix_live_view: {module, _, _, _}}}), do: module_on?(module)
   defp feature_on?(%{plug: plug}), do: module_on?(plug)
 

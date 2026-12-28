@@ -12,7 +12,9 @@ defmodule Apiary.TestSetup do
     (`Apiary.TestDatabase.drop_at_exit/0`). A run without one keeps `apiary_test`.
   - **The features.** The suite with QORY_FEATURES unset or blank, CI's "every feature",
     runs with every feature (`Apiary.Features.all/0`): the opt-in ones too
-    (`Apiary.Features.opt_in/0`), which an instance launched so may leave off.
+    (`Apiary.Features.opt_in/0`), which an instance launched so may leave off, but for
+    those not released (`Apiary.Features.unreleased/0`), which replace what instances
+    have: a test of one is tagged for it (`Apiary.DataCase.setup_features/1`).
   - **The tags it leaves out.**
     - A test tagged `needs: feature` exercises that feature; the suite runs in CI under
       more than one QORY_FEATURES, and a run without the feature leaves such tests out
@@ -90,10 +92,14 @@ defmodule Apiary.TestSetup do
     {exclude, opts} = Keyword.pop(opts, :exclude, [])
 
     if String.trim(Application.get_env(:apiary, :features_setting) || "") == "" do
-      Application.put_env(:apiary, :features, Apiary.Features.all())
+      Application.put_env(
+        :apiary,
+        :features,
+        Apiary.Features.all() -- Apiary.Features.unreleased()
+      )
     end
 
-    off = Apiary.Features.all() -- Apiary.Features.enabled()
+    off = lacking()
     :persistent_term.put({__MODULE__, :off}, off)
     :persistent_term.put({__MODULE__, :exclude}, List.wrap(exclude))
 
@@ -117,15 +123,19 @@ defmodule Apiary.TestSetup do
   end
 
   @doc """
-  off/0 is the features the suite runs without: those of `Apiary.Features.all/0` that
-  `Apiary.Features.enabled/0` lacked as `start!/1` ran. A test that switches the features
+  off/0 is the features the suite runs without: those of `Apiary.Features.all/0`, but for
+  the ones not released (`Apiary.Features.unreleased/0`), that `Apiary.Features.enabled/0`
+  lacked as `start!/1` ran. A test that switches the features
   for its run (`with_features:`) does not change it. When `start!/1` has not run, it is
   computed from `Apiary.Features.enabled/0` at each call.
   """
   @spec off() :: [atom]
   def off do
-    :persistent_term.get({__MODULE__, :off}, nil) ||
-      Apiary.Features.all() -- Apiary.Features.enabled()
+    :persistent_term.get({__MODULE__, :off}, nil) || lacking()
+  end
+
+  defp lacking do
+    (Apiary.Features.all() -- Apiary.Features.unreleased()) -- Apiary.Features.enabled()
   end
 
   @doc """

@@ -126,8 +126,8 @@ defmodule Apiary.DataCase do
   end
 
   # The features a test or a module runs under: its `with_features:`, else the suite's.
-  defp features(%{with_features: features}) when is_list(features) do
-    features |> parse_with_features!() |> Enum.sort()
+  defp features(%{with_features: features} = tags) when is_list(features) do
+    features |> parse_with_features!(tags) |> Enum.sort()
   end
 
   defp features(_tags), do: Enum.sort(Apiary.Features.enabled())
@@ -148,6 +148,10 @@ defmodule Apiary.DataCase do
   The test runs under the features it lists whatever the suite's are, so
   `Apiary.TestSetup.start!/1` leaves it out of each run with a feature off.
 
+  A feature that is not released (`Apiary.Features.unreleased/0`) is off whatever the
+  list, as in the suite: `Apiary.Features.all()` lists it too. A test of one has a second
+  tag, `@tag with_features: Apiary.Features.all(), unreleased: true`.
+
   The other tag, `@tag needs: :security` (or `@moduletag`), marks a test that exercises a
   feature; `Apiary.TestSetup.start!/1` leaves it out when the suite runs without that
   feature. `@tag needs: [:security, :secrets]` marks a test that exercises both, and the
@@ -163,7 +167,7 @@ defmodule Apiary.DataCase do
       raise ArgumentError, "@tag with_features: [] would be every feature; list the ones meant"
     end
 
-    parsed = parse_with_features!(features)
+    parsed = parse_with_features!(features, tags)
 
     if tags[:async] do
       listed = Enum.sort(parsed)
@@ -189,7 +193,10 @@ defmodule Apiary.DataCase do
 
   # The features that a `with_features:` list turns on, for every caller of
   # `setup_features/1` and `features/1`; raises when the list is not valid.
-  defp parse_with_features!(features) do
+  defp parse_with_features!(features, tags) do
+    features =
+      if tags[:unreleased], do: features, else: features -- Apiary.Features.unreleased()
+
     case Apiary.Features.parse(Enum.map_join(features, ",", &to_string/1)) do
       {:ok, parsed} ->
         parsed

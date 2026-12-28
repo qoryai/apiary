@@ -437,7 +437,8 @@ defmodule Apiary.Accounts do
      mail, or in Account settings, before anyone showed the address was theirs. Whoever
      set it may not be the address's owner, who now follows a link sent to it. The link
      confirms the address, **removes the password** and ends every token of the account,
-     its sessions included, so whoever set it keeps no way in:
+     its sessions included, and revokes its member keys
+     (`Apiary.AccessKeys.revoke_member_keys/2`), so whoever set it keeps no way in:
      `{:ok, {user, tokens}, :password_removed}`, and the page says so. This is
      phx.gen.auth's guard for mixing log-in links and passwords ("Mixing magic link and
      password registration" in `mix help phx.gen.auth`).
@@ -467,19 +468,11 @@ defmodule Apiary.Accounts do
   end
 
   # An unconfirmed account: confirmed, its password removed if it has one (case 3 above),
-  # every token ended (cases 2 and 3). The account is read again under its lock, so a
-  # password set meanwhile goes too, and the answer says what was done.
+  # every token ended and every member key revoked (cases 2 and 3). The account is read
+  # again under its lock, so a password set meanwhile goes too, and the answer says what
+  # was done.
   defp log_in(%User{confirmed_at: nil, id: id}, token) do
-    Repo.transact(fn ->
-      locked =
-        Repo.one(
-          from u in User,
-            where: u.id == ^id and is_nil(u.deleted_at),
-            lock: "FOR NO KEY UPDATE"
-        )
-
-      confirm(locked, token)
-    end)
+    Repo.transact(fn -> confirm(lock_for_log_in(id), token) end)
     |> case do
       {:ok, {:password_removed, result}} -> {:ok, result, :password_removed}
       {:ok, {_kept, result}} -> {:ok, result}
@@ -490,6 +483,14 @@ defmodule Apiary.Accounts do
   defp log_in(user, token) do
     Repo.delete!(token)
     {:ok, {user, []}}
+  end
+
+  defp lock_for_log_in(id) do
+    Repo.one(
+      from u in User,
+        where: u.id == ^id and is_nil(u.deleted_at),
+        lock: "FOR NO KEY UPDATE"
+    )
   end
 
   defp confirm(nil, _token), do: {:error, :not_found}
@@ -510,9 +511,96 @@ defmodule Apiary.Accounts do
       |> User.confirm_changeset()
       |> Ecto.Changeset.put_change(:hashed_password, nil)
 
-    with {:ok, result} <- update_user_and_delete_all_tokens(changeset) do
+    with {:ok, _key_ids} <- revoke_member_keys(user, &%Scope{user: user, organisation: &1}),
+         {:ok, result} <- update_user_and_delete_all_tokens(changeset) do
       {:ok, {if(is_binary(hash), do: :password_removed, else: :kept), result}}
     end
+  end
+
+  ## The log-in from the terminal
+
+  # With the feature `member_sessions` (`ApiaryWeb.Contract.LoginController`), which counts
+  # each call against its limits first. A log-in's result is the code of a member key, made
+  # by `Apiary.AccessKeys.create_login_code/3`; every refusal is `:unauthorized`.
+
+  # The tries of one emailed code, right or wrong.
+  @login_code_tries 5
+
+  # log_in_from_terminal/3 checks the password as the log-in page does, with the same work
+  # for an address with no account and one with no password, and makes the code only while
+  # the account still has the password checked.
+  @doc false
+  @spec log_in_from_terminal(String.t(), String.t(), String.t()) ::
+          {:ok, String.t(), %User{}} | {:error, :unauthorized}
+  def log_in_from_terminal(email, password, computer) do
+    with %User{hashed_password: checked} = user <-
+           get_user_by_email_and_password(email, password),
+         {:ok, code} <-
+           Apiary.AccessKeys.create_login_code(
+             user.id,
+             computer,
+             &(&1.hashed_password == checked)
+           ) do
+      {:ok, code, user}
+    else
+      _refused -> {:error, :unauthorized}
+    end
+  end
+
+  # log_in_from_terminal/4 is the log-in with the emailed code `typed` of `attempt`. The
+  # try is counted before the lookup: past 5, the right code is refused too. The code is
+  # used up in the transaction that makes the key's code, under the account's lock, so a
+  # change of the password, a suspension or the deletion, which delete it, end the log-in.
+  # An address not confirmed is confirmed as by the emailed link (`confirm/2`): the
+  # account's tokens, returned, have ended, and the caller disconnects their sessions.
+  @doc false
+  @spec log_in_from_terminal(String.t(), <<_::256>>, String.t(), String.t()) ::
+          {:ok, String.t(), %User{}, [%UserToken{}]} | {:error, :unauthorized}
+  def log_in_from_terminal(email, attempt, typed, computer) do
+    window = :timer.minutes(UserToken.login_code_validity_in_minutes())
+    tries = {__MODULE__, :login_code, :crypto.hash(:sha256, attempt)}
+
+    with {:ok, _started} <- Apiary.Runs.RateLimit.reserve(tries, @login_code_tries, window),
+         {:ok, query} <- UserToken.verify_login_code_query(email, attempt, typed),
+         {%User{} = found, token} <- Repo.one(query),
+         {:ok, {code, user, ended}} <-
+           Repo.transact(fn -> log_in_by_code(found, token, computer) end) do
+      {:ok, code, user, ended}
+    else
+      _refused -> {:error, :unauthorized}
+    end
+  end
+
+  defp log_in_by_code(%User{id: id, email: email}, token, computer) do
+    with %User{email: ^email} = locked <- lock_for_log_in(id),
+         {1, _} <- Repo.delete_all(from t in UserToken, where: t.id == ^token.id),
+         {:ok, {user, ended}} <- confirm_by_code(locked, token),
+         {:ok, code} <- Apiary.AccessKeys.create_login_code(id, computer, fn _user -> true end) do
+      {:ok, {code, user, ended}}
+    else
+      _refused -> {:error, :unauthorized}
+    end
+  end
+
+  defp confirm_by_code(%User{confirmed_at: nil} = user, token) do
+    with {:ok, {_password, result}} <- confirm(user, token), do: {:ok, result}
+  end
+
+  defp confirm_by_code(user, _token), do: {:ok, {user, []}}
+
+  # deliver_login_code/2 emails the account of `email` a code for a log-in from the
+  # terminal, bound to `attempt`; nothing for an address with no account in use. It answers
+  # `:ok` whatever came of it: the terminal was answered before.
+  @doc false
+  @spec deliver_login_code(String.t(), <<_::256>>) :: :ok
+  def deliver_login_code(email, attempt) do
+    with %User{} = user <- get_user_by_email(email), nil <- sign_in_refusal(user) do
+      {code, user_token} = UserToken.build_login_code(user, attempt)
+      Repo.insert!(user_token)
+      UserNotifier.deliver_login_code(user, code)
+    end
+
+    :ok
   end
 
   ## Password links

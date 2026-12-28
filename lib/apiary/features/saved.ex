@@ -449,7 +449,7 @@ defmodule Apiary.Features.Saved do
   # Every feature of the release is seen by the variable's list, the config features too:
   # the list has the ones the config turns on (`Apiary.Features.boot!/0`).
   defp keep_env_list do
-    names = names(Features.boot!())
+    names = names(Features.boot!() -- Features.unreleased())
 
     Repo.transact(fn ->
       row = lock_row()
@@ -542,9 +542,11 @@ defmodule Apiary.Features.Saved do
 
   # The names `row` has seen, with `features` added after them. `registry` is not added
   # while `QORY_REGISTRY` is not set, which locks it off: it takes its default once the
-  # variable is set, which turns it on.
+  # variable is set, which turns it on. Nor is a feature that is not released
+  # (`Apiary.Features.unreleased/0`): the release that builds it finds it not seen.
   defp seen(row, features) do
     features = if registry_set?(), do: features, else: features -- [:registry]
+    features = features -- Features.unreleased()
     Enum.uniq(row.features_seen ++ names(features))
   end
 

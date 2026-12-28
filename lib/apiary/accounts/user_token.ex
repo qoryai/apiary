@@ -1,6 +1,7 @@
 defmodule Apiary.Accounts.UserToken do
   use Ecto.Schema
   import Ecto.Query
+  alias Apiary.AccessKeys.EnrolmentCode
   alias Apiary.Accounts.UserToken
 
   @hash_algorithm :sha256
@@ -9,6 +10,9 @@ defmodule Apiary.Accounts.UserToken do
   # It is very important to keep the magic link token expiry short,
   # since someone with access to the email may take over the account.
   @magic_link_validity_in_minutes 15
+  # The emailed code of a log-in from the terminal: 8 characters, 40 random bits.
+  @login_code_validity_in_minutes 10
+  @login_code_length 8
   @change_email_validity_in_days 7
   @session_validity_in_days 14
 
@@ -208,6 +212,50 @@ defmodule Apiary.Accounts.UserToken do
         :error
     end
   end
+
+  # build_login_code/2 is the emailed code of a log-in from the terminal, for the 32 random
+  # bytes `attempt` of the terminal that asked for it: the code as the email shows it,
+  # `K7QM-2XVD`, and its row. The row stores the hash of the attempt and the code
+  # together, so whoever reads the table can try no codes against it.
+  @doc false
+  def build_login_code(user, <<_::binary-size(32)>> = attempt) do
+    <<first::binary-size(4), second::binary>> =
+      code = EnrolmentCode.random_characters(@login_code_length)
+
+    {first <> "-" <> second,
+     %UserToken{
+       token: login_code_hash(attempt, code),
+       context: "login-code",
+       sent_to: user.email,
+       user_id: user.id
+     }}
+  end
+
+  # verify_login_code_query/3 is the query of `{user, token}` for the code as a person
+  # typed it, of the attempt and of the address `email` it was sent to, or `:error` for a
+  # text that is no code.
+  @doc false
+  def verify_login_code_query(email, <<_::binary-size(32)>> = attempt, typed) do
+    with true <- String.valid?(email) and not String.contains?(email, <<0>>),
+         {:ok, code} <- EnrolmentCode.read_characters(typed, @login_code_length) do
+      query =
+        from token in by_token_and_context_query(login_code_hash(attempt, code), "login-code"),
+          join: user in assoc(token, :user),
+          where: token.inserted_at > ago(@login_code_validity_in_minutes, "minute"),
+          where: token.sent_to == user.email and is_nil(user.deleted_at),
+          where: user.email == ^email,
+          select: {user, token}
+
+      {:ok, query}
+    else
+      _no_code -> :error
+    end
+  end
+
+  @doc false
+  def login_code_validity_in_minutes, do: @login_code_validity_in_minutes
+
+  defp login_code_hash(attempt, code), do: :crypto.hash(@hash_algorithm, attempt <> code)
 
   @doc """
   Checks if the token is valid and returns its underlying lookup query.

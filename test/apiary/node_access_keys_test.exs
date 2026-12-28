@@ -808,8 +808,15 @@ defmodule Apiary.NodeAccessKeysTest do
 
       assert {1, _} = insert.("browser", nil)
       assert {1, _} = insert.("code", code.id)
+      assert {1, _} = insert.("login", code.id)
 
-      for {arrived_by, code_id} <- [{"paste", nil}, {"code", nil}, {"elsewhere", nil}, {"", nil}] do
+      for {arrived_by, code_id} <- [
+            {"paste", nil},
+            {"code", nil},
+            {"login", nil},
+            {"elsewhere", nil},
+            {"", nil}
+          ] do
         assert_raise Postgrex.Error, ~r/access_keys_arrived_by_check/, fn ->
           insert.(arrived_by, code_id)
         end

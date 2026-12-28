@@ -1350,6 +1350,21 @@ msgstr ""
 msgid "Lock…"
 msgstr ""
 
+#: lib/apiary_pro_web/live/instance_live/accounts.ex
+#, elixir-autogen, elixir-format
+msgid "Log out %{email}'s computers?"
+msgstr ""
+
+#: lib/apiary_pro_web/live/instance_live/accounts.ex
+#, elixir-autogen, elixir-format
+msgid "Log out computers for %{email}"
+msgstr ""
+
+#: lib/apiary_pro_web/live/instance_live/accounts.ex
+#, elixir-autogen, elixir-format
+msgid "Log out computers…"
+msgstr ""
+
 #: lib/apiary_pro_web/live/settings_live/secrets.ex
 #, elixir-autogen, elixir-format
 msgid "Lowercase letters, digits, ., _ and -."
@@ -1639,6 +1654,11 @@ msgstr ""
 #: lib/apiary_pro_web/live/instance_live/organisations.ex
 #, elixir-autogen, elixir-format
 msgid "Nothing is removed. You can activate it again at any time."
+msgstr ""
+
+#: lib/apiary_pro_web/live/instance_live/accounts.ex
+#, elixir-autogen, elixir-format
+msgid "Nothing there can act as them until they log in again."
 msgstr ""
 
 #: lib/apiary_pro_web/live/policy_live/words.ex
@@ -2760,6 +2780,11 @@ msgstr ""
 #: lib/apiary_pro_web/live/settings_live/variables.ex
 #, elixir-autogen, elixir-format
 msgid "Yes, delete"
+msgstr ""
+
+#: lib/apiary_pro_web/live/instance_live/accounts.ex
+#, elixir-autogen, elixir-format
+msgid "Yes, log out"
 msgstr ""
 
 #: lib/apiary_pro_web/live/instance_live/organisations.ex

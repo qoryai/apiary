@@ -88,7 +88,9 @@ a helper: `Apiary.Features.on?/1`, `enabled/0`, `visible?/2` or `hidden_of/1`,
 `ApiaryWeb.Features.on?/1`, `Apiary.TestSetup.off/0`, or `Application.get_env/2`, `fetch_env/2`
 or `fetch_env!/2` of `:features`. A test tagged `with_features:` runs once, in the run with
 every feature on, under the features it lists, and takes no tag. So does a test whose `needs:`
-lists a feature of the guard's `@once`, which the three other runs leave off. No CI run uses
+lists a feature of the guard's `@once`, which the three other runs leave off. The suite leaves
+out the features that are not released (`Apiary.Features.unreleased/0`): a test of one is tagged
+`unreleased: true` beside its `with_features:`. No CI run uses
 `all`: the suite's registry address (`config/test.exs`) makes `all` every feature, which the
 run with every feature on already covers. The guard does not count a `put_env` of the features
 or `without_registry` as setting them, because `without_registry` keeps the set's other

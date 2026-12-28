@@ -263,6 +263,11 @@ msgstr ""
 msgid "%{collection} left this organisation's Backlog: %{integration} now lists it under another connection."
 msgstr ""
 
+#: lib/apiary_web/live/user_live/computers_part.ex
+#, elixir-autogen, elixir-format
+msgid "%{computer} is logged out."
+msgstr ""
+
 #: lib/apiary/support_address.ex
 #, elixir-autogen, elixir-format
 msgid "%{contact_support} at %{address}"
@@ -8805,6 +8810,11 @@ msgstr ""
 msgid "Completed."
 msgstr ""
 
+#: lib/apiary_web/live/user_live/computers_part.ex
+#, elixir-autogen, elixir-format
+msgid "Computers"
+msgstr ""
+
 #: lib/apiary_web/live/stages_live/inspector.ex
 #, elixir-autogen, elixir-format
 msgid "Condition"
@@ -9125,6 +9135,7 @@ msgstr ""
 #: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #: lib/apiary_web/live/node_live/access_key.ex
+#: lib/apiary_web/live/user_live/computers_part.ex
 #: lib/apiary_web/live/user_live/member_keys_part.ex
 #, elixir-autogen, elixir-format
 msgid "Copy command"
@@ -12987,6 +12998,11 @@ msgstr ""
 msgid "It arrived at %{time}."
 msgstr ""
 
+#: lib/apiary_web/live/user_live/computers_part.ex
+#, elixir-autogen, elixir-format
+msgid "It can do nothing as you until you log in there again."
+msgstr ""
+
 #: lib/apiary_web/live/instance_live/node.ex
 #: lib/apiary_web/live/node_live/show.ex
 #, elixir-autogen, elixir-format
@@ -13764,6 +13780,7 @@ msgstr ""
 
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #: lib/apiary_web/live/node_live/access_key.ex
+#: lib/apiary_web/live/user_live/computers_part.ex
 #: lib/apiary_web/live/user_live/member_keys_part.ex
 #, elixir-autogen, elixir-format
 msgid "Last used"
@@ -14139,6 +14156,11 @@ msgstr ""
 msgid "Log out"
 msgstr ""
 
+#: lib/apiary_web/live/user_live/computers_part.ex
+#, elixir-autogen, elixir-format
+msgid "Log out %{computer}?"
+msgstr ""
+
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Log output"
@@ -14157,6 +14179,11 @@ msgstr ""
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
 msgid "Log output pruned"
+msgstr ""
+
+#: lib/apiary_web/live/user_live/computers_part.ex
+#, elixir-autogen, elixir-format
+msgid "Log out…"
 msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
@@ -14186,6 +14213,21 @@ msgstr ""
 #: lib/apiary_web/live/user_live/confirmation.ex
 #, elixir-autogen, elixir-format
 msgid "Log-in links work once and for a short time. Ask for a new one."
+msgstr ""
+
+#: lib/apiary_web/live/user_live/computers_part.ex
+#, elixir-autogen, elixir-format
+msgid "Logged in"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Logged in from %{computer}"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Logged out %{computer}"
 msgstr ""
 
 #: lib/apiary_web/live/user_live/confirmation.ex
@@ -15146,6 +15188,7 @@ msgstr ""
 
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #: lib/apiary_web/live/instance_live/mail_form.ex
+#: lib/apiary_web/live/user_live/computers_part.ex
 #: lib/apiary_web/live/user_live/member_keys_part.ex
 #, elixir-autogen, elixir-format
 msgid "Never"
@@ -16713,6 +16756,7 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/node.ex
 #: lib/apiary_web/live/node_live/access_key.ex
 #: lib/apiary_web/live/node_live/show.ex
+#: lib/apiary_web/live/user_live/computers_part.ex
 #: lib/apiary_web/live/user_live/member_keys_part.ex
 #: lib/apiary_web/live/workspace_live/overview.ex
 #: lib/apiary_web/live/workspace_setup_live.ex
@@ -23205,6 +23249,12 @@ msgstr ""
 msgid "The chosen model provider fails its checks. Choose or add another provider on the Model step, then press Run the test."
 msgstr ""
 
+#: lib/apiary/accounts/user_notifier.ex
+#, elixir-autogen, elixir-format
+msgctxt "plain"
+msgid "The code works once, for 10 minutes. If you did not ask for it, ignore this email and give the code to nobody."
+msgstr ""
+
 #: lib/apiary_web/live/node_live/access_key.ex
 #, elixir-autogen, elixir-format
 msgid "The command connects %{name} by itself, through the Qory Gateway: it makes the machine's access key there, saves it, and writes Qory Apiary's address and public key and the gateway's address into the Forager file. The secret never leaves the machine."
@@ -25758,6 +25808,11 @@ msgstr ""
 msgid "Type the workspace's slug, %{slug}, to confirm"
 msgstr ""
 
+#: lib/apiary/accounts/user_notifier.ex
+#, elixir-autogen, elixir-format
+msgid "Type this code in your terminal:"
+msgstr ""
+
 #: lib/apiary_web/live/user_live/settings.ex
 #, elixir-autogen, elixir-format
 msgid "Type your email, %{email}, to confirm"
@@ -27428,6 +27483,11 @@ msgstr ""
 msgid "Yes, lock"
 msgstr ""
 
+#: lib/apiary_web/live/user_live/computers_part.ex
+#, elixir-autogen, elixir-format
+msgid "Yes, log out"
+msgstr ""
+
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Yes, on a pseudo-terminal"
@@ -28023,6 +28083,11 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "You, on version %{version}"
+msgstr ""
+
+#: lib/apiary/accounts/user_notifier.ex
+#, elixir-autogen, elixir-format
+msgid "Your %{name} log-in code"
 msgstr ""
 
 #: lib/apiary/accounts/user_notifier.ex

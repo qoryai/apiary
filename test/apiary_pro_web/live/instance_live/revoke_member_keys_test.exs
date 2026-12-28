@@ -76,6 +76,36 @@ defmodule ApiaryProWeb.InstanceLive.RevokeMemberKeysTest do
     assert [_own] = AccessKeys.list_member_keys(admin.instance_scope)
   end
 
+  @tag needs: nil, with_features: Apiary.Features.all(), unreleased: true
+  test "with the log-in from the terminal, logs out all their computers", ctx do
+    %{access_key: key} = login_key_fixture(ctx.person, "sam-laptop")
+    email = ctx.person.user.email
+
+    {:ok, lv, _html} = live(ctx.conn, ~p"/instance/accounts")
+    render_async(lv)
+
+    button = "#account-#{ctx.person.user.id}-revoke-keys-button"
+
+    assert has_element?(
+             lv,
+             ~s(#{button}[aria-label="Log out computers for #{email}"]),
+             "Log out computers…"
+           )
+
+    lv |> element(button) |> render_click()
+    assert has_element?(lv, "#revoke-keys-question", "Log out #{email}'s computers?")
+
+    assert has_element?(
+             lv,
+             "#revoke-keys",
+             "Nothing there can act as them until they log in again."
+           )
+
+    lv |> element("#revoke-keys-confirm", "Yes, log out") |> render_click()
+    assert_patch(lv, ~p"/instance/accounts")
+    assert AccessKeys.fetch_member_key_for_verification(key.key_id) == :error
+  end
+
   test "Cancel gives the row back, and nothing is revoked", ctx do
     member_key_fixture(ctx.person)
 

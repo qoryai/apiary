@@ -125,7 +125,16 @@ defmodule ApiaryWeb.Contract.SignedRequest do
   @kinds @node_kinds ++ [:diagnostics, :member]
 
   def init(opts) do
-    opts = Keyword.validate!(opts, rate_limit: false, content_type: nil, kinds: @node_kinds)
+    # `login: true`, of a pipeline of member keys, takes the key of a log-in from the
+    # terminal alone (`Apiary.AccessKeys`, `arrived_by: :login`), whatever other member
+    # keys the instance accepts.
+    opts =
+      Keyword.validate!(opts,
+        rate_limit: false,
+        content_type: nil,
+        kinds: @node_kinds,
+        login: false
+      )
 
     unless opts[:rate_limit] in @buckets,
       do: raise(ArgumentError, "rate_limit is one of #{inspect(@buckets)}")
@@ -136,13 +145,16 @@ defmodule ApiaryWeb.Contract.SignedRequest do
     unless :member not in opts[:kinds] or opts[:kinds] == [:member],
       do: raise(ArgumentError, "a pipeline that takes :member takes no other kind")
 
+    unless opts[:login] == false or opts[:kinds] == [:member],
+      do: raise(ArgumentError, "login: true is of a pipeline that takes :member")
+
     opts
   end
 
   def call(conn, opts) do
     with :ok <- content_type(conn, opts[:content_type]),
          :ok <- sent_once(conn),
-         {:ok, access_key, signature} <- verify(conn, Keyword.fetch!(opts, :kinds)) do
+         {:ok, access_key, signature} <- verify(conn, opts) do
       LogMetadata.put(access_key)
 
       conn
@@ -216,15 +228,15 @@ defmodule ApiaryWeb.Contract.SignedRequest do
   end
 
   # Every failure is the same `:unauthorized`. The key id's shape is checked before the
-  # key is looked up; a key the instance does not hold, or that is not of one of `kinds`,
+  # key is looked up; a key the instance does not hold, or that is not of one of `kinds:`,
   # is verified under the fixed key all the same, and refused.
-  defp verify(conn, kinds) do
+  defp verify(conn, opts) do
     with {:ok, key_id} <- present(conn, "x-qory-access-key-id"),
          {:ok, signature} <- present(conn, "x-qory-signature-ed25519"),
          true <- valid_key_id?(key_id),
          {:ok, raw_signature} <- Ed25519.decode(signature, 64),
          {:ok, message} <- message(conn, key_id) do
-      {access_key, public_key} = lookup(key_id, kinds)
+      {access_key, public_key} = lookup(key_id, opts)
 
       if Ed25519.verify(message, raw_signature, public_key) and access_key != nil,
         do: {:ok, access_key, signature},
@@ -246,7 +258,7 @@ defmodule ApiaryWeb.Contract.SignedRequest do
   def relayed(%Plug.Conn{method: "POST"} = conn) do
     with {:ok, instance_id} <- present(conn, "x-qory-instance-id"),
          {:ok, _instance_id} <- instance_id(instance_id),
-         {:ok, access_key, _signature} <- verify(conn, @node_kinds) do
+         {:ok, access_key, _signature} <- verify(conn, kinds: @node_kinds) do
       {:ok, access_key}
     else
       _ -> :unauthorized
@@ -258,12 +270,17 @@ defmodule ApiaryWeb.Contract.SignedRequest do
   # A key of a node of one of `kinds`: a node, a node pool or a gateway, the Forager
   # contract's, unless the pipeline names others. Any other kind's key is refused as one
   # the instance does not hold. A pipeline of member keys looks up a member key alone.
-  defp lookup(key_id, kinds) do
+  # With `login: true`, the key of a log-in from the terminal alone.
+  defp lookup(key_id, opts) do
+    kinds = Keyword.fetch!(opts, :kinds)
+
     case fetch(key_id, kinds) do
       {:ok,
        %AccessKey{public_key: <<_::binary-size(32)>> = public_key, node: %Node{kind: kind}} =
            key} ->
-        if kind in kinds, do: {key, public_key}, else: {nil, @unknown_key}
+        if kind in kinds and (!opts[:login] or key.arrived_by == :login),
+          do: {key, public_key},
+          else: {nil, @unknown_key}
 
       _other ->
         {nil, @unknown_key}

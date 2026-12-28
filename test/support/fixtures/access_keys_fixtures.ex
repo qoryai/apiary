@@ -194,4 +194,17 @@ defmodule Apiary.AccessKeysFixtures do
     {:ok, key} = AccessKeys.enrol_member(request)
     %{access_key: key, secret: pair.secret}
   end
+
+  @doc """
+  login_key_fixture/2 is a member key of the scope's person made by a log-in from the
+  terminal on `computer`, with the feature `member_sessions` on: a code as the log-in
+  makes it (`Apiary.AccessKeys.create_login_code/3`), enrolled as in
+  `member_key_fixture/2`, whose answer it has.
+  """
+  def login_key_fixture(scope, computer \\ "laptop") do
+    {:ok, code} = AccessKeys.create_login_code(scope.user.id, computer, fn _user -> true end)
+    {request, pair} = member_enrolment(code, "another-name")
+    {:ok, key} = AccessKeys.enrol_member(request)
+    %{access_key: key, secret: pair.secret}
+  end
 end
