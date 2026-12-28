@@ -23238,6 +23238,7 @@ msgstr ""
 
 #: lib/apiary/accounts/user_notifier.ex
 #, elixir-autogen, elixir-format
+msgctxt "plain"
 msgid "The code works once, for 10 minutes. If you did not ask for it, ignore this email and give the code to nobody."
 msgstr ""
 

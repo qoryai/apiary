@@ -115,7 +115,9 @@ defmodule Apiary.Accounts.UserNotifier do
         gettext("Hi %{email},", email: user.email),
         gettext("Type this code in your terminal:"),
         code,
-        gettext(
+        # The code here is no source code, which "the code" else stands for.
+        pgettext(
+          "plain",
           "The code works once, for 10 minutes. If you did not ask for it, ignore this email and give the code to nobody."
         )
       ])
