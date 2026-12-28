@@ -23193,6 +23193,11 @@ msgstr ""
 msgid "The chosen model provider fails its checks. Choose or add another provider on the Model step, then press Run the test."
 msgstr ""
 
+#: lib/apiary/accounts/user_notifier.ex
+#, elixir-autogen, elixir-format
+msgid "The code works once, for 10 minutes. If you did not ask for it, ignore this email and give the code to nobody."
+msgstr ""
+
 #: lib/apiary_web/live/node_live/access_key.ex
 #, elixir-autogen, elixir-format
 msgid "The command connects %{name} by itself, through the Qory Gateway: it makes the machine's access key there, saves it, and writes Qory Apiary's address and public key and the gateway's address into the Forager file. The secret never leaves the machine."
@@ -25744,6 +25749,11 @@ msgstr ""
 msgid "Type the workspace's slug, %{slug}, to confirm"
 msgstr ""
 
+#: lib/apiary/accounts/user_notifier.ex
+#, elixir-autogen, elixir-format
+msgid "Type this code in your terminal:"
+msgstr ""
+
 #: lib/apiary_web/live/user_live/settings.ex
 #, elixir-autogen, elixir-format
 msgid "Type your email, %{email}, to confirm"
@@ -28009,6 +28019,11 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "You, on version %{version}"
+msgstr ""
+
+#: lib/apiary/accounts/user_notifier.ex
+#, elixir-autogen, elixir-format
+msgid "Your %{name} log-in code"
 msgstr ""
 
 #: lib/apiary/accounts/user_notifier.ex

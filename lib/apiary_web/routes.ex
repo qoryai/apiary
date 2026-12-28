@@ -183,6 +183,18 @@ defmodule ApiaryWeb.Routes do
           content_type: "application/json"
       end
 
+      # A person's calls from the terminal, with the feature `member_sessions`: signed with
+      # the member key of a log-in from the terminal, and no other.
+      pipeline :contract_login do
+        plug :accepts, ["json"]
+
+        plug ApiaryWeb.Contract.SignedRequest,
+          kinds: [:member],
+          login: true,
+          rate_limit: :member,
+          content_type: "application/json"
+      end
+
       # First for the organisation's and the workspace's pages: a segment in the place of
       # a slug that can never be one answers as a path the router does not know.
       pipeline :path_scope do
@@ -305,6 +317,22 @@ defmodule ApiaryWeb.Routes do
 
         post "/variables/:name/unset", MemberVariablesController, :unset, log: false
         post "/variables/:name", MemberVariablesController, :set, log: false
+      end
+
+      # The log-in from the terminal, with the feature `member_sessions`: no key yet, so no
+      # signed request; the password or the emailed code authenticates it.
+      scope "/v1", ApiaryWeb.Contract do
+        pipe_through :api
+
+        post "/login/code", LoginController, :code
+        post "/login", LoginController, :create
+      end
+
+      # Whose key signed the request, and its name: whether the key works.
+      scope "/v1", ApiaryWeb.Contract do
+        pipe_through :contract_login
+
+        get "/member", MemberController, :show
       end
 
       # An adapter's read of its change feed, after a cursor, its report that it stopped

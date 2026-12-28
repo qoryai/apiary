@@ -37,6 +37,8 @@ defmodule ApiaryWeb.Features.Routes do
   # `:contract_diagnostics` and `:contract_member`, which verify a diagnostics key's and a
   # member key's; and `:contract_adapter` and `:contract_pool`, which verify an adapter's
   # and a node pool's (`ApiaryWeb.Contract.AdapterRequest`).
+  # Not `:contract_login`: with `member_sessions` off, a signed request of it is answered as
+  # an unknown path too, which tells `qory` that the instance has no log-in from the terminal.
   @signed_pipelines [
     :contract,
     :contract_events,

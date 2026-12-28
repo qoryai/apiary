@@ -12,7 +12,7 @@ defmodule ApiaryPro.MemberKeysTest do
   import Apiary.OrganisationsFixtures
   import ApiaryPro.OperatorsFixtures
 
-  alias Apiary.{AccessKeys, Repo}
+  alias Apiary.{AccessKeys, Accounts, Repo}
   alias Apiary.AccessKeys.AccessKey
   alias ApiaryPro.Suspensions
 
@@ -73,5 +73,43 @@ defmodule ApiaryPro.MemberKeysTest do
     assert %AccessKey{revoked_at: %DateTime{}} = Repo.get!(AccessKey, login.id)
     assert {:error, _cancelled} = AccessKeys.enrol_member(request)
     assert %AccessKey{revoked_at: nil} = Repo.get!(AccessKey, page.id)
+  end
+
+  @tag needs: nil, with_features: Apiary.Features.all(), unreleased: true
+  test "a suspended account logs in from no terminal, nor with a code emailed before",
+       %{scope: scope, admin: admin} do
+    password = "a pass phrase of dana"
+    passwords = %{password: password, password_confirmation: password}
+    {:ok, {user, _tokens}} = Accounts.update_user_password(scope.user, passwords)
+
+    attempt = :crypto.strong_rand_bytes(32)
+    :ok = Accounts.deliver_login_code(user.email, attempt)
+    code = emailed_code()
+
+    {:ok, _} = Suspensions.suspend_account(admin, user.id)
+
+    refused = {:error, :unauthorized}
+    assert Accounts.log_in_from_terminal(user.email, password, "laptop") == refused
+    assert Accounts.log_in_from_terminal(user.email, attempt, code, "laptop") == refused
+    :ok = Accounts.deliver_login_code(user.email, :crypto.strong_rand_bytes(32))
+    refute emailed_code()
+
+    # The code emailed before does not work once the account is active again.
+    {:ok, _} = Suspensions.activate_account(admin, user.id)
+    assert Accounts.log_in_from_terminal(user.email, attempt, code, "laptop") == refused
+    assert {:ok, _code, _user} = Accounts.log_in_from_terminal(user.email, password, "laptop")
+  end
+
+  defp emailed_code do
+    receive do
+      {:email, %{subject: "Your Qory Apiary log-in code"} = email} ->
+        [code] = Regex.run(~r/^[0-9A-Z]{4}-[0-9A-Z]{4}$/m, email.text_body)
+        code
+
+      {:email, _another} ->
+        emailed_code()
+    after
+      0 -> nil
+    end
   end
 end

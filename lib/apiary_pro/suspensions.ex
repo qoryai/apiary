@@ -186,7 +186,8 @@ defmodule ApiaryPro.Suspensions do
                    tokens = Repo.all(from t in UserToken, where: t.user_id == ^id),
                    {_count, _} =
                      Repo.delete_all(
-                       from t in UserToken, where: t.user_id == ^id and t.context == "session"
+                       from t in UserToken,
+                         where: t.user_id == ^id and t.context in ["session", "login-code"]
                      ),
                    # The computers the person logged in from in the terminal log in again
                    # once the account is active; their other member keys stay, refused
