@@ -35,6 +35,13 @@ defmodule ApiaryWeb.ActivityDiagnosticsKeyTest do
     assert shown(:"access_key.revoke", Map.put(member, "reason", "revoked")) ==
              "Revoked a key for qory"
 
+    # Of a log-in from the terminal, the entry names the computer.
+    computer = Map.put(member, "computer", "dana-macbook")
+    assert shown(:"access_key.add", computer) == "Logged in from dana-macbook"
+
+    assert shown(:"access_key.revoke", Map.put(computer, "reason", "revoked")) ==
+             "Logged out dana-macbook"
+
     assert shown(:"access_key.create_code", nil) ==
              "Made a command to connect a machine, pool or gateway"
 

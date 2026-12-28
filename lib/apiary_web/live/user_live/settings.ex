@@ -26,7 +26,7 @@ defmodule ApiaryWeb.UserLive.Settings do
   alias Apiary.{Accounts, Organisations}
   alias Apiary.Accounts.Preferences
   alias ApiaryWeb.{SettingsComponents, UserAuth}
-  alias ApiaryWeb.UserLive.MemberKeysPart
+  alias ApiaryWeb.UserLive.{ComputersPart, MemberKeysPart}
 
   @impl true
   def render(assigns) do
@@ -218,6 +218,12 @@ defmodule ApiaryWeb.UserLive.Settings do
           asked={@member_key}
         />
 
+        <ComputersPart.part
+          :if={@live_action != :preferences and @computers != []}
+          computers={@computers}
+          asked={@computer}
+        />
+
         <SettingsComponents.danger_zone :if={@live_action != :preferences}>
           <SettingsComponents.danger_action
             id="delete-account"
@@ -348,6 +354,7 @@ defmodule ApiaryWeb.UserLive.Settings do
       |> assign_confirm()
       |> load_sole_owned()
       |> MemberKeysPart.mount()
+      |> ComputersPart.mount()
 
     {:ok, socket}
   end
@@ -363,7 +370,7 @@ defmodule ApiaryWeb.UserLive.Settings do
       {:noreply, reauthenticate(socket)}
     else
       socket = if socket.assigns.live_action == :delete, do: socket, else: assign_confirm(socket)
-      {:noreply, MemberKeysPart.params(socket, params)}
+      {:noreply, socket |> MemberKeysPart.params(params) |> ComputersPart.params(params)}
     end
   end
 
@@ -398,7 +405,8 @@ defmodule ApiaryWeb.UserLive.Settings do
     do: SettingsComponents.page_title(nil, :person, [gettext("Account")])
 
   @impl true
-  def handle_info(message, socket), do: MemberKeysPart.info(message, socket)
+  def handle_info(message, socket),
+    do: MemberKeysPart.info(message, ComputersPart.info(message, socket))
 
   @impl true
   def handle_async(:sole_owned, {:ok, {sole_owned, marked_alone}}, socket),
@@ -425,6 +433,9 @@ defmodule ApiaryWeb.UserLive.Settings do
   @impl true
   def handle_event("member_" <> _ = event, params, socket),
     do: MemberKeysPart.event(event, params, socket)
+
+  def handle_event("computer_" <> _ = event, params, socket),
+    do: ComputersPart.event(event, params, socket)
 
   def handle_event("validate_email", params, socket) do
     %{"user" => user_params} = params

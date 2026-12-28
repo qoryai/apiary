@@ -827,6 +827,14 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   defp said(:"access_key.revoke", %{"node_id" => "dg_" <> _}, _actor),
     do: gettext("Revoked a diagnostics key")
 
+  # The key of a log-in from the terminal, whose entry names the computer
+  # (`Apiary.AccessKeys.create_login_code/3`).
+  defp said(:"access_key.add", %{"node_id" => "mb_" <> _, "computer" => computer}, _actor),
+    do: gettext("Logged in from %{computer}", computer: computer)
+
+  defp said(:"access_key.revoke", %{"node_id" => "mb_" <> _, "computer" => computer}, _actor),
+    do: gettext("Logged out %{computer}", computer: computer)
+
   defp said(:"access_key.add", %{"node_id" => "mb_" <> _}, _actor),
     do: gettext("Added a key for qory")
 

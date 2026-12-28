@@ -510,6 +510,13 @@ defmodule ApiaryWeb.Routes do
                  UserLive.Settings,
                  :member_key_revoke
 
+            # Account's computers, with the feature `member_sessions`: the confirmation of
+            # a computer's log-out, in place in their part.
+            live "/users/settings/computers/:key_id/log-out",
+                 UserLive.Settings,
+                 :computer_log_out,
+                 metadata: %{feature: :member_sessions}
+
             live "/users/settings/confirm-email/:token", UserLive.Settings, :confirm_email
             # A user's organisations: each in use, and those marked for deletion that they
             # own, whose deletion they can cancel there; the page of a user who has none.

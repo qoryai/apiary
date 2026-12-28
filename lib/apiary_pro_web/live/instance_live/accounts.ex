@@ -182,10 +182,10 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
                 <.inline_confirm
                   :if={@live_action == :revoke_keys}
                   id="revoke-keys"
-                  question={gettext("Revoke %{email}'s keys for qory?", email: a.user.email)}
+                  question={revoke_question(a.user.email)}
                   cancel={list_path(@list, [])}
                 >
-                  {gettext("qory on their computers stops changing variables.")}
+                  {revoke_text()}
                   <:action>
                     <.button
                       id="revoke-keys-confirm"
@@ -193,7 +193,7 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
                       size="xs"
                       phx-click="revoke_member_keys"
                     >
-                      {gettext("Revoke keys")}
+                      {revoke_label()}
                     </.button>
                   </:action>
                 </.inline_confirm>
@@ -248,9 +248,9 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
                     :if={a.member_keys? and a.user.id != @scope.user.id}
                     id={"account-#{a.user.id}-revoke-keys-button"}
                     patch={Paths.account(a.user.id, :revoke_keys)}
-                    aria-label={gettext("Revoke keys for qory for %{email}", email: a.user.email)}
+                    aria-label={revoke_menu_label(a.user.email)}
                   >
-                    {gettext("Revoke keys for qory…")}
+                    {revoke_menu()}
                   </.menu_item>
                   <.menu_item
                     :if={
@@ -379,7 +379,7 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
     end
   end
 
-  # Every member key of the account, and its codes: back to the list, where its row no
+  # Every member key of the account of either kind, and its codes: back to the list, where its row no
   # longer offers it.
   def handle_event(
         "revoke_member_keys",
@@ -511,6 +511,35 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
   end
 
   # Whether the account holds member keys not revoked, which its row offers to revoke.
+  # The words of the revocation of a person's member keys: with the feature
+  # `member_sessions`, a key is a computer they logged in from in the terminal.
+  defp computers?, do: Apiary.Features.on?(:member_sessions)
+
+  defp revoke_menu,
+    do:
+      if(computers?(), do: gettext("Log out computers…"), else: gettext("Revoke keys for qory…"))
+
+  defp revoke_menu_label(email) do
+    if computers?(),
+      do: gettext("Log out computers for %{email}", email: email),
+      else: gettext("Revoke keys for qory for %{email}", email: email)
+  end
+
+  defp revoke_question(email) do
+    if computers?(),
+      do: gettext("Log out %{email}'s computers?", email: email),
+      else: gettext("Revoke %{email}'s keys for qory?", email: email)
+  end
+
+  defp revoke_text do
+    if computers?(),
+      do: gettext("Nothing there can act as them until they log in again."),
+      else: gettext("qory on their computers stops changing variables.")
+  end
+
+  defp revoke_label,
+    do: if(computers?(), do: gettext("Yes, log out"), else: gettext("Revoke keys"))
+
   defp member_keys(%{user: user} = row, holders),
     do: Map.put(row, :member_keys?, MapSet.member?(holders, user.id))
 

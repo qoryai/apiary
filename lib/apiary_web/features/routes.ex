@@ -91,6 +91,9 @@ defmodule ApiaryWeb.Features.Routes do
     ArgumentError -> :error
   end
 
+  # A route of a page every instance has may name a feature itself, in its `metadata:`.
+  defp feature(%{feature: feature}), do: feature
+
   # The feature the matched route's module declares, or the features with `any:`
   # (`ApiaryWeb.Features.gate/1`), or nil for a route every instance has and for a path the
   # router does not know, which it answers itself.
