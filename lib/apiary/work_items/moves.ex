@@ -1601,7 +1601,7 @@ defmodule Apiary.WorkItems.Moves do
            :ok <- no_answer_left(scope, held, count),
            {:ok, ids} <- placed_comments(held, scope, stage, placed, now),
            {:ok, data} <- placed_data(held, attempt, count, given, ids, stage) do
-        {:ok, data, round_rows(held, count, given, List.first(ids))}
+        {:ok, data, count == 0 or {:rows, round_rows(held, given["questions"], ids != [])}}
       end
     end)
   end
@@ -1704,12 +1704,13 @@ defmodule Apiary.WorkItems.Moves do
 
   # answer_counts/2 is what `answers`, answers by question id, would write on `work_item`:
   # how many answer an open question, `answers`, and how many change a run's decision,
-  # `decisions`. An answer that is a decision's option again counts in neither.
+  # `decisions`, and the ids of all of these, `questions`. An answer that is a decision's
+  # option again counts in none.
   @doc false
   @spec answer_counts(WorkItem.t(), [answer_by_id]) ::
-          {:ok, %{answers: non_neg_integer, decisions: non_neg_integer}}
+          {:ok, %{answers: non_neg_integer, decisions: non_neg_integer, questions: [String.t()]}}
           | {:error, step_refusal}
-  def answer_counts(%WorkItem{}, []), do: {:ok, %{answers: 0, decisions: 0}}
+  def answer_counts(%WorkItem{}, []), do: {:ok, %{answers: 0, decisions: 0, questions: []}}
 
   def answer_counts(%WorkItem{} = work_item, answers) do
     runs = answer_runs(work_item, stage_now(work_item))
@@ -1717,7 +1718,8 @@ defmodule Apiary.WorkItems.Moves do
     with {:ok, document, given} <- given_by_id(work_item, answers, runs) do
       decided = fn {id, _option, _note} -> Questions.entry(document, id)["state"] == "decided" end
       decisions = Enum.count(given, decided)
-      {:ok, %{answers: length(given) - decisions, decisions: decisions}}
+      ids = Enum.map(given, &elem(&1, 0))
+      {:ok, %{answers: length(given) - decisions, decisions: decisions, questions: ids}}
     end
   end
 
@@ -1786,14 +1788,17 @@ defmodule Apiary.WorkItems.Moves do
   defp round_answers(_held, _scope, _current, _stage, _answers, _now),
     do: {:error, :not_waiting}
 
-  # The rows whose next round a round runs: with answers, the row of each question
-  # answered (`answer_rows/2`) and, for a comment, the row the move is on; without, the
-  # row the move is on.
-  defp round_rows(_held, 0, _given, _id), do: true
-
-  defp round_rows(held, _count, given, id) do
-    rows = answer_rows(held, given)
-    {:rows, if(id, do: Enum.uniq([Stages.process_row(held) | rows]), else: rows)}
+  # round_rows/3 is the process rows whose next round a round at `held` runs, nil for the
+  # taken-in row, which is first: with answers to the questions `ids`, the row of each
+  # (`answer_rows/2`) and, with a comment (`comment?`), the row the move is on; without
+  # answers, the row the move is on. It writes nothing: `Apiary.WorkItems.Feedback.plan/5`
+  # asks it too.
+  @doc false
+  @spec round_rows(WorkItem.t(), [String.t()], boolean) :: [Ecto.UUID.t() | nil]
+  def round_rows(%WorkItem{} = held, ids, comment?) do
+    rows = answer_rows(held, %{"questions" => ids})
+    rows = if comment?, do: Enum.uniq([Stages.process_row(held) | rows]), else: rows
+    Enum.sort_by(rows, &is_binary/1)
   end
 
   # The numbers of the registered runs of the take in at the round's stage `stage`, but

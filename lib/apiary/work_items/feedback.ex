@@ -419,9 +419,22 @@ defmodule Apiary.WorkItems.Feedback do
        |> Map.merge(%{act: act, noted: noted, possible: possible})
        |> Map.put(
          :starts,
-         if(stage?, do: [{row, act, noted}], else: []) ++
+         if(stage?, do: stage_starts(row, counts, act, noted), else: []) ++
            for({at, _answers} <- beside, do: {at, :next_run, false})
        )}
+    end
+  end
+
+  # What the send to the stage starts, as `starts` of `t:plan/0`: Request changes starts
+  # one run, and a round the run of each row that `Moves.round_rows/3` names, where the
+  # comments are for the row of the work item.
+  defp stage_starts(row, _counts, :request_changes, noted), do: [{row, :request_changes, noted}]
+
+  defp stage_starts(row, counts, :next_run, noted) do
+    for id <- Moves.round_rows(row, counts.questions, counts.comments > 0) do
+      if id == Stages.process_row(row),
+        do: {row, :next_run, noted},
+        else: {Stages.at_row(row, id), :next_run, false}
     end
   end
 
@@ -429,8 +442,14 @@ defmodule Apiary.WorkItems.Feedback do
   defp counts_beside(counts, beside) do
     Enum.reduce_while(beside, {:ok, counts}, fn {at, answers}, {:ok, counts} ->
       case Moves.answer_counts(at, answers) do
-        {:ok, more} -> {:cont, {:ok, Map.merge(counts, more, fn _what, n, m -> n + m end)}}
-        refused -> {:halt, refused}
+        {:ok, more} ->
+          answers = counts.answers + more.answers
+
+          {:cont,
+           {:ok, %{counts | answers: answers, decisions: counts.decisions + more.decisions}}}
+
+        refused ->
+          {:halt, refused}
       end
     end)
   end
