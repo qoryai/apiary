@@ -580,16 +580,13 @@ defmodule ApiaryWeb.Contract.LoginControllerTest do
       opts = [remote_ip: ctx.remote_ip]
       client = ctx.remote_ip |> :inet.ntoa() |> List.to_string()
 
-      # Two of the browser's, and three from the terminal, of either kind.
+      # Two of the browser's, and three from the terminal.
       for _n <- 1..2, do: assert(AttemptLimits.password_log_in(ctx.email, client) == :ok)
-      for _n <- 1..2, do: log_in(ctx.email, %{password: "wrong"}, opts)
-      log_in(ctx.email, %{attempt: @attempt, code: "K7QM-2XVD"}, opts)
+      for _n <- 1..3, do: log_in(ctx.email, %{password: "wrong"}, opts)
       assert AttemptLimits.password_log_in(ctx.email, client) == :limited
 
       report_lookups()
       assert limited(log_in(ctx.email, %{password: @password}, opts)) in 1..60
-      proof = %{attempt: @attempt, code: "K7QM-2XVD"}
-      assert limited(log_in(ctx.email, proof, opts)) in 1..60
       refute_received {:looked_up, _pid}
 
       # The same for an address with no account.
@@ -610,6 +607,40 @@ defmodule ApiaryWeb.Contract.LoginControllerTest do
       unknown = unique_user_email()
       for _n <- 1..3, do: assert(ask(unknown, opts).status == 200)
       assert limited(ask(unknown, opts)) in 1..300
+    end
+
+    test "of the address's passwords, used up, let the emailed code in", ctx do
+      opts = [remote_ip: ctx.remote_ip]
+      {attempt, code} = emailed(ctx.email)
+
+      for _n <- 1..5, do: log_in(ctx.email, %{password: "wrong"}, opts)
+      assert limited(log_in(ctx.email, %{password: @password}, opts)) in 1..60
+
+      proof = %{attempt: attempt, code: code}
+      assert json_response(log_in(ctx.email, proof, opts), 201)
+    end
+
+    test "of the client hold for a code, whatever the address", ctx do
+      opts = [remote_ip: ctx.remote_ip]
+      proof = %{attempt: @attempt, code: "K7QM-2XVD"}
+
+      for _n <- 1..20,
+          do: assert_unauthorized(log_in(unique_user_email(), proof, opts))
+
+      assert limited(log_in(ctx.email, proof, opts)) in 1..3
+      assert limited(ask(ctx.email, opts)) in 1..3
+    end
+
+    test "of the client hold for requests for a code to many addresses", ctx do
+      opts = [remote_ip: ctx.remote_ip]
+      for _n <- 1..20, do: assert(ask(unique_user_email(), opts).status == 200)
+      await_tasks()
+
+      report_lookups()
+      assert limited(ask(ctx.email, opts)) in 1..3
+      assert limited(ask(unique_user_email(), opts)) in 1..3
+      await_tasks()
+      refute_received {:looked_up, _pid}
     end
 
     test "are not spent by a request of the wrong form", ctx do

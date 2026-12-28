@@ -15,10 +15,15 @@ defmodule ApiaryWeb.Contract.LoginController do
   # can be no address or no code included. A failure of the server is 503 `unavailable`.
   #
   # The limits are the log-in page's, in the same buckets (`ApiaryWeb.AttemptLimits`),
-  # counted before anything is looked up. The request for a code is answered before the
-  # address is looked up: the lookup, the code and the email follow in a task, so neither
-  # the answer nor its time says whether the address has an account. A log-in with a
-  # password costs the same for an address with none (`Apiary.Accounts.User.valid_password?/2`).
+  # counted before anything is looked up. Both calls spend the client's bucket. A log-in
+  # with a password spends the address's too; one with a code does not, so who tries
+  # passwords for an address does not shut out the code sent to it, which has 5 tries of
+  # its attempt. The request for a code spends the address's of the log-in link.
+  #
+  # The request for a code is answered before the address is looked up: the lookup, the
+  # code and the email follow in a task, so neither the answer nor its time says whether
+  # the address has an account. A log-in with a password costs the same for an address
+  # with none (`Apiary.Accounts.User.valid_password?/2`).
   #
   # Nothing here logs the address, the password, the attempt or a code: the body is read
   # raw, taken off the conn before anything can fail, and of an exception the class alone is
@@ -41,6 +46,7 @@ defmodule ApiaryWeb.Contract.LoginController do
     answered(conn, fn conn, body ->
       with {:ok, email} <- code_request(body),
            :ok <- if(Apiary.Mail.configured?(), do: :ok, else: {:refuse, 409, "no_mail"}),
+           :ok <- AttemptLimits.password_log_in_wait(nil, client(conn)),
            :ok <- AttemptLimits.link_request_wait(email, client(conn)) do
         attempt = :crypto.strong_rand_bytes(32)
         conn = json(conn, %{version: 1, attempt: Ed25519.encode(attempt)})
@@ -53,7 +59,7 @@ defmodule ApiaryWeb.Contract.LoginController do
   def create(conn, _params) do
     answered(conn, fn conn, body ->
       with {:ok, email, computer, proof} <- login(body),
-           :ok <- AttemptLimits.password_log_in_wait(email, client(conn)),
+           :ok <- AttemptLimits.password_log_in_wait(limited_address(email, proof), client(conn)),
            {:ok, code, user} <- log_in(email, computer, proof) do
         conn
         |> put_status(201)
@@ -65,6 +71,10 @@ defmodule ApiaryWeb.Contract.LoginController do
       end
     end)
   end
+
+  # The address whose password limit the log-in spends: none for a code.
+  defp limited_address(email, {:password, _password}), do: email
+  defp limited_address(_email, {:code, _attempt, _code}), do: nil
 
   defp log_in(email, computer, {:password, password}),
     do: Accounts.log_in_from_terminal(email, password, computer)
