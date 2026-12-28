@@ -510,7 +510,6 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
     end)
   end
 
-  # Whether the account holds member keys not revoked, which its row offers to revoke.
   # The words of the revocation of a person's member keys: with the feature
   # `member_sessions`, a key is a computer they logged in from in the terminal.
   defp computers?, do: Apiary.Features.on?(:member_sessions)
@@ -540,6 +539,7 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
   defp revoke_label,
     do: if(computers?(), do: gettext("Yes, log out"), else: gettext("Revoke keys"))
 
+  # Whether the account holds member keys not revoked, which its row offers to revoke.
   defp member_keys(%{user: user} = row, holders),
     do: Map.put(row, :member_keys?, MapSet.member?(holders, user.id))
 
