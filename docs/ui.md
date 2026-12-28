@@ -2329,7 +2329,11 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   delivered output first, and why it ended is the first point of its newest verdict, as
   the agent wrote it: "Failed · The change did not finish, so the run pushed no change."
   The rail's State and the timeline's last item say the same; its Exit stays as recorded,
-  "0". A run that ends waiting on the answer to a question it asked or reopened, still
+  "0". A run that returned its work item to an earlier stage has "Sent back to Build." under
+  the meta line once it ended, then each finding it raised, repeated or reopened, whatever
+  its state is now, and the points of its verdict where none of them is blocking
+  (`Apiary.Stages.run_sent_back/1`). A run whose work item a member moved back has no such
+  line. A run that ends waiting on the answer to a question it asked or reopened, still
   open, reads Completed. The state is stored at the run's exit
   (`Apiary.Runs.Fold.settle/1`), so the runs list, its filters and counts, and every
   other place that shows the run's state read Failed too. Workspace set-up's test still
@@ -3702,6 +3706,18 @@ Artifacts list has the same link, the file count and the run.
   section and the frame.
 - Where the stage has no output for people yet, such as a running Build that has stored
   only its plan, the tab shows the run line and the folded section.
+- While the stage runs again after a later stage returned the work item to it, the heading
+  over its outputs reads "Build is running again, sent back by Verify.", or "is queued
+  again", with the blocking findings that sent it back right below it, on every target
+  (`Apiary.Stages.sent_back/1`), and no line on what the agent reads. A finding stays there
+  once the stage answered it as fixed: the list says why the stage runs, not what is left. A
+  return with no finding stored lists the points of its verdict, with no badge. The heading
+  stays for each run of the stage, a
+  retry too, until the stage passes its gate, or a member asks for changes, sends comments,
+  runs another round on a comment from outside, resolves its escalation other than by
+  running a stopped run again, or moves the work item. A run that answers or comments
+  started says those instead. The later stage's tab reads "Verify sent it back to Build.",
+  with Build a link to its tab, until that stage runs again.
 - A work item whose stage the process no longer has waits: its stage reads "Waits for a
   person", and the card has "Its stage was removed. Move it to another stage." with the
   list **Move to** of every stage, a note and **Move**.

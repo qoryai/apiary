@@ -46,7 +46,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   alias Apiary.Runs.{Cancel, Run}
   alias Apiary.Stages.{Approvers, Points}
   alias Apiary.WorkItems.{ExploreView, WorkItem, WorkItemProcess}
-  alias ApiaryWeb.{People, PreparationComponents, RunPaths}
+  alias ApiaryWeb.{People, PreparationComponents, RunPaths, SourceComponents}
   alias ApiaryWeb.WorkItemLive.{GateChanges, StageComponents, View}
 
   @states Apiary.Processes.Version.stage_states()
@@ -385,6 +385,46 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       workflow_names: names
     }
   end
+
+  @doc false
+  # sent_back/4 is why `stage` runs again after a later stage returned the work item `row`
+  # to it (`Apiary.Stages.sent_back/1`), for its tab: `stage`, the name of the stage that
+  # did, or of each, and `reasons`. nil where it does not run, for no such return, and once
+  # a member's comments started a run of it after the return: `runs`, the tab's.
+  @spec sent_back(map | nil, map | nil, struct, [map]) ::
+          %{stage: String.t(), reasons: [map]} | nil
+  def sent_back(%{state: :running, stage: %{id: id}} = flow, %{id: id}, row, runs) do
+    with true <- Enum.any?(take_in_runs(flow, row), &match?(%{to: ^id}, &1.returned)),
+         %{from: from, reasons: reasons, attempt: attempt} <- Stages.sent_back(row),
+         false <-
+           Enum.any?(runs, &(&1[:sent] == true and is_nil(&1[:process]) and &1.attempt > attempt)),
+         [_ | _] = names <- for(id <- from, s <- flow.stages, s.id == id, do: s.name) do
+      %{stage: SourceComponents.joined(names, :and), reasons: reasons}
+    else
+      _none -> nil
+    end
+  end
+
+  def sent_back(_flow, _stage, _row, _runs), do: nil
+
+  @doc false
+  # sent_to/3 is the stage, `%{id:, name:}`, that the newest run of `stage` returned the
+  # work item `row` to, until a run of `stage` is queued after that; nil for none.
+  @spec sent_to(map | nil, map | nil, struct) :: map | nil
+  def sent_to(%{all_runs: _runs} = flow, %{id: id}, row) do
+    runs = for run <- take_in_runs(flow, row), run.stage_id == id, do: run
+
+    with %{returned: %{to: to, at: at}} when to != id <- Enum.find(runs, & &1.returned),
+         false <- Enum.any?(runs, &DateTime.after?(&1.queued_at, at)) do
+      Enum.find(flow.stages, &(&1.id == to))
+    else
+      _none -> nil
+    end
+  end
+
+  def sent_to(_flow, _stage, _row), do: nil
+
+  defp take_in_runs(flow, row), do: Enum.filter(flow.all_runs, &(&1.take_in == row.take_in))
 
   @doc false
   # asks_approval?/1 is whether the current stage's card shows this reader what an approval

@@ -2634,6 +2634,8 @@ defmodule ApiaryWeb.WorkItemComponents do
     doc:
       "the tracks Explore's gate offers, `%{tracks:, skipped:, selected:, picked:, proposed:, reason:, stage:}`: each track `%{id:, name:, description:, hint:}`, the tracks left out because they skip a stage the work item went through, each `%{id:, name:, stage:}`, the id selected, the id the reader chose (nil for none), the id the runs proposed, why they proposed it (nil for none), and the stage's name; nil where the gate offers none. The step card draws them (`step_card/1`)"
 
+  attr :sent_back, :map, default: nil, doc: "as `stage_tab/1` takes it"
+
   slot :artifacts, doc: "the work item's artifacts, in the fold of its runs"
 
   slot :open_questions,
@@ -2736,6 +2738,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         status={wait_status(@status, @run)}
         run={@run}
         groups={@groups}
+        sent_back={@sent_back}
         item={@item}
         test={@work_item[:test] == true}
       />
@@ -2895,6 +2898,16 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: false,
     doc:
       "whether the stage's gate has passed (`ApiaryWeb.WorkItemLive.StageTab.gate_passed?/3`): only then does a gate that needs no member say it approved"
+
+  attr :sent_back, :map,
+    default: nil,
+    doc:
+      "why the stage runs again after a later stage sent the work item back to it, `%{stage:, reasons:}` (`ApiaryWeb.WorkItemLive.Workflow.sent_back/4`); nil for none"
+
+  attr :sent_to, :map,
+    default: nil,
+    doc:
+      "the stage this one sent the work item back to, `%{name:, path:}` with its tab's path, until this one runs again (`ApiaryWeb.WorkItemLive.Workflow.sent_to/3`); nil for none"
 
   attr :track_line, :map,
     default: nil,
@@ -3091,6 +3104,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         stage={@stage}
         run={@run}
         groups={@groups}
+        sent_back={@sent_back}
         item={@item}
       />
       <div :if={@review_comments != []} class="q-xp-rc-inline">
@@ -3109,6 +3123,17 @@ defmodule ApiaryWeb.WorkItemComponents do
         track_line={@track_line}
         gate_passed={@gate_passed}
       />
+      <p :if={@sent_to} id={"#{@id}-sent-to"} class="q-xp-cap">
+        <.icon name="hero-arrow-uturn-left-micro" class="q-xp-cap-i size-3.5" />
+        <span>
+          <.rich
+            phx-no-format
+            text={
+              rich_gettext("%{stage} sent it back to %{to}.", stage: @stage.name, to: {:part, :to})
+            }
+          ><:part name={:to}><.link patch={@sent_to.path} class="q-link">{@sent_to.name}</.link></:part></.rich>
+        </span>
+      </p>
       {render_slot(@look)}
       <.stage_outputs
         id={@id}
@@ -3354,11 +3379,13 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :stage, :map, required: true
   attr :run, :map, required: true
   attr :groups, :list, required: true
+  attr :sent_back, :map, default: nil
   attr :item, :string, required: true
 
   # A stage's run, queued or running: what it does next, with whose answers or review
   # comments. A send of the review comments comes first, as on Explore's tab. A run of a
-  # process alone (`process`) has that process's name.
+  # process alone (`process`) has that process's name. A run that a later stage's return
+  # started (`sent_back`) lists what that stage found in place of what the agent reads.
   defp stage_wait(assigns) do
     assigns = assign(assigns, stage_wait_words(assigns))
 
@@ -3369,7 +3396,8 @@ defmodule ApiaryWeb.WorkItemComponents do
         <p id={"#{@id}-h"}>
           <b><.rich text={place_ref(@run, @heading)} /></b>
         </p>
-        <p><.rich text={@line} /></p>
+        <p :if={@line}><.rich text={@line} /></p>
+        <.wait_findings id={@id} findings={@reasons} />
       </div>
     </div>
     """
@@ -3387,8 +3415,40 @@ defmodule ApiaryWeb.WorkItemComponents do
         true -> stage_first_words(stage, types, item, queued?)
       end
 
-    %{heading: heading, line: line}
+    back = returned_run(run, whose, assigns.sent_back)
+
+    %{
+      heading: if(back, do: sent_back_heading(stage, back.stage, queued?), else: heading),
+      line: if(back, do: nil, else: line),
+      reasons: if(back, do: back.reasons, else: [])
+    }
   end
+
+  attr :id, :string, required: true
+  attr :findings, :list, required: true, doc: "[] for none"
+
+  # What a later stage found, right under the heading of the box `id`, whose padding is the
+  # space below the last row.
+  defp wait_findings(assigns) do
+    ~H"""
+    <div :if={@findings != []} class="[&>ul]:mb-0 [&_li:last-child]:pb-0">
+      <StageComponents.findings id={"#{@id}-findings"} findings={@findings} />
+    </div>
+    """
+  end
+
+  # `sent_back` where the run `run` says so: a send of the comments, a process alone and
+  # answers (`whose`) come first.
+  defp returned_run(run, :none, sent_back),
+    do: if(run[:sent] != true and is_nil(run[:process]), do: sent_back)
+
+  defp returned_run(_run, _whose, _sent_back), do: nil
+
+  defp sent_back_heading(stage, from, true),
+    do: gettext("%{stage} is queued again, sent back by %{from}.", stage: stage, from: from)
+
+  defp sent_back_heading(stage, from, false),
+    do: gettext("%{stage} is running again, sent back by %{from}.", stage: stage, from: from)
 
   defp queued?(run), do: run[:state] in [nil, :pending]
 
@@ -4079,6 +4139,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :status, :atom, required: true
   attr :run, :map, required: true
   attr :groups, :list, required: true
+  attr :sent_back, :map, default: nil
   attr :item, :string, required: true, doc: "the source's word for one of its items"
   attr :test, :boolean, default: false, doc: "whether it is a test work item"
 
@@ -4142,14 +4203,26 @@ defmodule ApiaryWeb.WorkItemComponents do
            sent_line(assigns.status, assigns.run, assigns.item)},
         else: {heading, line}
 
-    assigns = assign(assigns, heading: heading, line: line)
+    back = returned_run(assigns.run, whose, assigns.sent_back)
+
+    assigns =
+      assign(assigns,
+        heading:
+          if(back,
+            do: sent_back_heading(gettext("Explore"), back.stage, assigns.status == :queued),
+            else: heading
+          ),
+        line: if(back, do: nil, else: line),
+        reasons: if(back, do: back.reasons, else: [])
+      )
 
     ~H"""
     <div id={@id} class="q-xp-wait">
       <.icon name="hero-arrow-path" class="q-xp-wait-i size-5" />
       <div>
         <p id={"#{@id}-h"}><b><.rich text={place_ref(@run, @heading)} /></b></p>
-        <p><.rich text={@line} /></p>
+        <p :if={@line}><.rich text={@line} /></p>
+        <.wait_findings id={@id} findings={@reasons} />
       </div>
     </div>
     """

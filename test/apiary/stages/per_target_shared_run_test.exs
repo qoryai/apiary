@@ -607,6 +607,51 @@ defmodule Apiary.Stages.PerTargetSharedRunTest do
     assert {web.target_id, api.target_id} == {ctx.web.id, ctx.api.id}
   end
 
+  test "a stage that runs again after a return has the reasons of both targets' runs", ctx do
+    for run <- [ctx.web_run, ctx.api_run] do
+      claim!(ctx.scope, run)
+      build!(run)
+    end
+
+    assert Stages.sent_back(reload(ctx.work_item)) == nil
+
+    [web_run, api_run] = verify_started!(ctx.work_item, [ctx.web, ctx.api])
+    claim!(ctx.scope, web_run)
+    claim!(ctx.scope, api_run)
+    [web, api] = for r <- [web_run, api_run], do: Repo.get_by!(Run, dispatch_run_id: r.id)
+
+    blocking_finding!(web_run, "The total is wrong", web.id)
+    assert session!(web_run, 1, "changes-requested") == :end
+    assert session!(api_run, 1, "passed") == "verify-a-ticket"
+    assert session!(api_run, 2, "changes-requested", @findings) == :end
+    end_run_of_queue!(web_run, nil)
+    end_run_of_queue!(api_run, nil)
+
+    total = %{severity: "blocking", text: "The total is wrong."}
+    pdf = %{severity: nil, text: "The export has no PDF."}
+
+    # Each session of both runs of Build has them.
+    assert [_web, _api, web_again, api_again] = runs(ctx.work_item, @build)
+    claim!(ctx.scope, web_again)
+    assert session!(web_again, 1, "passed") == "implement-changes"
+
+    assert %{from: [@verify], reasons: [^total, ^pdf]} =
+             Stages.sent_back(reload(ctx.work_item))
+
+    # Each run that returned has what it found alone.
+    assert Stages.run_sent_back(web) == %{stage: "Build", reasons: [total]}
+    assert Stages.run_sent_back(api) == %{stage: "Build", reasons: [pdf]}
+
+    # Build passes its gate, so the next round has none.
+    assert session!(web_again, 2, "changes-requested") == "review-changes"
+    assert session!(web_again, 3, "passed") == :end
+    end_run_of_queue!(web_again, nil)
+    claim!(ctx.scope, api_again)
+    build!(api_again)
+    verify_started!(ctx.work_item, [ctx.web, ctx.api])
+    assert Stages.sent_back(reload(ctx.work_item)) == nil
+  end
+
   test "a run that used its rounds does not hide the return of another target's run", ctx do
     claim!(ctx.scope, ctx.web_run)
     claim!(ctx.scope, ctx.api_run)

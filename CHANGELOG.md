@@ -141,6 +141,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   Findings that the stage answered as fixed are not listed: the later stage checks them.
   **Go on to** and **Accept as it is** accept the listed ones too, and no other finding of
   that stage, so they do not return the work item again.
+- A stage that runs again because a later stage returned the work item to it says so on its
+  tab: "Build is running again, sent back by Verify.", and below it the blocking findings
+  that sent it back, or the points of the verdict where the run stored no finding. The
+  later stage's tab says "Verify sent it back to Build." until that stage runs again, and
+  the page of the run that returned the work item says "Sent back to Build." with what the
+  run found.
 - At the gate of every stage after the first, a work item's **More** menu has
   **Move back…**, which moves the work item back to an earlier stage, with a note, for a
   member who may decide at the gate.

@@ -1376,6 +1376,43 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       end
     end
 
+    test "a run after a later stage's return says which, and why, unless answers or comments started it" do
+      back = %{
+        stage: "Shape",
+        reasons: [
+          %{severity: "blocking", text: "The basket has no total."},
+          %{severity: nil, text: "Name the currency."}
+        ]
+      }
+
+      tab = fn run ->
+        item = invoice_item(%{status: :running, run: run})
+        tab(item, earlier_runs: [run1_answered(), run(%{attempt: 2})], sent_back: back)
+      end
+
+      html = tab.(running_run(3))
+      heading = "Explore is running again, sent back by Shape."
+      assert text(html, "#work-item-explore-wait-h") == heading
+
+      assert text(html, "#work-item-explore-wait-findings") ==
+               "Blocking The basket has no total. Name the currency."
+
+      refute text(html, "#work-item-explore-wait") =~ "The agent reads"
+
+      for {started, words} <- [
+            {%{after_answers: true}, "Explore is running again, with your answers."},
+            {%{sent: true, sent_by: %{you: true}, sent_count: 2},
+             "Explore is running again, with your comments."}
+          ] do
+        html = tab.(Map.merge(running_run(3), started))
+        assert text(html, "#work-item-explore-wait") =~ "The agent reads"
+        assert text(html, "#work-item-explore-wait-h") == words
+
+        assert LazyHTML.query(LazyHTML.from_fragment(html), "#work-item-explore-wait-findings")
+               |> Enum.empty?()
+      end
+    end
+
     test "a pending run reads Queued too" do
       r = run(%{state: :pending, attempt: 1, ended_at: nil})
       html = tab(work_item(%{status: :queued, run: r}))

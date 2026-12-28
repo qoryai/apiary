@@ -17,6 +17,7 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
 
   @explore "st_r79kph11eg"
   @build "st_6ns22c4pav"
+  @verify "st_m1mqbeywdg"
 
   setup :register_and_log_in_user
 
@@ -49,6 +50,44 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
             "kind" => "person",
             "approvers" => "members"
           })
+        ]
+      })
+  end
+
+  # Explore, passed over; Build, the workflows `build` at a gate none; and Verify, which
+  # returns to Build, at a person's gate.
+  defp returning_process!(scope, build) do
+    stage = fn id, name, sequence, gate ->
+      %{
+        "id" => id,
+        "name" => name,
+        "inputs" => [],
+        "sequence" => sequence,
+        "outputs" => [],
+        "gate" => gate
+      }
+    end
+
+    {:ok, _version} =
+      Processes.save(scope, scope.workspace, %{
+        "schema" => "qory.process/v1",
+        "machine" => "default",
+        "stages" => [
+          stage.(
+            @explore,
+            "Explore",
+            [%{"workflow" => "triage-review", "when" => %{"feedback" => "new"}}],
+            %{"kind" => "none"}
+          ),
+          stage.(@build, "Build", Enum.map(build, &%{"workflow" => &1}), %{"kind" => "none"}),
+          stage.(
+            @verify,
+            "Verify",
+            [
+              %{"workflow" => "verify-a-ticket", "return" => %{"stage" => @build, "limit" => 2}}
+            ],
+            %{"kind" => "person", "approvers" => "members"}
+          )
         ]
       })
   end
@@ -316,44 +355,144 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
     end
   end
 
-  describe "the findings that sent the work item back" do
-    @verify "st_m1mqbeywdg"
-
-    # Verify returned the work item to Build with two findings, and Build stopped.
+  # Explore, passed over; Build, two workflows at a gate none; Verify, which returns to
+  # Build. Verify returned the work item with two findings, and Build runs again.
+  describe "a stage that runs again after a return" do
     setup ctx do
-      stage = fn id, name, sequence, gate ->
-        %{
-          "id" => id,
-          "name" => name,
-          "inputs" => [],
-          "sequence" => sequence,
-          "outputs" => [],
-          "gate" => gate
-        }
+      returning_process!(ctx.scope, ["implement-changes", "review-changes"])
+
+      work_item =
+        ctx.scope
+        |> taken_in_fixture()
+        |> end_run!(verdict("passed"))
+        |> end_run!(verdict("passed"))
+        |> end_run!(fn run, registered ->
+          blocking_finding!(run, "The export has no PDF", registered.id)
+          blocking_finding!(run, "The total is wrong", registered.id)
+          verdict("changes-requested").(run, registered)
+        end)
+
+      assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
+      %{work_item: work_item}
+    end
+
+    defp tab!(ctx, stage_id, work_item \\ nil) do
+      %{number: number} = work_item || ctx.work_item
+
+      {:ok, view, _html} =
+        live(
+          ctx.conn,
+          ~p"/#{ctx.scope.organisation}/#{ctx.scope.workspace}/work/#{number}/stages/#{stage_id}"
+        )
+
+      view
+    end
+
+    @wait "#work-item-tab-wait"
+
+    test "its tab says who sent it back and lists the findings, also once answered", ctx do
+      view = tab!(ctx, @build)
+      assert line(view, "#{@wait}-h") == "Build is queued again, sent back by Verify."
+
+      both = "Blocking The export has no PDF. Blocking The total is wrong."
+      assert line(view, "#{@wait}-findings") == both
+
+      live_stage_run!(ctx.work_item, @build)
+      view = tab!(ctx, @build)
+      assert line(view, "#{@wait}-h") == "Build is running again, sent back by Verify."
+      # The findings stand right under the heading, with no line on what the agent reads.
+      assert line(view, @wait) == "Build is running again, sent back by Verify. " <> both
+
+      # The next workflow of the stage has them too.
+      work_item = end_run!(ctx.work_item, verdict("passed"))
+      assert newest_run(work_item).workflow == "review-changes"
+      assert line(tab!(ctx, @build), "#{@wait}-findings") == both
+    end
+
+    test "a run that answers or comments started says those instead", ctx do
+      work_item =
+        end_run!(ctx.work_item, fn run, registered ->
+          push_result!(run, registered, questions_result(["Which font?"]))
+        end)
+
+      assert %WorkItem{stage_id: @build, stage_state: :waiting_answers} = work_item
+      attempt = newest_run(work_item).attempt
+      {:ok, _} = Apiary.WorkItems.answer(ctx.scope, work_item, attempt, %{"1" => "Serif."})
+
+      view = tab!(ctx, @build)
+      assert line(view, "#{@wait}-h") == "Build is queued again, with your answers."
+      refute has_element?(view, "#{@wait}-findings")
+
+      # The workflow after it is of the same round.
+      end_run!(work_item, verdict("passed"))
+
+      assert line(tab!(ctx, @build), "#{@wait}-h") ==
+               "Build is queued again, sent back by Verify."
+    end
+
+    test "a member's comments on the stage start another round", ctx do
+      flow = ApiaryWeb.WorkItemLive.Workflow.page(ctx.scope, ctx.work_item)
+      attempt = newest_run(ctx.work_item).attempt
+
+      back = fn run ->
+        ApiaryWeb.WorkItemLive.Workflow.sent_back(flow, flow.stage, ctx.work_item, [run])
       end
 
-      {:ok, _version} =
-        Processes.save(ctx.scope, ctx.scope.workspace, %{
-          "schema" => "qory.process/v1",
-          "machine" => "default",
-          "stages" => [
-            stage.(
-              @explore,
-              "Explore",
-              [%{"workflow" => "triage-review", "when" => %{"feedback" => "new"}}],
-              %{"kind" => "none"}
-            ),
-            stage.(@build, "Build", [%{"workflow" => "implement-changes"}], %{"kind" => "none"}),
-            stage.(
-              @verify,
-              "Verify",
-              [
-                %{"workflow" => "verify-a-ticket", "return" => %{"stage" => @build, "limit" => 2}}
-              ],
-              %{"kind" => "person", "approvers" => "members"}
-            )
-          ]
-        })
+      sent = %{sent: true, process: nil, attempt: attempt}
+      assert back.(sent) == nil
+      assert %{stage: "Verify"} = back.(%{sent | sent: false})
+      assert %{stage: "Verify"} = back.(%{sent | process: "fix-checks"})
+      assert %{stage: "Verify"} = back.(%{sent | attempt: 1})
+    end
+
+    test "the later stage's tab says where it sent it until it runs again", ctx do
+      view = tab!(ctx, @verify)
+      assert line(view, "#work-item-tab-sent-to") == "Verify sent it back to Build."
+      refute has_element?(view, "#work-item-tab-sent-to ul")
+
+      view |> element("#work-item-tab-sent-to a", "Build") |> render_click()
+      assert has_element?(view, "#{@wait}-findings")
+      refute has_element?(view, "#work-item-tab-sent-to")
+
+      ctx.work_item |> end_run!(verdict("passed")) |> end_run!(verdict("passed"))
+      refute has_element?(tab!(ctx, @verify), "#work-item-tab-sent-to")
+      refute has_element?(tab!(ctx, @build), "#{@wait}-h")
+    end
+
+    test "the page of the run that sent it back keeps what the run found", ctx do
+      page = fn stage_id ->
+        run =
+          Repo.one!(
+            from r in Apiary.Runs.Run,
+              join: d in Apiary.Dispatches.DispatchRun,
+              on: d.id == r.dispatch_run_id,
+              where: d.work_item_id == ^ctx.work_item.id and d.stage_id == ^stage_id,
+              order_by: r.number,
+              limit: 1
+          )
+
+        path = ~p"/#{ctx.scope.organisation}/#{ctx.scope.workspace}/runs/#{run.number}"
+        {:ok, view, _html} = live(ctx.conn, path)
+        view
+      end
+
+      Repo.update_all(from(f in Findings.Finding, where: f.work_item_id == ^ctx.work_item.id),
+        set: [state: "fixed"]
+      )
+
+      view = page.(@verify)
+
+      assert line(view, "#run-sent-back") ==
+               "Sent back to Build. Blocking The export has no PDF. Blocking The total is wrong."
+
+      refute has_element?(page.(@build), "#run-sent-back")
+    end
+  end
+
+  describe "the findings that sent the work item back" do
+    # Verify returned the work item to Build with two findings, and Build stopped.
+    setup ctx do
+      returning_process!(ctx.scope, ["implement-changes"])
 
       work_item =
         ctx.scope

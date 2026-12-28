@@ -52,6 +52,8 @@ defmodule Apiary.Findings do
   # events of a finding it shows, the newest.
   @max_listed 500
   @max_events 100
+  # The events with which a run says that a finding is there.
+  @written ["raised", "repeated", "reopened"]
   # The most ids that a refusal of a pass lists.
   @max_refused 50
 
@@ -206,22 +208,20 @@ defmodule Apiary.Findings do
   @doc """
   The open blocking findings that the stage `stage_id` owns in the current take in of
   `work_item` and that one of the runs of the queue `run_ids` raised, repeated or reopened,
-  by number: `%{id, stage_id, number, severity, point}`. Without those answered as fixed,
-  whose newest event is `replied_fixed`: no other event of an open finding leaves that
-  answer standing. They stay open until the stage `stage_id` checks them.
+  by number: `%{id, stage_id, number, severity, point, runs}`, `runs` those of `run_ids`
+  that wrote it. Without those answered as fixed, whose newest event is `replied_fixed`: no
+  other event of an open finding leaves that answer standing. They stay open until the stage
+  `stage_id` checks them. With a time `at`, only the answers up to that time count: a
+  finding answered as fixed after it is listed.
   """
-  @spec open_of_runs(WorkItem.t(), String.t(), [Ecto.UUID.t()]) :: [map]
-  def open_of_runs(%WorkItem{id: id, take_in: take_in}, stage_id, run_ids) do
-    written =
-      from e in Event,
-        join: r in Run,
-        on: r.id == e.run_id,
-        where: r.dispatch_run_id in ^run_ids and e.kind in ["raised", "repeated", "reopened"],
-        select: e.finding_id
+  @spec open_of_runs(WorkItem.t(), String.t(), [Ecto.UUID.t()], DateTime.t() | nil) :: [map]
+  def open_of_runs(%WorkItem{id: id, take_in: take_in}, stage_id, run_ids, at \\ nil) do
+    up_to = if at, do: dynamic([e], e.inserted_at <= ^at), else: true
 
     newest =
       from e in Event,
         where: e.finding_id == parent_as(:finding).id,
+        where: ^up_to,
         order_by: [desc: e.position],
         limit: 1,
         select: e.kind
@@ -229,17 +229,42 @@ defmodule Apiary.Findings do
     Repo.all(
       from f in Finding,
         as: :finding,
+        join: e in Event,
+        on: e.finding_id == f.id and e.kind in ^@written,
+        join: r in Run,
+        on: r.id == e.run_id and r.dispatch_run_id in ^run_ids,
         where: f.work_item_id == ^id and f.take_in == ^take_in and f.stage_id == ^stage_id,
-        where: f.state == "open" and f.severity == "blocking" and f.id in subquery(written),
+        where: f.state == "open" and f.severity == "blocking",
         where: subquery(newest) != "replied_fixed",
+        group_by: f.id,
         order_by: f.number,
         select: %{
           id: f.id,
           stage_id: f.stage_id,
           number: f.number,
           severity: f.severity,
-          point: f.point
+          point: f.point,
+          runs: type(fragment("array_agg(DISTINCT ?)", r.dispatch_run_id), {:array, :binary_id})
         }
+    )
+  end
+
+  @doc """
+  The findings that the registered run `run_id` raised, repeated or reopened, whatever
+  their state is now, blocking ones first, then by number: `%{severity, point}`.
+  """
+  @spec of_run(Ecto.UUID.t()) :: [map]
+  def of_run(run_id) do
+    written =
+      from e in Event,
+        where: e.run_id == ^run_id and e.kind in ^@written,
+        select: e.finding_id
+
+    Repo.all(
+      from f in Finding,
+        where: f.id in subquery(written),
+        order_by: [desc: f.severity == "blocking", asc: f.number],
+        select: %{severity: f.severity, point: f.point}
     )
   end
 

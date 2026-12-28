@@ -515,6 +515,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             item_noun={@source.item_noun}
             now={@now}
             foot={@view.foot}
+            sent_back={@view.sent_back}
             verdicts={(@flow && @flow.runs) || []}
             no_pool={@no_pool}
             track_offer={track_offer(assigns)}
@@ -596,6 +597,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             passed_over={@view.passed_over}
             proposal_version={@view.proposal_version}
             gate_passed={@view.gate_passed}
+            sent_back={@view.sent_back}
+            sent_to={
+              with %{id: id} = to <- @view.sent_to do
+                key = StageTab.key(@flow, id)
+                %{name: to.name, path: tab_path(@current_scope, @number, key, @flow)}
+              end
+            }
             track_line={StageTab.track_line(@flow)}
             stage_names={Map.new(@flow.stages, &{&1.id, &1.name})}
             take_ins={@view.take_ins}
@@ -3930,15 +3938,19 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     {sessions, sequences} = sessions_of(view, Map.get(assigns.flow || %{}, :workflow_names, %{}))
 
     view =
-      Map.put(
+      Map.merge(
         %{
           view
           | passed_over: passed_over_by(socket, view.passed_over),
             sessions: sessions,
             sequences: sequences
         },
-        :gate_passed,
-        view.stage != nil and StageTab.gate_passed?(assigns.flow, view.stage, assigns.row)
+        %{
+          gate_passed:
+            view.stage != nil and StageTab.gate_passed?(assigns.flow, view.stage, assigns.row),
+          sent_back: Workflow.sent_back(assigns.flow, view.stage, assigns.row, view.runs),
+          sent_to: Workflow.sent_to(assigns.flow, view.stage, assigns.row)
+        }
       )
 
     # The delivered types read once per process version, kept with the output lists' reads;

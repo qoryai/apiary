@@ -67,6 +67,7 @@ defmodule ApiaryWeb.RunLive.Show do
   alias ApiaryWeb.PreparationComponents
   alias ApiaryWeb.RunComponents
   alias ApiaryWeb.TranscriptComponents
+  alias ApiaryWeb.WorkItemLive.StageComponents
 
   @window 300
   @page 200
@@ -297,6 +298,18 @@ defmodule ApiaryWeb.RunLive.Show do
                   {gettext("Jump to it")}
                 </.link>
               </p>
+              <div :if={@sent_back} id="run-sent-back" class="max-w-[100ch] text-[13px]/5">
+                <p class="q-run-why">
+                  <span class="q-run-why-t q-run-why-whole">
+                    {gettext("Sent back to %{stage}.", stage: @sent_back.stage)}
+                  </span>
+                </p>
+                <StageComponents.findings
+                  :if={@sent_back.reasons != []}
+                  id="run-sent-back-findings"
+                  findings={@sent_back.reasons}
+                />
+              </div>
               <p :if={why_it_waits(@preparation)} id="run-waits" class="q-run-why">
                 <span :if={!starts?(@preparation)} class="q-run-why-k">
                   {gettext("Why it waits")}
@@ -1984,7 +1997,9 @@ defmodule ApiaryWeb.RunLive.Show do
       quiet_for: quiet_for(run),
       page_title: run_title(run, socket.assigns.tab),
       can_cancel: Access.can?(scope, :"run.cancel", run),
-      cancel_writes: cancel_writes(scope, run)
+      cancel_writes: cancel_writes(scope, run),
+      # The stage the run returned its work item to, read once the run has ended.
+      sent_back: if(ended?(run), do: Apiary.Stages.run_sent_back(run))
     )
     |> assign_cancellable()
     |> assign_canceller(run)
