@@ -347,7 +347,26 @@ defmodule Apiary.Features.SavedTest do
 
       # The edition's config features too: the variable's list has the ones the config
       # turns on (`c:Apiary.Edition.config_features/0`).
-      assert Enum.sort(row().features_seen) == Enum.sort(names(Features.all() -- [:registry]))
+      unseen = [:registry | Features.unreleased()]
+      assert Enum.sort(row().features_seen) == Enum.sort(names(Features.all() -- unseen))
+    end
+
+    # The release that builds such a feature asks as for any new one, whatever its default.
+    test "a feature that is not released is neither kept nor marked seen", %{scope: scope} do
+      needs = Features.needs(:member_sessions)
+      setting = Enum.join(needs ++ [:member_sessions], ",")
+      Application.put_env(:apiary, :features_setting, setting)
+
+      assert :member_sessions in Saved.boot()
+      refute "member_sessions" in row().features
+      refute "member_sessions" in row().features_seen
+
+      Application.put_env(:apiary, :features_setting, nil)
+      refute :member_sessions in Saved.boot()
+
+      %{features: features, version: version} = Saved.current()
+      assert {:ok, _saved} = Saved.save(scope, features -- [:workflow_model], version)
+      refute "member_sessions" in row().features_seen
     end
   end
 

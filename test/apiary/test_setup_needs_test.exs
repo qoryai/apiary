@@ -317,7 +317,8 @@ defmodule Apiary.TestSetupNeedsTest do
   test "off/0 is the features the suite runs without" do
     :persistent_term.erase({Apiary.TestSetup, :off})
 
-    assert Apiary.TestSetup.off() == Apiary.Features.all() -- Apiary.Features.enabled()
+    released = Apiary.Features.all() -- Apiary.Features.unreleased()
+    assert Apiary.TestSetup.off() == released -- Apiary.Features.enabled()
   end
 end
 
