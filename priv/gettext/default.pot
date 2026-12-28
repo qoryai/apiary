@@ -14213,6 +14213,11 @@ msgstr ""
 msgid "Log-in links work once and for a short time. Ask for a new one."
 msgstr ""
 
+#: lib/apiary_web/live/user_live/computers_part.ex
+#, elixir-autogen, elixir-format
+msgid "Logged in"
+msgstr ""
+
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Logged in from %{computer}"
@@ -21650,11 +21655,6 @@ msgstr ""
 #: lib/apiary_web/live/user_live/registration.ex
 #, elixir-autogen, elixir-format
 msgid "Sign-up is by invitation"
-msgstr ""
-
-#: lib/apiary_web/live/user_live/computers_part.ex
-#, elixir-autogen, elixir-format
-msgid "Signed in"
 msgstr ""
 
 #: lib/apiary_web/live/invitation_live/accept.ex

@@ -2,11 +2,10 @@ defmodule ApiaryWeb.UserLive.ComputersPart do
   @moduledoc false
   # Computers, a part of a person's Account page (`ApiaryWeb.UserLive.Settings`), with the
   # feature `member_sessions`, in place of Keys for qory (`ApiaryWeb.UserLive.MemberKeysPart`):
-  # the computers they logged in from in the terminal, each a member key of that log-in
-  # (`Apiary.AccessKeys.create_login_code/3`), newest first, with when the person logged in
-  # there and when the key was last used. Log out… revokes the key, confirmed in place at
-  # `/users/settings/computers/:key_id/log-out`. Under them, the command that logs in from
-  # another computer.
+  # the command that logs in from a computer, and under it the computers they logged in
+  # from, each a member key of that log-in (`Apiary.AccessKeys.create_login_code/3`), newest
+  # first, with when the person logged in there and when the key was last used. Log out…
+  # revokes the key, confirmed in place at `/users/settings/computers/:key_id/log-out`.
   #
   # The Account page calls `mount/1`, `params/2`, `event/3` and `info/2`, and renders
   # `part/1`. Its assigns are named `computer*`.
@@ -82,6 +81,13 @@ defmodule ApiaryWeb.UserLive.ComputersPart do
   def part(assigns) do
     ~H"""
     <SettingsComponents.part id="computers" title={gettext("Computers")} count={length(@computers)}>
+      <.code_block
+        id="computers-command"
+        code={command()}
+        copy_label={gettext("Copy command")}
+        wrap
+      />
+
       <ul :if={@computers != []} id="computers-list" class="grid gap-3">
         <li
           :for={computer <- @computers}
@@ -100,8 +106,8 @@ defmodule ApiaryWeb.UserLive.ComputersPart do
             </.button>
           </div>
           <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1">
-            <dt class="text-faint">{gettext("Signed in")}</dt>
-            <dd id={"computer-#{computer.key_id}-signed-in"}>{Format.time(computer.received_at)}</dd>
+            <dt class="text-faint">{gettext("Logged in")}</dt>
+            <dd id={"computer-#{computer.key_id}-logged-in"}>{Format.time(computer.received_at)}</dd>
             <dt class="text-faint">{gettext("Last used")}</dt>
             <dd id={"computer-#{computer.key_id}-used"}>
               {if computer.last_used_at,
@@ -129,13 +135,6 @@ defmodule ApiaryWeb.UserLive.ComputersPart do
           </.inline_confirm>
         </li>
       </ul>
-
-      <.code_block
-        id="computers-command"
-        code={command()}
-        copy_label={gettext("Copy command")}
-        wrap
-      />
     </SettingsComponents.part>
     """
   end

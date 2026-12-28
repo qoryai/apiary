@@ -38,7 +38,10 @@ defmodule ApiaryWeb.UserLive.ComputersPartTest do
     %{access_key: key} = login_key_fixture(scope, "dana-macbook")
     assert has_element?(view, "#computers", "Computers")
     assert has_element?(view, "#computer-#{key.key_id}-name", "dana-macbook")
-    assert has_element?(view, "#computer-#{key.key_id}", "Signed in")
+    assert has_element?(view, "#computer-#{key.key_id}", "Logged in")
+    assert has_element?(view, "#computer-#{key.key_id}-logged-in")
+    # The command stands above the list.
+    assert has_element?(view, "#computers-command ~ #computers-list")
     assert has_element?(view, "#computer-#{key.key_id}", "Last used")
     assert has_element?(view, "#computer-#{key.key_id}-used", "Never")
 
