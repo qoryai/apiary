@@ -1316,7 +1316,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       end
 
       # A run that answers started keeps the words of the answers.
-      answered = Map.merge(running_run(3), %{sent: false, sent_by: nil})
+      answered = Map.merge(running_run(3), %{sent: false, sent_by: nil, after_answers: true})
 
       html =
         tab(invoice_item(%{status: :running, run: answered}),
@@ -1353,13 +1353,26 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       # A run that answers started keeps the heading of the answers.
       for {status, run, words} <- [
-            {:queued, %{attempt: 3, of: 3, sent: false, sent_by: nil},
+            {:queued, %{attempt: 3, of: 3, sent: false, sent_by: nil, after_answers: true},
              "Explore is queued again, with the answers of this take in."},
-            {:running, Map.merge(running_run(3), %{sent: false, sent_by: nil}),
+            {:running,
+             Map.merge(running_run(3), %{sent: false, sent_by: nil, after_answers: true}),
              "Explore is running again, with the answers of this take in."}
           ] do
         html = tab(invoice_item(%{status: status, run: run}), earlier_runs: earlier)
         assert text(html, heading) == words
+      end
+    end
+
+    test "with answers in the take in, a run that they did not start has the heading without them" do
+      for {after_answers, words} <- [
+            {true, "Explore is running again, with your answers."},
+            {false, "Explore is running."}
+          ] do
+        running = Map.put(running_run(3), :after_answers, after_answers)
+        item = invoice_item(%{status: :running, run: running})
+        html = tab(item, earlier_runs: [run1_answered(), run(%{attempt: 2})])
+        assert text(html, "#work-item-explore-wait-h") == words
       end
     end
 
@@ -1370,7 +1383,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     end
 
     test "running with open questions: the wait block, then the proposal, and no line" do
-      w = invoice_item(%{status: :running, run: running_run(3)})
+      w = invoice_item(%{status: :running, run: Map.put(running_run(3), :after_answers, true)})
 
       html =
         tab(w,
@@ -5147,7 +5160,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
              ) ==
                "Explore reads the bug and writes a proposal."
 
-      again = run(%{attempt: 2, state: :running, outcome: nil, ended_at: nil})
+      again =
+        run(%{attempt: 2, state: :running, outcome: nil, ended_at: nil, after_answers: true})
 
       assert text(
                tab(work_item(%{status: :running, run: again}),
