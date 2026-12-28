@@ -331,7 +331,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       gate_changes: get(get(status, :gate) || %{}, :change_requests) || [],
       # Where the card asks for an approval (`asks_approval?/1`), the stage's findings left
       # unfixed (`unfixed/3`).
-      unfixed: unfixed(scope, unfixed, %{stage.id => stage.name}),
+      unfixed: unfixed(scope, unfixed, Map.new([stage | earlier], &{&1.id, &1.name})),
       # Each version that a person's change made and no person's approval lists yet, by
       # its public id (`changes/3`); the page fills a changed acceptance criteria's
       # `criteria`.
@@ -400,16 +400,16 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   @doc false
   # unfixed/3 is each of `findings` (`Apiary.Findings.unfixed/2`) as the page shows it:
   # `%{severity:, point:, accepted:}`, `accepted` `%{stage:, member:, at:}` with the name
-  # of its stage from `names` (by id) and the person as the page shows one, Former member
-  # for one whose account is gone; nil for an open finding.
+  # of the stage it was accepted in from `names` (by id) and the person as the page shows
+  # one, Former member for one whose account is gone; nil for an open finding.
   @spec unfixed(Scope.t(), [map], %{String.t() => String.t()}) :: [map]
   def unfixed(scope, findings, names) do
     people = View.people(scope, for(%{accepted: %{by: id}} <- findings, uniq: true, do: id))
 
     for finding <- findings do
       accepted =
-        with %{by: by, at: at} <- finding.accepted,
-             do: %{stage: names[finding.stage_id], member: View.person(people, by).name, at: at}
+        with %{by: by, at: at, stage_id: stage_id} <- finding.accepted,
+             do: %{stage: names[stage_id], member: View.person(people, by).name, at: at}
 
       %{severity: finding.severity, point: finding.point, accepted: accepted}
     end
@@ -930,6 +930,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       if accept and Map.get(controls, :can_decide, true),
         do: controls.start.()
 
+    returned = get(escalation, :returned) || []
+    shown = shown && Map.put(shown, :returned, for(%{id: id} <- returned, do: id))
     start = shown && named(shown.entry, Map.get(controls, :names, %{}))
 
     # Read only for a reader who may decide, who sees Run another round, and only where
@@ -964,8 +966,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       chain: get(escalation, :chain) == true,
       accept: accept,
       start: start,
-      # What the accept starts as the card read it (`card_start/2`), which the accept
-      # checks; nil where the card reads none.
+      # What the accept starts as the card read it (`card_start/2`), with the ids of
+      # `returned`, which the accept checks; nil where the card reads none.
       shown_start: shown,
       # The workflow that Run another round starts, without a note (`plain`) and with one
       # (`noted`), nil where it starts no run, and what the card read for each, by whether
@@ -973,6 +975,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       # names it (`StageComponents.again_label/2`), and its dialog reads `runs`.
       again: again,
       points: points,
+      # The findings that sent the work item back to the stage, each `%{id:, severity:,
+      # text:, stage:}` with the name of its stage, which the accept accepts.
+      returned: returned,
       round: get(escalation, :round),
       run: run,
       harness_path: harness_path(scope, get(escalation, :set_up_step)),
@@ -1601,7 +1606,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # read none.
   @spec shown_start(map) :: Stages.shown_start()
   def shown_start(%{escalation: %{shown_start: %{} = shown}}), do: shown
-  def shown_start(_page), do: %{version: nil, entry: nil, run: :none}
+  def shown_start(_page), do: %{version: nil, entry: nil, run: :none, returned: []}
 
   # An action the page offered: a move back only to a stage the page lists.
   #

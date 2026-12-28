@@ -262,12 +262,15 @@ defmodule Apiary.Stages do
 
   @typedoc """
   What a person was shown that an accept starts: `version`, `entry` and `run` of
-  `accept_starts/1`.
+  `accept_starts/1`; and `returned`, the ids of the findings that the card lists of the
+  later stage that returned the work item (`returned` of the escalation in `status/2`),
+  which the accept accepts.
   """
   @type shown_start :: %{
           version: Ecto.UUID.t() | nil,
           entry: String.t() | nil,
-          run: {:run, String.t(), String.t()} | :none
+          run: {:run, String.t(), String.t()} | :none,
+          returned: [Ecto.UUID.t()]
         }
 
   @typedoc """
@@ -276,11 +279,10 @@ defmodule Apiary.Stages do
   none, changes nothing and returns `{:error, :stage_changed}`. `track` is the id of the
   track an approval chooses (`approve/4`, `confirmed/3`); nil, or no `track`, for the
   default. `trail` is more details for the act's entry in the audit trail
-  (`resolve_escalation/5`). `start` is what the person was shown that the accept starts:
-  `version`, `entry` and `run` of `accept_starts/1` (`t:shown_start/0`). An accept that
-  now reads another of them is refused with `{:error, :stage_changed}`
-  (`resolve_escalation/5`). A `version` of nil, where the person was shown no accept
-  read, is not checked. `comments` writes the comments that a request for changes stands
+  (`resolve_escalation/5`). `start` is what the person was shown that the accept starts
+  and accepts (`t:shown_start/0`). An accept that now reads another of them is refused with
+  `{:error, :stage_changed}` (`resolve_escalation/5`). A `version` of nil, where the person
+  was shown no accept read, is not checked. `comments` writes the comments that a request for changes stands
   for (`request_changes/5`). `answers` is the answers by question id that an approval saves
   first, and `attempt` the take in's latest run as the page read it (`approve/4`).
   """
@@ -7194,7 +7196,9 @@ defmodule Apiary.Stages do
   # a required output of the stage is missing (`accept_needs/4`), and one that would start
   # an entry that only runs after another in one run (`accept_joins?/3`). An accept also
   # accepts, as the person, every open finding the stage owns
-  # (`Apiary.Findings.accept_open/3`), in the same transaction, before the gate reads them.
+  # (`Apiary.Findings.accept_open/3`) and the findings that the card listed of the later
+  # stage that returned the work item (`returned` of `start` in `opts`,
+  # `returned_findings/3`), in the same transaction, before the gate reads them.
   # `criteria` in `opts` is the ids of
   # the acceptance criteria the note changes (`note_criteria/5`), which the escalation
   # keeps; none for an accept that approves the stage (`escalation_criteria/7`). Another
@@ -7224,9 +7228,9 @@ defmodule Apiary.Stages do
          {:ok, criteria} <-
            escalation_criteria(work_item, note, opts, version, stage, escalation, resolution),
          escalation = %{escalation | criteria: criteria},
-         :ok <- shown_start(work_item, resolution, opts),
+         :ok <- shown_start(work_item, stage, escalation, resolution, opts),
          :ok <- resolution_checks(work_item, version, stage, resolution),
-         :ok <- accept_findings(scope, work_item, stage, resolution),
+         :ok <- accept_findings(scope, work_item, stage, resolution, opts),
          {:ok, work_item, run} <-
            resolve(scope, work_item, version, stage, escalation, resolution, note),
          {:ok, _entry} <-
@@ -7317,31 +7321,67 @@ defmodule Apiary.Stages do
     end
   end
 
-  defp accept_findings(scope, work_item, stage, :accept),
-    do: Findings.accept_open(work_item, stage["id"], scope.user.id)
+  # The stage's open findings, and those of `returned_findings/3` that the person was shown.
+  defp accept_findings(scope, work_item, stage, :accept, opts) do
+    :ok = Findings.accept_open(work_item, stage["id"], scope.user.id)
+    Findings.accept_listed(work_item, opts[:start][:returned] || [], scope.user.id)
+  end
 
-  defp accept_findings(_scope, _work_item, _stage, _resolution), do: :ok
+  defp accept_findings(_scope, _work_item, _stage, _resolution, _opts), do: :ok
 
-  # An accept starts only what the person was shown that it starts: `start` is the
+  # An accept starts and accepts only what the person was shown: `start` is the
   # version, the entry and the run that `accept_starts/1` gave for the card or the spend
-  # dialog (`ApiaryWeb.WorkItemLive.Workflow`). Read again now, under the work item's
-  # lock, in the act's version; where any of them differs, also the version after another
-  # became current, nothing changes and the page reads the stage again. An act whose
-  # person was shown no read (version nil) is not checked, and neither is one whose
-  # read now finds no accept, which the checks after it refuse.
-  defp shown_start(%WorkItem{} = work_item, :accept, opts) do
+  # dialog (`ApiaryWeb.WorkItemLive.Workflow`), and the findings that the card listed
+  # (`returned_findings/3`). Read again now, under the work item's lock, in the act's
+  # version; where any of them differs, also the version after another became current,
+  # nothing changes and the page reads the stage again. An act whose person was shown no
+  # read (version nil) is not checked, and neither is one whose read now finds no accept,
+  # which the checks after it refuse.
+  defp shown_start(%WorkItem{} = work_item, stage, escalation, :accept, opts) do
     with {:ok, %{version: shown_version} = shown} when is_binary(shown_version) <-
            Keyword.fetch(opts, :start),
          %{version: version} = now when is_binary(version) <- accept_starts(work_item),
-         true <-
-           Map.take(now, [:version, :entry, :run]) != Map.take(shown, [:version, :entry, :run]) do
+         returned = for(%{id: id} <- returned_findings(work_item, stage, escalation), do: id),
+         now = now |> Map.take([:version, :entry, :run]) |> Map.put(:returned, returned),
+         true <- now != Map.take(shown, [:version, :entry, :run, :returned]) do
       {:error, :stage_changed}
     else
       _same -> :ok
     end
   end
 
-  defp shown_start(_work_item, _resolution, _opts), do: :ok
+  defp shown_start(_work_item, _stage, _escalation, _resolution, _opts), do: :ok
+
+  # returned_findings/3 is the findings that sent the work item back to the escalated
+  # `stage`, which the card of `escalation` lists and an accept of it accepts. The newest
+  # return from another stage names that stage, where the work item has not left `stage`
+  # since (`left_since?/3`): the findings are the open blocking ones that the runs of all
+  # its returns to `stage` in the take in wrote, as one that an earlier return raised still
+  # stops it. A member's Move back is no return. [] for none; for a paused stage, whose card
+  # lists none (`paused_escalation?/1`); and for a question of a run of a process that
+  # starts besides at take in, which offers no accept.
+  defp returned_findings(
+         %WorkItem{stage_state: :escalated} = work_item,
+         %{"id" => stage_id} = stage,
+         %Escalation{points: points} = escalation
+       ) do
+    with false <- Points.side_workflow?(points || []),
+         false <- paused_escalation?(escalation),
+         [{%{stage_id: from}, at} | _] = returned <-
+           work_item
+           |> returned_runs(stage)
+           |> Enum.reject(fn {run, _at} -> run.stage_id == stage_id end),
+         false <- left_since?(work_item, stage, at) do
+      run_ids =
+        for {%{stage_id: ^from} = run, _at} <- returned, id <- continued_ids(run), do: id
+
+      Findings.open_of_runs(work_item, from, run_ids)
+    else
+      _none -> []
+    end
+  end
+
+  defp returned_findings(_work_item, _stage, _escalation), do: []
 
   # An accept passes the stage, so it is refused while the stage owns an open blocking
   # finding. One that passes a gate `none` is the approval, recorded with the member
@@ -8248,14 +8288,46 @@ defmodule Apiary.Stages do
         question =
           if resolution == :another_round, do: list_question(work_item, escalation)
 
+        read =
+          if resolution == :accept, do: returned_read(work_item, stage, escalation), else: []
+
         if question,
           do: goes_on(work_item, version, stage, question, adjust),
-          else: stepped(work_item, version, stage, {resolution, cause}, adjust)
+          else:
+            stepped(
+              work_item,
+              version,
+              stage,
+              {resolution, cause},
+              adjust,
+              & &1,
+              & &1,
+              read
+            )
 
       _refused ->
         :none
     end
   end
+
+  # Each of `returned_findings/3` with its text (`Apiary.Findings.texts/2`) and the name of
+  # its stage.
+  defp returned(work_item, version, stage, escalation) do
+    findings = returned_findings(work_item, stage, escalation)
+
+    for {finding, text} <- Enum.zip(findings, Findings.texts(findings)) do
+      %{
+        id: finding.id,
+        severity: finding.severity,
+        text: text,
+        stage: Processes.run_stage(version, finding.stage_id)["name"]
+      }
+    end
+  end
+
+  # What an accept of `escalation` closes at a later stage, as `stepped/8` reads it.
+  defp returned_read(work_item, stage, escalation),
+    do: [accepted: for(f <- returned_findings(work_item, stage, escalation), do: f.number)]
 
   # list_question?/1 is whether Run another round, or the answers, of the work item as it
   # is answers a question of a run of a process that starts besides at take in
@@ -8427,7 +8499,9 @@ defmodule Apiary.Stages do
   #   * `noted` - `{note, extra}`, the act's note, stored as feedback (`noted/2`) while
   #     the stage that closes it (`closing_stage/1`) is not in `approving`;
   #   * `withdrawn_by` - the stages that the act's moves go to, each of which withdraws
-  #     the approvals and tracks at it or a later stage (`withdrawn_by/2`).
+  #     the approvals and tracks at it or a later stage (`withdrawn_by/2`);
+  #   * `accepted` - the numbers of the findings of a later stage that the act accepts
+  #     (`returned_findings/3`), which each step reads as closed.
   defp stepped(
          work_item,
          version,
@@ -8440,7 +8514,7 @@ defmodule Apiary.Stages do
        ) do
     facts =
       work_item
-      |> facts(version, stage, Keyword.take(read, [:approving, :track, :withdrawn_by]))
+      |> facts(version, stage, Keyword.take(read, [:approving, :track, :withdrawn_by, :accepted]))
       |> noted_open(read)
       |> adjust.()
 
@@ -8461,7 +8535,7 @@ defmodule Apiary.Stages do
   # their `:advance` or `{:return, _}` enters, in the order `apply_outcome/6` applies them
   # (`stepped/8`), with the name of the stage it runs in: `{:run, workflow, stage_name}`.
   # An `:approve` adds `stage` to `approving` of `read`.
-  defp queued(work_item, version, stage, actions, later \\ & &1, own \\ & &1, read \\ []) do
+  defp queued(work_item, version, stage, actions, later, own, read) do
     Enum.reduce_while(actions, {:none, later, read}, fn
       {:queue, %{workflow: workflow}}, acc ->
         {:halt, put_elem(acc, 0, {:run, workflow, stage["name"]})}
@@ -8611,7 +8685,8 @@ defmodule Apiary.Stages do
           work_item.stage_state == :escalated and Processes.shared_run?(stage) and
             accept_joins?(work_item, stage, facts(work_item, version, stage, read)),
         inputs: inputs(work_item, version, stage, artifacts, facts, approvals),
-        escalation: escalation_map(escalation, work_item, stage, outputs, artifacts, scope),
+        escalation:
+          escalation_map(escalation, work_item, version, stage, outputs, artifacts, scope),
         waiting_workflow: waiting_workflow(work_item, stage, facts),
         gate: %{
           kind: get_in(stage, ["gate", "kind"]) || "person",
@@ -8834,17 +8909,7 @@ defmodule Apiary.Stages do
   # and the run of each escalation whose Move back to `stage` a member made in the take
   # in, at the time of the move's decision. A Move back counts no return, as it marks no
   # run.
-  defp returning_runs(%WorkItem{id: id, take_in: take_in}, stage) do
-    returned =
-      Repo.all(
-        from d in DispatchRun,
-          where:
-            d.work_item_id == ^id and d.take_in == ^take_in and d.returned_to == ^stage["id"],
-          where: not is_nil(d.returned_at) and not is_nil(d.returned_entry),
-          order_by: [desc: d.returned_at, desc: d.id],
-          select: {d, d.returned_at}
-      )
-
+  defp returning_runs(%WorkItem{id: id, take_in: take_in} = work_item, stage) do
     moved =
       Repo.all(
         from m in GateDecision,
@@ -8859,7 +8924,22 @@ defmodule Apiary.Stages do
       )
 
     # The sort is stable: a Move back made at the time of a return comes first.
-    Enum.sort_by(moved ++ returned, fn {_run, at} -> at end, {:desc, DateTime})
+    Enum.sort_by(
+      moved ++ returned_runs(work_item, stage),
+      fn {_run, at} -> at end,
+      {:desc, DateTime}
+    )
+  end
+
+  # The runs of `returning_runs/2` that returned the work item, with no member's Move back.
+  defp returned_runs(%WorkItem{id: id, take_in: take_in}, stage) do
+    Repo.all(
+      from d in DispatchRun,
+        where: d.work_item_id == ^id and d.take_in == ^take_in and d.returned_to == ^stage["id"],
+        where: not is_nil(d.returned_at) and not is_nil(d.returned_entry),
+        order_by: [desc: d.returned_at, desc: d.id],
+        select: {d, d.returned_at}
+    )
   end
 
   # Whether the work item's take in has, after `at`, when a return or a Move back entered
@@ -11082,7 +11162,8 @@ defmodule Apiary.Stages do
   # read does not raise. `approving` is the ids of the stages that an act would approve
   # before this step, whose notes the condition facts read as closed (`open_notes/2`);
   # `track` is the track the act would record, which they read in place of `track/1`;
-  # `withdrawn_by` is the stages its moves go to (`withdrawn_by/2`). A strict read raises
+  # `withdrawn_by` is the stages its moves go to (`withdrawn_by/2`); `accepted` is the
+  # numbers of the findings it accepts, which read as closed. A strict read raises
   # `Apiary.Stages.QuestionsUnreadable` where the newest questions cannot be read.
   defp facts(work_item, version, stage, read \\ []) do
     # The whole row: `Apiary.Processes.workflow_declaration/2` reads its stack.
@@ -11108,6 +11189,7 @@ defmodule Apiary.Stages do
     blocking =
       for %{severity: "blocking"} = finding <-
             Findings.open(work_item, stage["id"], read[:target_id]),
+          finding.number not in Keyword.get(read, :accepted, []),
           do: finding
 
     conditions =
@@ -13093,9 +13175,17 @@ defmodule Apiary.Stages do
     :ok
   end
 
-  defp escalation_map(nil, _work_item, _stage, _outputs, _artifacts, _scope), do: nil
+  defp escalation_map(nil, _work_item, _version, _stage, _outputs, _artifacts, _scope), do: nil
 
-  defp escalation_map(%Escalation{} = escalation, work_item, stage, outputs, artifacts, scope) do
+  defp escalation_map(
+         %Escalation{} = escalation,
+         work_item,
+         version,
+         stage,
+         outputs,
+         artifacts,
+         scope
+       ) do
     run = escalation.run_id && Repo.get(DispatchRun, escalation.run_id)
     # A run whose record keeps no answer reads whether it is a run of Explore as
     # `explore_run?/1` does, with nothing written.
@@ -13108,6 +13198,9 @@ defmodule Apiary.Stages do
         escalation
         |> shown_points(run, stopped, work_item, stage, outputs)
         |> with_reader_action(escalation, run, work_item, scope),
+      # What sent the work item back to the stage (`returned_findings/3`), each with the
+      # name of the stage it comes from.
+      returned: returned(work_item, version, stage, escalation),
       no_verdict: escalation.cause == :run_stopped and is_struct(run) and not stopped,
       paused: StopCause.paused_stage?(escalation, run),
       round: escalation.round,
@@ -13794,7 +13887,7 @@ defmodule Apiary.Stages do
     by_member(fn ->
       with %WorkItem{state: :exploring} = work_item <- at_row(Repo.get(WorkItem, id)),
            {:ok, version, stage} <- placed(work_item),
-           {:ok, %Escalation{cause: cause}} <-
+           {:ok, %Escalation{cause: cause} = escalation} <-
              escalation_checks(work_item, version, stage, :accept),
            %{} = position <- position(work_item, stage) do
         facts = findings_accepted(facts(work_item, version, stage))
@@ -13809,7 +13902,16 @@ defmodule Apiary.Stages do
 
           %{
             entry: entry,
-            run: queued(work_item, version, stage, outcome.actions),
+            run:
+              queued(
+                work_item,
+                version,
+                stage,
+                outcome.actions,
+                & &1,
+                & &1,
+                returned_read(work_item, stage, escalation)
+              ),
             approves: :approve in outcome.actions,
             version: version.id
           }

@@ -507,9 +507,10 @@ defmodule Apiary.StagesFixtures do
   @doc """
   Raises an open blocking finding of the stage of the run of the queue `run`, with the
   point `point` and the fix "Subtract the discount first.", as a reviewer's run posts it
-  (`Apiary.Findings.post/3`), on the run's target. Its number, such as 1 for `f1`.
+  (`Apiary.Findings.post/3`), on the run's target. `run_id` is the registered run's id, for
+  a test that reads which run raised it. Its number, such as 1 for `f1`.
   """
-  def blocking_finding!(%DispatchRun{} = run, point) do
+  def blocking_finding!(%DispatchRun{} = run, point, run_id \\ Ecto.UUID.generate()) do
     work_item = Repo.get!(WorkItem, run.work_item_id)
 
     :ok =
@@ -539,7 +540,7 @@ defmodule Apiary.StagesFixtures do
     {:ok, %{created: [{_ref, "f" <> number}]}} =
       Apiary.Findings.post(
         Apiary.Stages.at_row(work_item),
-        %{run_id: Ecto.UUID.generate(), dispatch_run_id: run.id},
+        %{run_id: run_id, dispatch_run_id: run.id},
         %{bases: [], events: [event]}
       )
 

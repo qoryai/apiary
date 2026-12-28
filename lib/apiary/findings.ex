@@ -20,9 +20,10 @@ defmodule Apiary.Findings do
   # **Who writes.** A run writes through `post/3`, from the run API's
   # `POST /v1/runs/<id>/findings`: a raise, a repeat, a reply (`fixed` or `disputed`) and a
   # close (`fixed` or `dismissed`). A person's Accept as it is accepts the open findings of
-  # the escalated stage (`accept_open/3`, from `Apiary.Stages`). Every write locks the work
-  # item first, so two writes for one work item run one after the other. Events are only
-  # added; the table's trigger refuses an update and a delete.
+  # the escalated stage (`accept_open/3`, from `Apiary.Stages`), and those its card lists of
+  # the later stage that returned the work item (`accept_listed/3`). Every write locks the
+  # work item first, so two writes for one work item run one after the other. Events are
+  # only added; the table's trigger refuses an update and a delete.
   #
   # **What a repeat does.** A repeat of an open finding adds `repeated`. A repeat of a
   # finding that a run closed reopens it with `reopened`. A repeat of a finding that a
@@ -43,6 +44,7 @@ defmodule Apiary.Findings do
   alias Apiary.Findings.{Base, Event, Finding}
   alias Apiary.Processes
   alias Apiary.Repo
+  alias Apiary.Runs.Run
   alias Apiary.WorkItems.WorkItem
   alias ApiaryWeb.Format
 
@@ -202,6 +204,35 @@ defmodule Apiary.Findings do
   end
 
   @doc """
+  The open blocking findings that the stage `stage_id` owns in the current take in of
+  `work_item` and that one of the runs of the queue `run_ids` raised, repeated or reopened,
+  by number: `%{id, stage_id, number, severity, point}`.
+  """
+  @spec open_of_runs(WorkItem.t(), String.t(), [Ecto.UUID.t()]) :: [map]
+  def open_of_runs(%WorkItem{id: id, take_in: take_in}, stage_id, run_ids) do
+    written =
+      from e in Event,
+        join: r in Run,
+        on: r.id == e.run_id,
+        where: r.dispatch_run_id in ^run_ids and e.kind in ["raised", "repeated", "reopened"],
+        select: e.finding_id
+
+    Repo.all(
+      from f in Finding,
+        where: f.work_item_id == ^id and f.take_in == ^take_in and f.stage_id == ^stage_id,
+        where: f.state == "open" and f.severity == "blocking" and f.id in subquery(written),
+        order_by: f.number,
+        select: %{
+          id: f.id,
+          stage_id: f.stage_id,
+          number: f.number,
+          severity: f.severity,
+          point: f.point
+        }
+    )
+  end
+
+  @doc """
   The text of each of `open` (`open/2`) for a person who reads them in one line each: the
   finding's point, as a sentence. With `fixes` true, the finding's fix follows
   its point where it has one, as at a loop's round limit (`Apiary.Stages.Runner`): on the
@@ -269,7 +300,8 @@ defmodule Apiary.Findings do
   `work_item`: the open ones, and those a person accepted. By stage,
   in the order of `stage_ids`; in a stage the accepted ones first, then by number:
   `%{stage_id, number, severity, point, fix, accepted}`, `accepted` the person's account
-  id and the time of the `accepted` event, `%{by:, at:}`, nil for an open finding.
+  id, the time of the `accepted` event and the stage the work item was in then,
+  `%{by:, at:, stage_id:}`, nil for an open finding.
   """
   @spec unfixed(WorkItem.t(), [String.t()]) :: [map]
   def unfixed(%WorkItem{take_in: nil}, _stage_ids), do: []
@@ -293,13 +325,17 @@ defmodule Apiary.Findings do
           fix: f.fix,
           state: f.state,
           by: e.user_id,
-          at: e.inserted_at
+          at: e.inserted_at,
+          accepted_in: e.stage_id
         }
     )
     |> Enum.sort_by(&order[&1.stage_id])
     |> Enum.map(fn finding ->
-      accepted = if finding.state == "accepted", do: %{by: finding.by, at: finding.at}
-      finding |> Map.drop([:state, :by, :at]) |> Map.put(:accepted, accepted)
+      accepted =
+        if finding.state == "accepted",
+          do: %{by: finding.by, at: finding.at, stage_id: finding.accepted_in}
+
+      finding |> Map.drop([:state, :by, :at, :accepted_in]) |> Map.put(:accepted, accepted)
     end)
   end
 
@@ -650,11 +686,22 @@ defmodule Apiary.Findings do
   item locked.
   """
   @spec accept_open(WorkItem.t(), String.t(), Ecto.UUID.t()) :: :ok
-  def accept_open(%WorkItem{id: id, take_in: take_in} = work_item, stage_id, user_id) do
+  def accept_open(%WorkItem{} = work_item, stage_id, user_id),
+    do: accept(work_item, dynamic([f], f.stage_id == ^stage_id), user_id)
+
+  @doc """
+  Accepts, as `accept_open/3` does, the open findings of `work_item` with the ids `ids`,
+  whatever stage owns them.
+  """
+  @spec accept_listed(WorkItem.t(), [Ecto.UUID.t()], Ecto.UUID.t()) :: :ok
+  def accept_listed(%WorkItem{} = work_item, ids, user_id),
+    do: accept(work_item, dynamic([f], f.id in ^ids), user_id)
+
+  defp accept(%WorkItem{id: id, take_in: take_in} = work_item, which, user_id) do
     query =
       from f in Finding,
-        where: f.work_item_id == ^id and f.take_in == ^take_in,
-        where: f.stage_id == ^stage_id and f.state == "open",
+        where: f.work_item_id == ^id and f.take_in == ^take_in and f.state == "open",
+        where: ^which,
         order_by: f.number
 
     Enum.each(Repo.all(query), fn finding ->
