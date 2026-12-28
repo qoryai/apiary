@@ -4139,10 +4139,11 @@ the outputs where they are, and one button sends everything
 Explore's tab, on each stage's tab and on the Questions tab. At a gate, only who may approve
 it can comment and send comments; any member can answer the questions, change the decisions
 and send those. A question that another process of the work item asked can be answered while
-no run of the stage goes on: at every gate, a gate `none` and a stage with no workflow
-included, and while the stage is escalated. The answer starts the next run of that process,
-and the stage waits as before. Nobody can comment while a stage waits for a person without a
-gate or a question: that card keeps its form.
+no run of the stage goes on: at every gate, also of a stage with no workflow, and while the
+stage is escalated. The answer starts the next run of that process, which also reads the
+comments sent with it where that process reads comments, and the stage waits as before. The
+dialog of **Send** names each run that starts. Nobody can comment while a stage waits for a
+person without a gate or a question: that card keeps its form.
 
 - **Where a comment can be.** On a sentence of an output's text: the sentence under the
   pointer has a tinted ground, and a click or a tap on it opens the field. Where the output
@@ -4190,11 +4191,11 @@ gate or a question: that card keeps its form.
   a person opened again. A text typed in **Change** and not saved is sent as typed, with its
   tick; an empty field is ignored. It is off with nothing to send, and while a run goes on that
   reads no comments. Where one of these texts is refused, its field says why, and nothing is
-  sent; any other refusal is above the buttons. At the gate of a stage that ran no agent, the text of "Comment on
-  Review" goes to the next run as the note of the request for changes; a gate `none` has no
-  Send there, but for the answers to another process's questions. "Approve leaves 3 comments
-  unread." counts the unsent comments, and those sent from the gate that are still open. The
-  line is not there while the gate waits for a run that reads the comments.
+  sent; any other refusal is above the buttons. At the gate of a stage that ran no agent,
+  the text of "Comment on Review" goes to the next run as the note of the request for
+  changes; a gate `none` has no Send there. "Approve leaves 3 comments unread." counts the
+  unsent comments, and those sent from the gate that are still open. The line is not there
+  while the gate waits for a run that reads the comments.
 - **Approve while questions wait.** Where the stage's run ended `passed`, recommends an
   option without a `proposal` for every open question, and the stage could be approved with
   no question open (`Apiary.Stages.on_answers/1`), a member who may approve has **Approve**

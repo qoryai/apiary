@@ -6405,7 +6405,9 @@ defmodule Apiary.Stages do
   # stays at its gate: while a run of it has not ended, the note is stored and that run
   # reads it at its next request for a session; with no such run, a run of that process
   # starts. A run that reads no note refuses it with
-  # `{:error, {:run_active, number}}`.
+  # `{:error, {:run_active, number}}`. `answered` in `opts` is the rows of the processes
+  # that the same send answers: where one of them is that process's, its next run reads the
+  # note, and no other starts (`answers_read_notes?/2`).
   @doc false
   @spec request_changes(Scope.t(), WorkItem.t(), String.t() | nil, String.t() | nil, expect) ::
           {:ok, WorkItem.t()} | {:error, refusal}
@@ -6455,8 +6457,10 @@ defmodule Apiary.Stages do
               {:ok, work_item}
 
             {:list, entry} ->
-              %DispatchRun{} =
-                list_run!(work_item, version, stage, [entry["id"]], cause: {:feedback, nil})
+              if not reads_notes?(entry, List.wrap(opts[:answered])) do
+                %DispatchRun{} =
+                  list_run!(work_item, version, stage, [entry["id"]], cause: {:feedback, nil})
+              end
 
               {:ok, work_item}
 
@@ -6466,6 +6470,33 @@ defmodule Apiary.Stages do
         end
       end)
     end)
+  end
+
+  # answers_read_notes?/2 is whether a note of Request changes at the gate of `work_item`
+  # goes to a process (`note_goes/3`) whose next run an answer at one of the process rows
+  # `rows` starts, so that this run reads both.
+  @doc false
+  @spec answers_read_notes?(WorkItem.t(), [Ecto.UUID.t()]) :: boolean
+  def answers_read_notes?(%WorkItem{}, []), do: false
+
+  def answers_read_notes?(%WorkItem{} = work_item, rows) do
+    by_member(fn ->
+      with {:ok, version, stage} <- place(work_item),
+           {:ok, {:list, entry}} <- note_goes(work_item, version, stage),
+           do: reads_notes?(entry, rows),
+           else: (_other -> false)
+    end)
+  end
+
+  # Whether one of the process rows `rows` is at the first stage of the process `entry`,
+  # whose start reads the notes.
+  defp reads_notes?(_entry, []), do: false
+
+  defp reads_notes?(%{"id" => id, "stage" => stage}, rows) do
+    Repo.exists?(
+      from p in WorkItemProcess,
+        where: p.id in ^rows and p.process_id == ^id and p.stage_id == ^stage
+    )
   end
 
   # The comments of `comments` in `opts` written, `criteria` with the ids they give, and

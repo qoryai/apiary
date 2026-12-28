@@ -10110,6 +10110,239 @@ defmodule Apiary.Stages.SharedRunTest do
                Enum.sort([{@fix_a_stage, a}, {@fix_b_stage, b}])
     end
 
+    test "while the stage is escalated, another process's question is answered on the page", %{
+      scope: scope
+    } do
+      %{work_item: work_item, side: side} = ctx = two_stages_started!(scope)
+      registered = Repo.reload!(ctx.side_registered)
+      push_output!(side, registered, questions_result(["Which check failed?"]))
+      assert report(side, 1) == :end
+      exited!(side, Repo.reload!(registered))
+      assert [%{id: row, stage_state: :waiting_answers}] = process_rows(work_item, @two)
+
+      send_on_card!(scope, work_item, %{"Which check failed?" => "The unit tests."})
+      assert waiting_rows(work_item) == [{@two_fix, row}]
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = reload(work_item)
+    end
+
+    # Drafts `answers`, by question id, on the Questions tab, with the comment `comment` on
+    # the stage, and clicks Send: the page, with the dialog open, and the dialog's line.
+    defp drafted!(scope, work_item, answers, comment \\ nil) do
+      view = on_tab!(scope, work_item, "questions")
+      answers = Map.new(answers, fn {id, note} -> {id, %{"note" => note}} end)
+      draft = if comment, do: %{"comment" => comment}, else: %{}
+
+      ApiaryWeb.ConnCase.send_feedback(
+        view,
+        Map.put(draft, "answers", answers),
+        "#work-item-questions-open-form"
+      )
+
+      line =
+        view
+        |> Phoenix.LiveViewTest.element("#spend-dialog-line")
+        |> Phoenix.LiveViewTest.render()
+
+      {view, line}
+    end
+
+    test "a comment opened again by a reply stops no answer at a gate, also of a member who " <>
+           "may not comment",
+         %{scope: scope} do
+      feedback =
+        side(@fix_b, @fix_b_stage, "Sort feedback", "triage-review", %{"feedback" => "new"})
+
+      checks =
+        side(@fix_a, @fix_a_stage, "Fix checks", "fix-checks", %{
+          "event" => "change.checks_failed"
+        })
+
+      ctx = at_build_v2!(scope, [checks, feedback])
+      %{work_item: work_item, run: run} = ctx
+      assert {:session, %{workflow: "implement-changes"}} = before_first(run)
+      :ok = verdict!(run, "passed")
+      assert report(run, 1) == :end
+      exited!(run, Repo.reload!(ctx.registered))
+
+      # A comment on Build, a run's reply, and a person's reply that opens it again.
+      stage = [expect_stage: @build]
+      draft = %{text: "Round it up."}
+      {:ok, _draft} = Feedback.add(scope, reload(work_item), draft, stage)
+      {:ok, _sent} = Feedback.send_all(scope, reload(work_item), run.attempt, %{}, stage)
+      {sort, registered} = side_run!(scope, ctx)
+      assert {:session, %{workflow: "triage-review"}} = before_first(sort)
+      reply_as_run!(sort, Repo.reload!(registered))
+      :ok = verdict!(sort, "passed")
+      assert report(sort, 1) == :end
+      exited!(sort, Repo.reload!(registered))
+      {:ok, _item} = WorkItems.reply(scope, reload(work_item), run.attempt, "c1", "Not yet.")
+
+      assert {:ok, %{reopened: 1}} =
+               Feedback.plan(scope, reload(work_item), run.attempt, %{}, stage)
+
+      checks_failed!(ctx, "9a8b7c6d5e4f")
+      asks!(scope, ctx, "fix-checks", ["Which check failed?"])
+      assert [%{id: row, stage_state: :waiting_answers}] = process_rows(work_item, @fix_a)
+
+      # Only this person approves Build, so another member may answer, not comment.
+      version = Processes.version_for(reload(work_item))
+      approvers = %{"members" => [scope.user.id]}
+
+      document =
+        update_stage(version.document, @build, &put_in(&1, ["gate", "approvers"], approvers))
+
+      version |> Ecto.Changeset.change(document: document) |> Repo.update!()
+      %{user: other} = member_fixture(scope)
+      theirs = workspace_scope(other, scope.workspace)
+
+      {view, line} = drafted!(theirs, work_item, %{"q1" => "The unit tests."})
+      assert Phoenix.LiveViewTest.has_element?(view, "#work-item-feedback-send", "Send 1 answer")
+      assert line =~ "Starts Fix checks on"
+      refute line =~ "Build"
+      ApiaryWeb.ConnCase.confirm_spend(view)
+      assert answered(work_item) == %{"Which check failed?" => "The unit tests."}
+      assert waiting_rows(work_item) == [{@fix_a_stage, row}]
+      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = reload(work_item)
+    end
+
+    test "a comment beside answers to the process that reads comments starts one run, which " <>
+           "reads both",
+         %{scope: scope} do
+      sort = side(@fix_a, @fix_a_stage, "Sort feedback", "triage-review", %{"feedback" => "new"})
+      %{work_item: work_item} = ctx = at_release!(scope, [sort])
+      view = on_tab!(scope, work_item)
+      ApiaryWeb.ConnCase.send_feedback(view, %{"comment" => "Round the total up."})
+      ApiaryWeb.ConnCase.confirm_spend(view)
+      first = asks!(scope, ctx, "triage-review", ["Which basket?"])
+      assert [%{id: row, stage_state: :waiting_answers}] = process_rows(work_item, @fix_a)
+
+      {view, line} = drafted!(scope, work_item, %{"q1" => "The main one."}, "And the tax.")
+
+      assert Phoenix.LiveViewTest.has_element?(
+               view,
+               "#work-item-feedback-send",
+               "Send 1 answer and 1 comment"
+             )
+
+      assert line =~ "Starts Sort feedback on"
+      refute line =~ "Runs "
+      ApiaryWeb.ConnCase.confirm_spend(view)
+
+      assert waiting_rows(work_item) == [{@fix_a_stage, row}]
+      again = newest_run(work_item)
+      assert again.id != first.id
+      registered = claim_listing!(scope, again)
+      notes = for note <- Stages.run_notes(reload(work_item), again), do: note.note
+      assert "And the tax." in notes
+      assert answered(work_item) == %{"Which basket?" => "The main one."}
+      assert {:session, %{workflow: "triage-review"}} = before_first(again)
+
+      # The comment is read: no other run starts for it.
+      :ok = verdict!(again, "passed")
+      assert report(again, 1) == :end
+      exited!(again, Repo.reload!(registered))
+      assert newest_run(work_item).id == again.id
+      assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = reload(work_item)
+    end
+
+    test "the dialog says each run that a send starts", %{scope: scope} do
+      checks =
+        side(@fix_a, @fix_a_stage, "Fix checks", "fix-checks", %{
+          "event" => "change.checks_failed"
+        })
+
+      conflicts =
+        side(@fix_b, @fix_b_stage, "Resolve conflicts", "resolve-conflicts", %{
+          "event" => "change.conflicted"
+        })
+
+      sort = side(@two, @two_fix, "Sort feedback", "triage-review", %{"feedback" => "new"})
+      %{work_item: work_item} = ctx = at_release!(scope, [checks, conflicts, sort])
+      checks_failed!(ctx, "9a8b7c6d5e4f")
+      asks!(scope, ctx, "fix-checks", ["Which check failed?"])
+      fact!(ctx.change_request, "change.conflicted")
+      Repo.transact(fn -> {:ok, Stages.queue_fact_run(reload(work_item), @fix_b)} end)
+      asks!(scope, ctx, "resolve-conflicts", ["Which side wins?"])
+
+      answers = %{"q1" => "The unit tests.", "q2" => "The change."}
+      {view, line} = drafted!(scope, work_item, answers, "Round it up.")
+      assert line =~ "Starts Fix checks on"
+      assert line =~ "Starts Resolve conflicts on"
+      assert line =~ ~r/Runs [^.]*\./
+      ApiaryWeb.ConnCase.confirm_spend(view)
+
+      assert Enum.sort(for {stage, _row} <- waiting_rows(work_item), do: stage) ==
+               Enum.sort([@fix_a_stage, @fix_b_stage, @verify])
+    end
+
+    test "a comment left on a stage that escalated since stays unsent, and the answers go", %{
+      scope: scope
+    } do
+      %{work_item: work_item, side: side} = ctx = two_stages_started!(scope)
+      stage = [expect_stage: @build]
+      {:ok, _draft} = Feedback.add(scope, reload(work_item), %{text: "Round it up."}, stage)
+      registered = Repo.reload!(ctx.side_registered)
+      push_output!(side, registered, questions_result(["Which check failed?"]))
+      assert report(side, 1) == :end
+      exited!(side, Repo.reload!(registered))
+      assert [%{id: row, stage_state: :waiting_answers}] = process_rows(work_item, @two)
+
+      {view, _line} = drafted!(scope, work_item, %{"q1" => "The unit tests."})
+      button = "#work-item-feedback-send"
+
+      assert view |> Phoenix.LiveViewTest.element(button) |> Phoenix.LiveViewTest.render() =~
+               ~r/Send 1 answer\s*</
+
+      ApiaryWeb.ConnCase.confirm_spend(view)
+      assert waiting_rows(work_item) == [{@two_fix, row}]
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = reload(work_item)
+      assert [%{text: "Round it up."}] = Feedback.list(scope, reload(work_item))
+    end
+
+    test "a comment typed before the stage escalated stays typed once the answers go", %{
+      scope: scope
+    } do
+      checks =
+        side(@fix_a, @fix_a_stage, "Fix checks", "fix-checks", %{
+          "event" => "change.checks_failed"
+        })
+
+      %{work_item: work_item, run: run} = ctx = at_build_v2!(scope, [checks])
+      assert {:session, %{workflow: "implement-changes"}} = before_first(run)
+      :ok = verdict!(run, "passed")
+      assert report(run, 1) == :end
+      exited!(run, Repo.reload!(ctx.registered))
+      checks_failed!(ctx, "9a8b7c6d5e4f")
+      asks!(scope, ctx, "fix-checks", ["Which check failed?"])
+
+      # The stage's state changes while the page is open.
+      now = fn state ->
+        taken_in = Repo.reload!(work_item).taken_in_work_item_process_id
+        rows = from(p in Apiary.WorkItems.WorkItemProcess, where: p.id == ^taken_in)
+        {1, _rows} = Repo.update_all(rows, set: [stage_state: state])
+        WorkItems.Moves.tell(reload(work_item))
+      end
+
+      view = on_tab!(scope, work_item, "questions")
+      field = "#work-item-feedback-stage textarea"
+      stage = Phoenix.LiveViewTest.element(view, "#work-item-feedback-stage")
+      Phoenix.LiveViewTest.render_change(stage, %{"comment" => "Round it up."})
+      answers = Phoenix.LiveViewTest.element(view, "#work-item-questions-open-form")
+      Phoenix.LiveViewTest.render_change(answers, %{"answers" => %{"q1" => %{"note" => "Unit."}}})
+      now.(:escalated)
+      refute Phoenix.LiveViewTest.has_element?(view, field)
+
+      view
+      |> Phoenix.LiveViewTest.element("#work-item-feedback-send")
+      |> Phoenix.LiveViewTest.render_click()
+
+      ApiaryWeb.ConnCase.confirm_spend(view)
+      assert answered(work_item) == %{"Which check failed?" => "Unit."}
+
+      now.(:at_gate)
+      assert Phoenix.LiveViewTest.has_element?(view, field, "Round it up.")
+    end
+
     test "while the stage and another process wait, one answer runs only the row that asked", %{
       scope: scope
     } do
