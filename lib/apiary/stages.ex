@@ -7357,7 +7357,8 @@ defmodule Apiary.Stages do
   # return from another stage names that stage, where the work item has not left `stage`
   # since (`left_since?/3`): the findings are the open blocking ones that the runs of all
   # its returns to `stage` in the take in wrote, as one that an earlier return raised still
-  # stops it. A member's Move back is no return. [] for none; for a paused stage, whose card
+  # stops it. Those answered as fixed are not listed: the later stage checks them. A
+  # member's Move back is no return. [] for none; for a paused stage, whose card
   # lists none (`paused_escalation?/1`); and for a question of a run of a process that
   # starts besides at take in, which offers no accept.
   defp returned_findings(

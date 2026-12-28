@@ -468,11 +468,11 @@ defmodule Apiary.Stages.FindingsTest do
       ])
     end
 
-    defp stopped!(work_item) do
+    defp stopped!(work_item), do: work_item |> end_run!(passed()) |> escalated!()
+
+    defp escalated!(work_item) do
       work_item =
-        work_item
-        |> end_run!(passed())
-        |> end_run!(fn run, _registered ->
+        end_run!(work_item, fn run, _registered ->
           points = [%{"text" => "One part needs a decision.", "action" => "run_again"}]
           {:ok, _version} = push_verdict(run, "escalate", points)
         end)
@@ -635,6 +635,105 @@ defmodule Apiary.Stages.FindingsTest do
         |> stopped!()
 
       assert [%{text: "The page is blank."}] = returned(work_item)
+    end
+
+    # Verify returned with three findings; Build's first run replies, each `{number, kind}`,
+    # then its second one stops the stage.
+    defp answered_and_stopped!(scope, replies) do
+      process!(scope)
+
+      work_item =
+        take_in!(scope)
+        |> end_run!(passed())
+        |> end_run!(passed())
+        |> end_run!(
+          raising(
+            for(
+              point <- ["Point one", "Point two", "Point three"],
+              do: {@verify, "blocking", point}
+            ),
+            "changes-requested"
+          )
+        )
+        |> end_run!(fn run, registered ->
+          reply!(run, registered.id, replies)
+          passed().(run, registered)
+        end)
+
+      escalated!(work_item)
+    end
+
+    defp reply!(run, run_id, replies) do
+      events =
+        for {number, kind} <- replies do
+          %{
+            kind: kind,
+            by: "implement-changes",
+            number: number,
+            target_id: Target.dispatched_id(run.workspace_id, run.id),
+            reason: "Done."
+          }
+        end
+
+      {:ok, _answer} = post(run, run_id, events)
+    end
+
+    test "does not list or accept a finding that the stage answered as fixed", %{scope: scope} do
+      work_item = answered_and_stopped!(scope, [{1, "reply_fixed"}, {2, "reply_fixed"}])
+      assert [%{text: "Point three."}] = returned(work_item)
+
+      assert {:ok, %WorkItem{stage_id: @verify} = work_item} =
+               accept(scope, work_item, shown(work_item))
+
+      assert for(n <- 1..3, do: finding(work_item, n).state) == ["open", "open", "accepted"]
+      assert length(Findings.open(work_item, @verify)) == 2
+    end
+
+    test "lists a disputed finding, and one repeated after the answer", %{scope: scope} do
+      work_item =
+        answered_and_stopped!(scope, [
+          {1, "reply_fixed"},
+          {2, "reply_disputed"},
+          {3, "reply_fixed"},
+          {3, "reply_disputed"}
+        ])
+
+      assert [%{text: "Point two."}, %{text: "Point three."}] = returned(work_item)
+
+      live = live_stage_run!(work_item, @verify)
+      reply!(live, Ecto.UUID.generate(), [{1, "repeat"}])
+
+      assert ["Point one.", "Point two.", "Point three."] =
+               Enum.map(returned(work_item), & &1.text)
+    end
+
+    test "changes nothing where a finding was answered as fixed since", %{scope: scope} do
+      work_item = answered_and_stopped!(scope, [{1, "reply_fixed"}])
+      shown = shown(work_item)
+
+      live = live_stage_run!(work_item, @build)
+      reply!(live, Ecto.UUID.generate(), [{2, "reply_fixed"}])
+
+      assert accept(scope, work_item, shown) == {:error, :stage_changed}
+      assert finding(work_item, 3).state == "open"
+    end
+
+    test "names no run where a finding answered as fixed still stops the later stage", %{
+      scope: scope
+    } do
+      work_item = answered_and_stopped!(scope, [{1, "reply_fixed"}])
+
+      # In the version now current Verify passes over its one entry.
+      process!(scope, %{"when" => %{"feedback" => "new"}}, [
+        %{"workflow" => "release-a-change"}
+      ])
+
+      shown = shown(work_item)
+      assert shown.run == :none
+      assert Stages.starts_in(reload(work_item), :accept) == :none
+
+      assert {:ok, %WorkItem{stage_id: @verify, stage_state: :escalated}} =
+               accept(scope, work_item, shown)
     end
 
     test "lists none once a member moved the work item to an earlier stage", %{scope: scope} do

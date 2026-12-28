@@ -206,7 +206,9 @@ defmodule Apiary.Findings do
   @doc """
   The open blocking findings that the stage `stage_id` owns in the current take in of
   `work_item` and that one of the runs of the queue `run_ids` raised, repeated or reopened,
-  by number: `%{id, stage_id, number, severity, point}`.
+  by number: `%{id, stage_id, number, severity, point}`. Without those answered as fixed,
+  whose newest event is `replied_fixed`: no other event of an open finding leaves that
+  answer standing. They stay open until the stage `stage_id` checks them.
   """
   @spec open_of_runs(WorkItem.t(), String.t(), [Ecto.UUID.t()]) :: [map]
   def open_of_runs(%WorkItem{id: id, take_in: take_in}, stage_id, run_ids) do
@@ -217,10 +219,19 @@ defmodule Apiary.Findings do
         where: r.dispatch_run_id in ^run_ids and e.kind in ["raised", "repeated", "reopened"],
         select: e.finding_id
 
+    newest =
+      from e in Event,
+        where: e.finding_id == parent_as(:finding).id,
+        order_by: [desc: e.position],
+        limit: 1,
+        select: e.kind
+
     Repo.all(
       from f in Finding,
+        as: :finding,
         where: f.work_item_id == ^id and f.take_in == ^take_in and f.stage_id == ^stage_id,
         where: f.state == "open" and f.severity == "blocking" and f.id in subquery(written),
+        where: subquery(newest) != "replied_fixed",
         order_by: f.number,
         select: %{
           id: f.id,
