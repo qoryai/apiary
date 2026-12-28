@@ -1366,6 +1366,42 @@ defmodule Apiary.ArtifactsTest do
       end
     end
 
+    test "takes a row's stand_ins, 1 to 5 names of 1 to 60 characters on one line", context do
+      push = fn stand_ins ->
+        document =
+          Apiary.StagesFixtures.verification_document(%{
+            "matrix" => [
+              %{
+                "criterion" => "ac-1",
+                "state" => "met",
+                "evidence" => "Seen.",
+                "stand_ins" => stand_ins
+              }
+            ]
+          })
+
+        Artifacts.push({:run, context.run}, context.work_item, "verification", [
+          Apiary.StagesFixtures.json_file("verification", document)
+        ])
+      end
+
+      name = String.duplicate("a", 60)
+      assert {:ok, _version} = push.(["payment service"])
+      assert {:ok, _version} = push.(List.duplicate(name, 5))
+
+      for {stand_ins, path} <- [
+            {[], "#/matrix/0/stand_ins"},
+            {List.duplicate(name, 6), "#/matrix/0/stand_ins"},
+            {[name <> "a"], "#/matrix/0/stand_ins/0"},
+            {[""], "#/matrix/0/stand_ins/0"},
+            {["Two\nlines"], "#/matrix/0/stand_ins/0"},
+            {"payment service", "#/matrix/0/stand_ins"}
+          ] do
+        assert {:error, {:invalid, {:schema, 0, %{path: ^path}}}} = push.(stand_ins),
+               inspect(stand_ins)
+      end
+    end
+
     test "takes a verification's criteria_version, an integer of at least 1, or none",
          %{run: run} = context do
       push = fn document ->

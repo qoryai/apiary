@@ -2864,7 +2864,10 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        the caption of the moment, from the film's `.vtt`, without Markdown marks; in full
        screen the captions are over the film. The list has each acceptance criterion with
        its id, its text and its state: Not met first, then "Yours to judge", for a criterion
-       that only a person can judge, then Met, each in the order of the verification.
+       that only a person can judge, then Met, each in the order of the verification. A met
+       criterion that was shown only with a stand-in for an outside system reads "Met with a
+       stand-in", and its row has the line "Not tested with the real payment service.", with
+       several names joined by commas and "or".
        **Watch at 1:12** plays the film from that moment, brings it into view and highlights
        the row, until another film takes its place; a further moment of the criterion is a
        link with its time alone, "2:05". A film that starts pauses the tab's other films.

@@ -899,7 +899,11 @@ Checks, in order, after the checks of every request:
    required. A row of `matrix` has `criterion`, `state` (`met`, `not_met` or `person`, a
    criterion only a person can judge) and at least one of `evidence`, the observed line,
    and `proof`, at least one file
-   `{"type": "demo-video", "file": "demo.mp4", "at": 72.4}`. A proof's `type` is any
+   `{"type": "demo-video", "file": "demo.mp4", "at": 72.4}`. A `met` row may have
+   `stand_ins`, the outside systems that a stand-in replaced in every check that shows the
+   criterion, such as `["payment service"]`: 1 to 5 names of 1 to 60 characters on one
+   line. The page then shows "Met with a stand-in" and "Not tested with the real payment
+   service."; in a row of another state it shows nothing. A proof's `type` is any
    artifact type. `at` is optional: the seconds from the start of the film where it shows
    the result, a number of at least 0. The film that the proofs with `at` name is the one
    film of the page, and each `at` a link to its moment; a criterion that the film shows

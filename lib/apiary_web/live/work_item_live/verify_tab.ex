@@ -19,6 +19,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   alias Apiary.Artifacts.Verification
   alias ApiaryWeb.ArtifactComponents
   alias ApiaryWeb.ArtifactLive.Markdown
+  alias ApiaryWeb.SourceComponents
   alias ApiaryWeb.TargetComponents
   alias ApiaryWeb.WorkItemComponents
   alias ApiaryWeb.WorkItemLive.Feedback
@@ -538,6 +539,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   # judge, then those that are met, each group in the matrix's order: its id in upper case
   # and its text from the newest acceptance criteria, its state, and a link to each moment
   # of the film that shows it. Its observed line shows where it has no moment or is not met.
+  # A met row whose every check used a stand-in for an outside system says so in its badge,
+  # and in a line with the systems' names.
   # A file that is not in the film has a link to its version's page. A row whose criterion
   # has an open question links to it ("Answer question 4.").
   #
@@ -627,7 +630,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
           </p>
           <div class="q-verify-result">
             <div class="q-verify-state">
-              <.state_badge state={row.state} />
+              <.state_badge state={row.state} stand_ins={row.stand_ins} />
               <.link
                 :if={row.answer}
                 id={"#{@id}-matrix-#{row.criterion}-answer"}
@@ -662,11 +665,21 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
             </div>
           </div>
           <div
-            :if={row.evidence && (row.moments == [] or row.state == :not_met)}
-            id={"#{@id}-matrix-#{row.criterion}-observed"}
+            :if={observed?(row) or row.stand_ins != []}
             class="q-verify-observed min-w-0 text-[13px]/5 text-muted"
           >
-            <WorkItemComponents.run_text value={row} key={:evidence} />
+            <div :if={observed?(row)} id={"#{@id}-matrix-#{row.criterion}-observed"}>
+              <WorkItemComponents.run_text value={row} key={:evidence} />
+            </div>
+            <p
+              :if={row.stand_ins != []}
+              id={"#{@id}-matrix-#{row.criterion}-stand-ins"}
+              class="wrap-anywhere"
+            >
+              {gettext("Not tested with the real %{systems}.",
+                systems: SourceComponents.joined(row.stand_ins, :or)
+              )}
+            </p>
           </div>
           <Feedback.comment_button
             :if={@feedback && live?(@verification.criteria, row.criterion)}
@@ -683,6 +696,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
     </section>
     """
   end
+
+  # Whether the row shows its observed line: it has no moment in the film, or is not met.
+  defp observed?(row), do: row.evidence != nil and (row.moments == [] or row.state == :not_met)
 
   # Whether the criterion `id` is in `criteria` and not removed, so a comment can be on it.
   defp live?(%{criteria: criteria}, id), do: Enum.any?(criteria, &(&1.id == id and !&1.removed))
@@ -828,6 +844,10 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
       )
 
   attr :state, :any, required: true
+  attr :stand_ins, :list, required: true, doc: "`stand_ins` of `Verification.verification/1`"
+
+  defp state_badge(%{state: :met, stand_ins: [_ | _]} = assigns),
+    do: ~H|<.badge color="success" dot>{gettext("Met with a stand-in")}</.badge>|
 
   defp state_badge(%{state: :met} = assigns),
     do: ~H|<.badge color="success" dot>{gettext("Met")}</.badge>|
