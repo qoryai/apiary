@@ -9866,6 +9866,11 @@ defmodule Apiary.Stages.SharedRunTest do
                WorkItems.answer(scope, reload(work_item), run.attempt, %{"1" => "The main one."})
 
       assert %WorkItem{stage_id: @build, stage_state: :running} = reload(work_item)
+
+      # The answers started Build's new run, though the side row's run came in between.
+      explore = Apiary.WorkItems.ExploreView.explore(reload(work_item), DateTime.utc_now())
+      assert %{stage_id: @build, after_answers: true} = explore.run
+      assert explore.run.attempt == review.attempt + 1
     end
 
     # Deliver, whose last stage Build has gate none, beside the process of `two_stages/0`:

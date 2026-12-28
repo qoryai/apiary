@@ -345,6 +345,23 @@ defmodule Apiary.Stages.PerTargetTest do
     assert {web.target_id, api.target_id} == {frontend.id, backend.id}
   end
 
+  test "answers to both targets' questions start both runs", %{
+    scope: scope,
+    work_item: work_item
+  } do
+    [web, api] = runs(work_item, @build)
+    end_run_of_queue!(api, questions_result())
+    work_item = end_run_of_queue!(web, questions_result())
+    open = WorkItems.explore(scope, work_item).questions
+    answers = Map.new(1..length(open), &{"#{&1}", "a"})
+    {:ok, _work_item} = WorkItems.answer(scope, work_item, api.attempt, answers)
+
+    assert [_web, _api, _again, _beside] = runs(work_item, @build)
+    explore = WorkItems.explore(scope, work_item)
+    assert [_explored, _web, _api, %{after_answers: true}] = explore.earlier_runs
+    assert %{after_answers: true} = explore.run
+  end
+
   test "a return of one target runs Build and Verify again for that target alone", %{
     work_item: work_item,
     frontend: frontend,

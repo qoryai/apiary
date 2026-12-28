@@ -2699,7 +2699,8 @@ defmodule ApiaryWeb.WorkItemComponents do
         # The proposal shown is not one that the latest run wrote.
         earlier: not is_nil(assigns.proposal) and run[:wrote] != assigns.proposal.version,
         running: running,
-        groups: Enum.filter(earlier_runs, &answered?/1),
+        # The runs whose answers started the latest run.
+        groups: if(run[:after_answers], do: Enum.filter(earlier_runs, &answered?/1), else: []),
         # A stage after Explore can wait for answers once the proposal is confirmed.
         confirmed:
           (status == :shape or (status == :questions and work_item[:confirmed_at] != nil)) &&
@@ -3043,7 +3044,12 @@ defmodule ApiaryWeb.WorkItemComponents do
         run: run,
         running: running,
         open_questions?: open_questions?,
-        groups: Enum.filter(assigns.runs, &(&1[:answered_by] != nil)),
+        # The runs whose answers started the latest run.
+        groups:
+          if(run[:after_answers],
+            do: Enum.filter(assigns.runs, &(&1[:answered_by] != nil)),
+            else: []
+          ),
         # The stage with a proposal output has Confirm: a proposal waits for it.
         confirm: assigns.current and assigns.work_item.status == :confirm and "proposal" in types,
         pieces: StageComponents.output_versions(%{outputs: assigns.wrote})
