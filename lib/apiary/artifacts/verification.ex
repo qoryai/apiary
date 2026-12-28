@@ -22,9 +22,11 @@ defmodule Apiary.Artifacts.Verification do
   # verification/1 is the parts of a verification document, a version's `verification.json`
   # decoded (`verification.schema.json`), that Qory Apiary shows: `commit`, the verified
   # version of the target (`target_version`); `rows`, the matrix, each `%{criterion:,
-  # state:, evidence:, proof:}`, `criterion` the criterion's id as the document has it,
-  # such as `ac-4`, `state` `:met`, `:not_met` or `:person`, `evidence` the observed line,
-  # nil for none, and `proof` each `%{type:, file:, at:}` of the row, `at` the seconds from
+  # state:, stand_ins:, evidence:, proof:}`, `criterion` the criterion's id as the document
+  # has it, such as `ac-4`, `state` `:met`, `:not_met` or `:person`, `stand_ins` the names
+  # of the outside systems that a stand-in replaced in every check of a met row, [] for
+  # none and for a row that is not met, `evidence` the observed line, nil for none, and
+  # `proof` each `%{type:, file:, at:}` of the row, `at` the seconds from
   # the start of the film where it shows the result, nil for none; and `areas`, the names of
   # the sensitive areas the change touches, as written.
   # The push checked the document against the schema; a stored version is not checked
@@ -38,6 +40,7 @@ defmodule Apiary.Artifacts.Verification do
         %{
           criterion: id,
           state: Map.get(@states, state, state),
+          stand_ins: if(state == "met", do: names(row["stand_ins"]), else: []),
           evidence: text(row["evidence"]),
           proof:
             for(
@@ -79,6 +82,9 @@ defmodule Apiary.Artifacts.Verification do
   end
 
   def criteria(_document), do: nil
+
+  defp names(names) when is_list(names), do: Enum.filter(names, &is_binary/1)
+  defp names(_none), do: []
 
   defp moment(at) when is_number(at) and at >= 0, do: at
   defp moment(_none), do: nil

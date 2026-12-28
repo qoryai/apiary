@@ -325,7 +325,12 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
   test "an accept whose card named another start changes nothing", %{scope: scope} do
     work_item = escalated!(scope)
     before = newest_run(work_item)
-    shown = Map.take(Stages.accept_starts(reload(work_item)), [:version, :entry, :run])
+
+    shown =
+      Stages.accept_starts(reload(work_item))
+      |> Map.take([:version, :entry, :run])
+      |> Map.put(:returned, [])
+
     assert %{entry: "implement-plan", run: {:run, "implement-plan", "Build"}} = shown
 
     # Another entry; an entry of the same name that runs another workflow; the same, read

@@ -438,7 +438,7 @@ defmodule Apiary.FindingsTest do
                ]
 
       assert %{stage_id: @build, fix: "Subtract the discount first."} = first
-      assert %{by: ^user_id, at: %DateTime{}} = first.accepted
+      assert %{by: ^user_id, at: %DateTime{}, stage_id: @explore} = first.accepted
       assert third.accepted.at == at
       assert blocking.accepted == nil
       assert open.accepted == nil

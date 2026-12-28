@@ -295,7 +295,15 @@ place:
   is. Where the block is on the page,
   the card has no "Waits for you" line: the block lists the points. The block has the
   points, the note and the button, and no output of the stage: the stage's tab shows those.
-  An open finding in a point has no finding id. The note under the points has no hint.
+  An open finding in a point has no finding id. Below the points the block lists the
+  findings that sent the work item back to the stage: the blocking findings still open of
+  every return from the later stage that returned it last, on every target, each with its
+  severity, its text and the name of the stage it comes from. Findings that the stage
+  answered as fixed are not listed: the later stage checks them. Accept closes the listed
+  ones as accepted by the member. If one was added or closed after the page was drawn,
+  accept changes nothing and the page reads the stage again. A member's Move back is not
+  such a return, and a paused stage lists none.
+  The note under the points has no hint.
   The card of a stage that waits for a person has two controls: **Go on to** the entry or
   **Accept as it is**, and **Move back**. Move back opens a menu of the
   earlier stages, nearest first, and last the escalated stage, "Build, from its first
@@ -2856,7 +2864,10 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        the caption of the moment, from the film's `.vtt`, without Markdown marks; in full
        screen the captions are over the film. The list has each acceptance criterion with
        its id, its text and its state: Not met first, then "Yours to judge", for a criterion
-       that only a person can judge, then Met, each in the order of the verification.
+       that only a person can judge, then Met, each in the order of the verification. A met
+       criterion that was shown only with a stand-in for an outside system reads "Met with a
+       stand-in", and its row has the line "Not tested with the real payment service.", with
+       several names joined by commas and "or".
        **Watch at 1:12** plays the film from that moment, brings it into view and highlights
        the row, until another film takes its place; a further moment of the criterion is a
        link with its time alone, "2:05". A film that starts pauses the tab's other films.

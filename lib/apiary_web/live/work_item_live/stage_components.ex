@@ -1529,7 +1529,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   form. An escalation that a fault in Qory raised (`paused`,
   `Apiary.Stages.StopCause.paused_stage?/2`) shows one pause line in place of the points,
   and only Run <stage> again under it: no note, no criteria. The block shows no output of
-  the stage: the stage's tab does.
+  the stage: the stage's tab does. Under the points it lists the findings that sent the
+  work item back to the stage (`returned`), each with its severity and the name of the
+  stage it comes from, which the accept accepts.
 
   A review whose verdict has a kind Qory Apiary does not know reads as escalate, and its
   points read differently (`review?/1`): a line with the count of problems the review
@@ -1590,6 +1592,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         paused: (assigns.page.escalation || %{})[:paused] == true,
         review: review?(assigns.page),
         unknown_kind: (assigns.page.escalation || %{})[:unknown_kind],
+        returned: (assigns.page.escalation || %{})[:returned] || [],
         texts: Map.new(assigns.questions, &{&1.id, &1[:text]})
       )
 
@@ -1643,6 +1646,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
             />
           </li>
         </ol>
+        <.findings :if={@returned != []} id={"#{@id}-returned"} findings={@returned} />
         <.needs_form :if={@form} {assigns} />
         <.unknown_kind_line :if={@review} id={"#{@id}-kind"} kind={@unknown_kind} page={@page} />
       </div>
@@ -1784,23 +1788,34 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       <span><.gap_line line={@point.text} runs={@run_paths} /></span>
     </span>
     <.gap_line :if={!@point[:severity]} line={@point.text} runs={@run_paths} />
-    <ul :if={@point[:findings] not in [nil, []]} class="my-2 grid gap-2">
-      <li
-        :for={finding <- @point.findings}
-        class="flex items-start gap-2 border-b border-base-300 pb-2 last:border-b-0"
-      >
-        <WorkItemComponents.finding_severity severity={finding.severity} />
-        <div class="min-w-0 flex-1">
-          <WorkItemComponents.run_text value={finding} key={:text} />
-        </div>
-      </li>
-    </ul>
+    <.findings :if={@point[:findings] not in [nil, []]} findings={@point.findings} />
     <.gap_line
       :if={@line}
       line={@line}
       path={@path}
       runs={@run_paths}
     />
+    """
+  end
+
+  attr :id, :string, default: nil
+  attr :findings, :list, required: true, doc: "each `%{severity:, text:}`, and `stage`, if any"
+
+  # Findings with their severity, each with the name of its stage where it has one.
+  defp findings(assigns) do
+    ~H"""
+    <ul id={@id} class="my-2 grid gap-2">
+      <li
+        :for={finding <- @findings}
+        class="flex items-start gap-2 border-b border-base-300 pb-2 last:border-b-0"
+      >
+        <WorkItemComponents.finding_severity severity={finding.severity} />
+        <div class="min-w-0 flex-1">
+          <WorkItemComponents.run_text value={finding} key={:text} />
+          <p :if={finding[:stage]} class="text-xs opacity-70">{finding.stage}</p>
+        </div>
+      </li>
+    </ul>
     """
   end
 

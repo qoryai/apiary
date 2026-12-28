@@ -430,6 +430,384 @@ defmodule Apiary.Stages.FindingsTest do
     end
   end
 
+  describe "an accept at the stage that a later stage returned to" do
+    # Build, implement-changes then review-changes, with no gate; Verify, which returns to
+    # Build at most twice; Release. The work item stands at Build, which stopped at
+    # review-changes after Verify's return with `findings`.
+    defp returned_and_stopped!(scope, findings) do
+      process!(scope)
+
+      work_item =
+        take_in!(scope)
+        |> end_run!(passed())
+        |> end_run!(passed())
+        |> end_run!(raising(findings, "changes-requested"))
+
+      assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
+      stopped!(work_item)
+    end
+
+    defp process!(scope, verify \\ %{}, release \\ []) do
+      entry = %{"workflow" => "verify-a-ticket", "return" => %{"stage" => @build, "limit" => 2}}
+
+      save!(scope, [
+        explore_stage(),
+        stage(
+          @build,
+          "Build",
+          [%{"workflow" => "implement-changes"}, %{"workflow" => "review-changes"}],
+          %{"gate" => gate("none")}
+        ),
+        stage(
+          @verify,
+          "Verify",
+          [Map.merge(entry, verify)],
+          %{"gate" => gate("none")}
+        ),
+        stage(@release, "Release", release, %{})
+      ])
+    end
+
+    defp stopped!(work_item), do: work_item |> end_run!(passed()) |> escalated!()
+
+    defp escalated!(work_item) do
+      work_item =
+        end_run!(work_item, fn run, _registered ->
+          points = [%{"text" => "One part needs a decision.", "action" => "run_again"}]
+          {:ok, _version} = push_verdict(run, "escalate", points)
+        end)
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+      assert %Escalation{cause: :escalate} = escalation(work_item)
+      work_item
+    end
+
+    defp passed, do: fn run, _registered -> {:ok, _version} = push_verdict(run, "passed") end
+
+    defp returned(work_item),
+      do: Stages.status(reload(work_item)).escalation.returned
+
+    # What the card shows of the accept.
+    defp shown(work_item) do
+      Stages.accept_starts(reload(work_item))
+      |> Map.take([:version, :entry, :run])
+      |> Map.put(:returned, Enum.map(returned(work_item), & &1.id))
+    end
+
+    defp accept(scope, work_item, shown),
+      do:
+        Stages.resolve_escalation(scope, work_item, :accept, nil,
+          expect_stage: @build,
+          start: shown
+        )
+
+    test "lists what returned the work item and accepts it, and the next Verify goes through", %{
+      scope: scope
+    } do
+      work_item =
+        returned_and_stopped!(scope, [
+          {@verify, "blocking", "The export has no PDF"},
+          {@verify, "blocking", "The total is wrong"},
+          {@verify, "non-blocking", "A name is too long"}
+        ])
+
+      assert [
+               %{severity: "blocking", text: "The export has no PDF.", stage: "Verify"},
+               %{severity: "blocking", text: "The total is wrong.", stage: "Verify"}
+             ] = returned(work_item)
+
+      shown = shown(work_item)
+      assert %{run: {:run, "verify-a-ticket", "Verify"}} = shown
+      user_id = scope.user.id
+
+      assert {:ok, %WorkItem{stage_id: @verify, stage_state: :running} = work_item} =
+               accept(scope, work_item, shown)
+
+      for number <- [1, 2] do
+        assert %Finding{state: "accepted", closed_by_person: true} = finding(work_item, number)
+        assert [{"accepted", ^user_id, _round}] = person_events(work_item, number)
+      end
+
+      assert %Finding{state: "open"} = finding(work_item, 3)
+      assert %WorkItem{stage_id: @release} = end_run!(work_item, passed())
+    end
+
+    test "a finding of the later stage that did not return the work item stays open", %{
+      scope: scope
+    } do
+      work_item = returned_and_stopped!(scope, [{@verify, "blocking", "The total is wrong"}])
+
+      # A run of the later stage that returned nothing.
+      live = live_stage_run!(work_item, @verify)
+      event = raise_event(live, {@verify, "blocking", "The page is blank"})
+      assert {:ok, _answer} = post(live, Ecto.UUID.generate(), [event])
+
+      assert [%{text: "The total is wrong."}] = returned(work_item)
+      assert {:ok, _work_item} = accept(scope, work_item, shown(work_item))
+      assert %Finding{state: "accepted"} = finding(work_item, 1)
+      assert %Finding{state: "open"} = finding(work_item, 2)
+      assert person_events(work_item, 2) == []
+    end
+
+    test "the run named for the accept counts the accepted findings as closed", %{scope: scope} do
+      process!(scope)
+
+      work_item =
+        take_in!(scope)
+        |> end_run!(passed())
+        |> end_run!(passed())
+        |> end_run!(raising([{@verify, "blocking", "The total is wrong"}], "changes-requested"))
+        |> stopped!()
+
+      # In the version now current Verify passes over its one entry, so its open blocking
+      # finding alone would stop it.
+      process!(scope, %{"when" => %{"feedback" => "new"}}, [
+        %{"workflow" => "release-a-change"}
+      ])
+
+      shown = shown(work_item)
+      assert %{run: {:run, "release-a-change", "Release"}} = shown
+      assert Stages.starts_in(reload(work_item), :accept) == shown.run
+      assert {:ok, %WorkItem{stage_id: @release}} = accept(scope, work_item, shown)
+      assert newest_run(work_item).workflow == "release-a-change"
+    end
+
+    test "changes nothing where the listed findings are not those of now", %{scope: scope} do
+      work_item =
+        returned_and_stopped!(scope, [
+          {@verify, "blocking", "The export has no PDF"},
+          {@verify, "blocking", "The total is wrong"}
+        ])
+
+      %{returned: [first, _second]} = shown = shown(work_item)
+
+      # A finding the person did not see.
+      assert accept(scope, work_item, %{shown | returned: [first]}) == {:error, :stage_changed}
+
+      # A finding closed after the card was drawn.
+      Repo.update_all(from(f in Finding, where: f.id == ^first), set: [state: "fixed"])
+      assert accept(scope, work_item, shown) == {:error, :stage_changed}
+
+      assert %Finding{state: "open"} = finding(work_item, 2)
+      assert person_events(work_item, 2) == []
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = reload(work_item)
+    end
+
+    test "an accept that was shown no list accepts none of the later stage", %{scope: scope} do
+      work_item = returned_and_stopped!(scope, [{@verify, "blocking", "The total is wrong"}])
+      assert {:ok, _work_item} = resolve(scope, work_item, :accept)
+      assert %Finding{state: "open"} = finding(work_item, 1)
+    end
+
+    test "lists an earlier return's finding that is still open, and Verify's gate opens", %{
+      scope: scope
+    } do
+      process!(scope)
+
+      # Verify returns with f1; Build passes and leaves it open; Verify returns with f2.
+      work_item =
+        take_in!(scope)
+        |> end_run!(passed())
+        |> end_run!(passed())
+        |> end_run!(raising([{@verify, "blocking", "The total is wrong"}], "changes-requested"))
+        |> end_run!(passed())
+        |> end_run!(passed())
+        |> end_run!(raising([{@verify, "blocking", "The page is blank"}], "changes-requested"))
+        |> stopped!()
+
+      assert [%{text: "The total is wrong."}, %{text: "The page is blank."}] = returned(work_item)
+
+      assert {:ok, %WorkItem{stage_id: @verify} = work_item} =
+               accept(scope, work_item, shown(work_item))
+
+      assert %WorkItem{stage_id: @release} = end_run!(work_item, passed())
+    end
+
+    test "does not list an earlier return's finding that a person accepted", %{scope: scope} do
+      work_item = returned_and_stopped!(scope, [{@verify, "blocking", "The total is wrong"}])
+
+      assert {:ok, %WorkItem{stage_id: @verify} = work_item} =
+               accept(scope, work_item, shown(work_item))
+
+      work_item =
+        work_item
+        |> end_run!(raising([{@verify, "blocking", "The page is blank"}], "changes-requested"))
+        |> stopped!()
+
+      assert [%{text: "The page is blank."}] = returned(work_item)
+    end
+
+    # Verify returned with three findings; Build's first run replies, each `{number, kind}`,
+    # then its second one stops the stage.
+    defp answered_and_stopped!(scope, replies) do
+      process!(scope)
+
+      work_item =
+        take_in!(scope)
+        |> end_run!(passed())
+        |> end_run!(passed())
+        |> end_run!(
+          raising(
+            for(
+              point <- ["Point one", "Point two", "Point three"],
+              do: {@verify, "blocking", point}
+            ),
+            "changes-requested"
+          )
+        )
+        |> end_run!(fn run, registered ->
+          reply!(run, registered.id, replies)
+          passed().(run, registered)
+        end)
+
+      escalated!(work_item)
+    end
+
+    defp reply!(run, run_id, replies) do
+      events =
+        for {number, kind} <- replies do
+          %{
+            kind: kind,
+            by: "implement-changes",
+            number: number,
+            target_id: Target.dispatched_id(run.workspace_id, run.id),
+            reason: "Done."
+          }
+        end
+
+      {:ok, _answer} = post(run, run_id, events)
+    end
+
+    test "does not list or accept a finding that the stage answered as fixed", %{scope: scope} do
+      work_item = answered_and_stopped!(scope, [{1, "reply_fixed"}, {2, "reply_fixed"}])
+      assert [%{text: "Point three."}] = returned(work_item)
+
+      assert {:ok, %WorkItem{stage_id: @verify} = work_item} =
+               accept(scope, work_item, shown(work_item))
+
+      assert for(n <- 1..3, do: finding(work_item, n).state) == ["open", "open", "accepted"]
+      assert length(Findings.open(work_item, @verify)) == 2
+    end
+
+    test "lists a disputed finding, and one repeated after the answer", %{scope: scope} do
+      work_item =
+        answered_and_stopped!(scope, [
+          {1, "reply_fixed"},
+          {2, "reply_disputed"},
+          {3, "reply_fixed"},
+          {3, "reply_disputed"}
+        ])
+
+      assert [%{text: "Point two."}, %{text: "Point three."}] = returned(work_item)
+
+      live = live_stage_run!(work_item, @verify)
+      reply!(live, Ecto.UUID.generate(), [{1, "repeat"}])
+
+      assert ["Point one.", "Point two.", "Point three."] =
+               Enum.map(returned(work_item), & &1.text)
+    end
+
+    test "changes nothing where a finding was answered as fixed since", %{scope: scope} do
+      work_item = answered_and_stopped!(scope, [{1, "reply_fixed"}])
+      shown = shown(work_item)
+
+      live = live_stage_run!(work_item, @build)
+      reply!(live, Ecto.UUID.generate(), [{2, "reply_fixed"}])
+
+      assert accept(scope, work_item, shown) == {:error, :stage_changed}
+      assert finding(work_item, 3).state == "open"
+    end
+
+    test "names no run where a finding answered as fixed still stops the later stage", %{
+      scope: scope
+    } do
+      work_item = answered_and_stopped!(scope, [{1, "reply_fixed"}])
+
+      # In the version now current Verify passes over its one entry.
+      process!(scope, %{"when" => %{"feedback" => "new"}}, [
+        %{"workflow" => "release-a-change"}
+      ])
+
+      shown = shown(work_item)
+      assert shown.run == :none
+      assert Stages.starts_in(reload(work_item), :accept) == :none
+
+      assert {:ok, %WorkItem{stage_id: @verify, stage_state: :escalated}} =
+               accept(scope, work_item, shown)
+    end
+
+    test "lists none once a member moved the work item to an earlier stage", %{scope: scope} do
+      work_item = returned_and_stopped!(scope, [{@verify, "blocking", "The total is wrong"}])
+      assert [_finding] = returned(work_item)
+
+      # Explore's one entry waits for feedback, so the work item is at Build again.
+      assert {:ok, %WorkItem{stage_id: @build} = work_item} =
+               resolve(scope, work_item, {:move_back, @explore})
+
+      work_item = stopped!(work_item)
+      assert %Finding{state: "open"} = finding(work_item, 1)
+      assert returned(work_item) == []
+    end
+
+    test "lists a finding of the paused run that the returning run continues", %{scope: scope} do
+      process!(scope)
+      work_item = take_in!(scope) |> end_run!(passed()) |> end_run!(passed())
+      run = live_stage_run!(work_item, @verify)
+      registered = Repo.get_by!(Apiary.Runs.Run, dispatch_run_id: run.id)
+      event = raise_event(run, {@verify, "blocking", "The total is wrong"})
+      assert {:ok, _answer} = post(run, registered.id, [event])
+
+      {:ok, continuation} =
+        Repo.transact(fn ->
+          run
+          |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+          |> Repo.update!()
+          |> Apiary.Dispatches.requeue_for_pause(nil, nil)
+        end)
+
+      assert continuation.continues_id == run.id
+
+      work_item = work_item |> end_run!(raising([], "changes-requested")) |> stopped!()
+      assert [%{text: "The total is wrong."}] = returned(work_item)
+    end
+
+    test "a paused stage lists none, and its accept accepts none", %{scope: scope} do
+      process!(scope)
+
+      work_item =
+        take_in!(scope)
+        |> end_run!(passed())
+        |> end_run!(passed())
+        |> end_run!(raising([{@verify, "blocking", "The total is wrong"}], "changes-requested"))
+        |> end_run!(nil, %{exit_fault_from: "qory"})
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+      assert %{paused: true, returned: []} = Stages.status(work_item).escalation
+      assert {:ok, _work_item} = accept(scope, work_item, shown(work_item))
+      assert %Finding{state: "open"} = finding(work_item, 1)
+    end
+
+    test "lists none with no return, and none once the findings are closed", %{scope: scope} do
+      process!(scope)
+      work_item = scope |> take_in!() |> stopped!()
+      assert returned(work_item) == []
+
+      assert {:ok, %WorkItem{stage_id: @verify} = work_item} =
+               accept(scope, work_item, shown(work_item))
+
+      work_item =
+        work_item
+        |> end_run!(raising([{@verify, "blocking", "The total is wrong"}], "changes-requested"))
+        |> stopped!()
+
+      fixed!(work_item)
+      assert returned(work_item) == []
+
+      assert {:ok, %WorkItem{stage_id: @verify}} =
+               accept(scope, work_item, shown(work_item))
+    end
+  end
+
   test "the other choices at a limit stay", %{scope: scope} do
     findings = [{@build, "blocking", "The total is wrong"}]
     at_limit!(scope, findings) |> then(&assert {:ok, _} = resolve(scope, &1, :another_round))

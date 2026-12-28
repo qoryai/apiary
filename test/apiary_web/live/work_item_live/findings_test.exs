@@ -4,6 +4,7 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
   # shows why a move was not made.
   use ApiaryWeb.ConnCase, async: true
 
+  import Ecto.Query, only: [from: 2]
   import Phoenix.LiveViewTest
   import Apiary.StagesFixtures
   import Apiary.WorkItemsFixtures
@@ -92,14 +93,14 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
     |> Repo.insert!()
   end
 
-  defp verdict(verdict) do
+  defp verdict(verdict, extra \\ %{}) do
     fn run, _registered ->
       {:ok, _version} =
         Stages.Artifacts.push_json(
           {:run, run},
           Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
           "verdict",
-          %{"verdict" => verdict},
+          Map.put(extra, "verdict", verdict),
           stage_id: run.stage_id
         )
     end
@@ -313,6 +314,135 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
       assert line(view, "#{list}-list-0-0") == "Not blocking The total is wrong."
       refute has_element?(view, "#{list}-list-1")
       assert has_element?(view, "#work-item-step-go")
+    end
+  end
+
+  describe "the findings that sent the work item back" do
+    @verify "st_m1mqbeywdg"
+
+    # Verify returned the work item to Build with two findings, and Build stopped.
+    setup ctx do
+      stage = fn id, name, sequence, gate ->
+        %{
+          "id" => id,
+          "name" => name,
+          "inputs" => [],
+          "sequence" => sequence,
+          "outputs" => [],
+          "gate" => gate
+        }
+      end
+
+      {:ok, _version} =
+        Processes.save(ctx.scope, ctx.scope.workspace, %{
+          "schema" => "qory.process/v1",
+          "machine" => "default",
+          "stages" => [
+            stage.(
+              @explore,
+              "Explore",
+              [%{"workflow" => "triage-review", "when" => %{"feedback" => "new"}}],
+              %{"kind" => "none"}
+            ),
+            stage.(@build, "Build", [%{"workflow" => "implement-changes"}], %{"kind" => "none"}),
+            stage.(
+              @verify,
+              "Verify",
+              [
+                %{"workflow" => "verify-a-ticket", "return" => %{"stage" => @build, "limit" => 2}}
+              ],
+              %{"kind" => "person", "approvers" => "members"}
+            )
+          ]
+        })
+
+      work_item =
+        ctx.scope
+        |> taken_in_fixture()
+        |> end_run!(verdict("passed"))
+        |> end_run!(fn run, registered ->
+          blocking_finding!(run, "The export has no PDF", registered.id)
+          blocking_finding!(run, "The total is wrong", registered.id)
+          verdict("changes-requested").(run, registered)
+        end)
+        |> end_run!(
+          verdict("escalate", %{
+            "points" => [%{"text" => "One part needs a decision.", "action" => "run_again"}]
+          })
+        )
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+      %{work_item: work_item}
+    end
+
+    defp go_on(view) do
+      view
+      |> form("#work-item-stage-escalation-form", %{"note" => ""})
+      |> render_submit(%{"how" => "accept"})
+    end
+
+    defp states(work_item),
+      do:
+        Repo.all(
+          from f in Findings.Finding,
+            where: f.work_item_id == ^work_item.id,
+            order_by: f.number,
+            select: f.state
+        )
+
+    test "are listed with the stage they come from, and the accept accepts them", ctx do
+      view = open!(ctx.conn, ctx.scope, ctx.work_item)
+
+      assert line(view, "#work-item-needs-returned") ==
+               "Blocking The export has no PDF.Verify Blocking The total is wrong.Verify"
+
+      go_on(view)
+      view |> form("#spend-dialog-form") |> render_submit()
+
+      assert states(ctx.work_item) == ["accepted", "accepted"]
+      assert Stages.at_row(Repo.reload!(ctx.work_item)).stage_id == @verify
+    end
+
+    test "are not on the card of a paused stage", ctx do
+      {:ok, work_item} =
+        Stages.resolve_escalation(ctx.scope, ctx.work_item, :another_round, nil,
+          expect_stage: @build
+        )
+
+      work_item = end_run!(work_item, nil, %{exit_fault_from: "qory"})
+      view = open!(ctx.conn, ctx.scope, work_item)
+      assert has_element?(view, "#work-item-needs-paused")
+      refute has_element?(view, "#work-item-needs-returned")
+      assert states(work_item) == ["open", "open"]
+    end
+
+    test "one closed while the dialog is open: the accept changes nothing", ctx do
+      view = open!(ctx.conn, ctx.scope, ctx.work_item)
+      go_on(view)
+
+      Repo.update_all(
+        from(f in Findings.Finding, where: f.work_item_id == ^ctx.work_item.id and f.number == 1),
+        set: [state: "fixed"]
+      )
+
+      view |> form("#spend-dialog-form") |> render_submit()
+
+      assert states(ctx.work_item) == ["fixed", "open"]
+      assert Stages.at_row(Repo.reload!(ctx.work_item)).stage_id == @build
+      assert line(view, "#work-item-needs-returned") == "Blocking The total is wrong.Verify"
+    end
+
+    test "read as accepted in Build on Verify's gate card", ctx do
+      view = open!(ctx.conn, ctx.scope, ctx.work_item)
+      go_on(view)
+      view |> form("#spend-dialog-form") |> render_submit()
+      work_item = end_run!(ctx.work_item, verdict("passed"))
+      assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
+
+      view = open!(ctx.conn, ctx.scope, work_item)
+      list = "#work-item-stage-gate-unfixed-list"
+      assert line(view, "#{list}-0-by") =~ "Accepted as it is in Build by "
+      assert line(view, "#{list}-0-0") == "Blocking The export has no PDF."
     end
   end
 end

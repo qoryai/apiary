@@ -10,9 +10,10 @@ defmodule Apiary.Stages.PerTargetTest do
   import Apiary.WorkItemsFixtures
   import Apiary.StagesFixtures
 
-  alias Apiary.{Processes, Repo, Stages, WorkItems}
+  alias Apiary.{Findings, Processes, Repo, Stages, WorkItems}
   alias Apiary.Dispatches.{DispatchRun, RunSettings}
   alias Apiary.Facts.Comments
+  alias Apiary.Findings.Finding
   alias Apiary.Nodes.Node
   alias Apiary.Runs.{RunCredential, RunCredentials, Target}
   alias Apiary.WorkItems.{WorkItem, WorkItemTarget}
@@ -376,6 +377,73 @@ defmodule Apiary.Stages.PerTargetTest do
              &(&1.target_id == backend.id)
            ) ==
              2
+  end
+
+  test "an accept after a return of both targets lists and accepts the findings of both", %{
+    scope: scope,
+    work_item: work_item
+  } do
+    for run <- runs(work_item, @build), do: end_run_of_queue!(run, verdict("passed"))
+
+    for {run, point} <- Enum.zip(runs(work_item, @verify), ["No PDF button", "No PDF file"]) do
+      end_run_of_queue!(run, fn run, registered ->
+        finding!(run, registered, point)
+        verdict("changes-requested", @findings).(run, registered)
+      end)
+    end
+
+    assert [web, api] = waiting(work_item, @build)
+    end_run_of_queue!(web, verdict("passed"))
+    work_item = end_run_of_queue!(api, verdict("escalate", @findings))
+    assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+
+    assert [%{text: "No PDF button."} = first, %{text: "No PDF file."} = second] =
+             Stages.status(work_item).escalation.returned
+
+    assert {first.stage, second.stage} == {"Verify", "Verify"}
+
+    start =
+      Stages.accept_starts(work_item)
+      |> Map.take([:version, :entry, :run])
+      |> Map.put(:returned, [first.id, second.id])
+
+    assert {:ok, %WorkItem{stage_id: @verify}} =
+             Stages.resolve_escalation(scope, work_item, :accept, nil,
+               expect_stage: @build,
+               start: start
+             )
+
+    assert ["accepted", "accepted"] =
+             Repo.all(from f in Finding, where: f.work_item_id == ^work_item.id, select: f.state)
+  end
+
+  # A blocking finding that the run raises at its stage, on its target.
+  defp finding!(run, registered, point) do
+    {:ok, _answer} =
+      Findings.post(
+        Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
+        %{run_id: registered.id, dispatch_run_id: run.id},
+        %{
+          bases: [],
+          events: [
+            %{
+              kind: "raise",
+              by: "code-reviewer",
+              ref: "r1",
+              target_id: run.target_id,
+              stage_id: run.stage_id,
+              source_kind: "reviewer",
+              source_name: "code-reviewer",
+              severity: "blocking",
+              place: %{"quote" => "export.csv"},
+              point: point,
+              problem: "The export is a CSV file alone.",
+              fix: "Add the PDF.",
+              proof: "The page has one button."
+            }
+          ]
+        }
+      )
   end
 
   test "a comment on a change request is read by the run of its target alone", ctx do

@@ -1754,7 +1754,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         start =
           current
           |> Stages.in_version(fn -> Stages.accept_starts(socket.assigns.row) end)
-          |> Map.take([:version, :entry, :run])
+          |> dialog_start(socket)
 
         entry = start.entry && Stages.workflow_name(page_names(socket), start.entry)
 
@@ -1957,7 +1957,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp stage_spend("stage_resolve", %{"how" => "accept"} = params, socket) do
     case Stages.accept_starts(socket.assigns.row) do
       %{entry: entry, run: {:run, _workflow, _stage} = run, approves: approves} = starts ->
-        params = Map.put(params, @dialog_start, Map.take(starts, [:version, :entry, :run]))
+        params = Map.put(params, @dialog_start, dialog_start(starts, socket))
         entry = entry && Stages.workflow_name(page_names(socket), entry)
         line = workflow_line(socket, run)
         # An accept that approves the stage closes the note: its ticks limit no run.
@@ -2692,6 +2692,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       %{} = start -> start
       _none -> Workflow.shown_start(seen_flow || %{})
     end
+  end
+
+  # What the spend dialog shows that an accept starts (`starts`), with the findings that the
+  # card on the page lists: the dialog lists none.
+  defp dialog_start(starts, socket) do
+    %{returned: returned} = Workflow.shown_start(socket.assigns.flow || %{})
+    starts |> Map.take([:version, :entry, :run]) |> Map.put(:returned, returned)
   end
 
   # `criteria` is the ids of the acceptance criteria the reader ticked under the note.
