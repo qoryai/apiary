@@ -701,8 +701,13 @@ defmodule ApiaryWeb.Contract.LoginControllerTest do
         assert conn.resp_body == @unauthorized
         assert unsigned_answer?(conn)
       end
+    end
 
-      assert get(build_conn(), "/v1/member").status == 401
+    test "without a signature tells that the log-in exists here, by its 401" do
+      conn = get(build_conn(), "/v1/member")
+      assert conn.status == 401
+      assert conn.resp_body == @unauthorized
+      assert unsigned_answer?(conn)
     end
 
     test "its pipeline takes the key of a log-in alone, whatever the feature says", ctx do
@@ -748,9 +753,14 @@ defmodule ApiaryWeb.Contract.LoginControllerTest do
       assert not_found.(fn -> by_password(ctx.email) end) == unknown
       assert not_found.(fn -> ask(ctx.email) end) == unknown
 
+      unknown_get = not_found.(fn -> get(build_conn(), "/v1/no-such-path") end)
+
       assert not_found.(fn ->
                signed_get(build_conn(), key.key_id, seed, "/v1/member")
-             end) == not_found.(fn -> get(build_conn(), "/v1/no-such-path") end)
+             end) == unknown_get
+
+      # Without a signature, as `qory` asks whether the log-in exists here.
+      assert not_found.(fn -> get(build_conn(), "/v1/member") end) == unknown_get
 
       # Nor is a long body read here: the 413 of a path that exists is not given away.
       long = %{pad: String.duplicate("p", 9000)}
