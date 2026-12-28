@@ -1,3 +1,9 @@
+defmodule Apiary.Stages.SharedRunTest.NoAnswerRight do
+  # A reader without `work_item.answer`.
+  def check(_scope, :"work_item.answer", _subject), do: {:error, :forbidden}
+  def check(scope, action, subject), do: Apiary.Edition.module().check(scope, action, subject)
+end
+
 defmodule Apiary.Stages.SharedRunTest do
   # The entries of a stage with `shared_run: true` run as sessions of one run: what the
   # claim keeps (`Apiary.Stages.claim_sessions!/3`), the step on each session's end
@@ -16,6 +22,7 @@ defmodule Apiary.Stages.SharedRunTest do
   alias Apiary.Harnesses.RunHarness
   alias Apiary.Runs.{Run, Target}
   alias Apiary.Stages.{Escalation, GateDecision, Session, Withdrawals}
+  alias Apiary.Stages.SharedRunTest.NoAnswerRight
   alias Apiary.WorkItems.{Explore, Feedback, WorkItem}
 
   @moduletag needs: [:factory, :workflow_model]
@@ -7285,7 +7292,8 @@ defmodule Apiary.Stages.SharedRunTest do
 
     # A work item at Build of Deliver, the taken-in process of a v2 file with the
     # processes `more` besides, with a change request, and its claimed run of Build.
-    defp at_build_v2!(scope, more, extra \\ %{}) do
+    # The last stage of Deliver is `last`, Verify when left out.
+    defp at_build_v2!(scope, more, extra \\ %{}, last \\ nil) do
       plan = stage(@plan, "Plan", workflows(["plan-the-build"]), %{"gate" => %{"kind" => "none"}})
       build = stage(@build, "Build", workflows(["implement-changes"]), %{"shared_run" => true})
 
@@ -7293,7 +7301,11 @@ defmodule Apiary.Stages.SharedRunTest do
         "id" => @deliver,
         "name" => "Deliver",
         "start" => %{"take_in" => true},
-        "stages" => [plan, build, stage(@verify, "Verify", workflows(["verify-a-ticket"]))]
+        "stages" => [
+          plan,
+          build,
+          last || stage(@verify, "Verify", workflows(["verify-a-ticket"]))
+        ]
       }
 
       document =
@@ -9833,6 +9845,243 @@ defmodule Apiary.Stages.SharedRunTest do
       assert %WorkItem{stage_id: @build, stage_state: :running} = reload(work_item)
       assert [%{stage_id: @two_review, stage_state: :running}] = process_rows(work_item, @two)
       assert Enum.sort(waiting_rows(work_item)) == Enum.sort([{@build, nil}, {@two_review, row}])
+    end
+
+    # A work item at Release, the last stage of Deliver, which runs no workflow and waits at
+    # its gate, with the processes `more` besides; `ctx.at` is its stage.
+    defp at_release!(scope, more, release \\ stage(@verify, "Release", [])) do
+      ctx = at_build_v2!(scope, more, %{}, release)
+      assert {:session, %{workflow: "implement-changes"}} = before_first(ctx.run)
+      :ok = verdict!(ctx.run, "passed")
+      assert report(ctx.run, 1) == :end
+      exited!(ctx.run, Repo.reload!(ctx.registered))
+
+      assert {:ok, _work_item} =
+               Stages.approve(scope, reload(ctx.work_item), nil, expect_stage: @build)
+
+      assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = reload(ctx.work_item)
+      ctx
+    end
+
+    # The page of the work item on its tab `tab`, the one it opens on when left out.
+    defp on_tab!(scope, work_item, tab \\ nil) do
+      conn = ApiaryWeb.ConnCase.log_in_user(Phoenix.ConnTest.build_conn(), scope.user)
+
+      path =
+        "/#{Phoenix.Param.to_param(scope.organisation)}/" <>
+          "#{Phoenix.Param.to_param(scope.workspace)}/work/#{work_item.number}#{tab && "/" <> tab}"
+
+      {:ok, view, _html} = Phoenix.LiveViewTest.live(conn, path)
+      view
+    end
+
+    # The newest run, of another process, asks `questions` in its session of `workflow` and
+    # ends.
+    defp asks!(scope, ctx, workflow, questions) do
+      {run, registered} = side_run!(scope, ctx)
+      assert {:session, %{workflow: ^workflow}} = before_first(run)
+      push_output!(run, Repo.reload!(registered), questions_result(questions))
+      assert report(run, 1) == :end
+      exited!(run, Repo.reload!(registered))
+      run
+    end
+
+    # The requests for changes at the work item's gates.
+    defp changes_asked(work_item) do
+      Repo.all(
+        from d in GateDecision,
+          where: d.work_item_id == ^work_item.id and d.kind == :request_changes
+      )
+    end
+
+    # The answers of the work item, by the text of their question.
+    defp answered(work_item) do
+      {:ok, {_version, %{"questions" => questions}}} =
+        Apiary.Explore.Questions.current(reload(work_item))
+
+      for %{"answer" => %{"note" => text}} = question <- questions,
+          into: %{},
+          do: {question["question"], text}
+    end
+
+    test "at a last stage with no workflow, the questions of a comment's run are answered on " <>
+           "the page, and its verdict sends the work item back to Build",
+         %{scope: scope} do
+      then = %{"then" => %{"changes-requested" => %{"process" => @deliver, "stage" => @build}}}
+      reached = %{"stage_reached" => %{"process" => @deliver, "stage" => @build}}
+      feedback = %{"feedback" => "new", "when" => reached}
+
+      sort = side(@fix_a, @fix_a_stage, "Sort feedback", "triage-review", feedback, then)
+      sort = Map.update!(sort, "stages", fn [one] -> [Map.put(one, "shared_run", true)] end)
+      %{work_item: work_item} = ctx = at_release!(scope, [sort])
+
+      # A comment at Release's gate starts the process.
+      view = on_tab!(scope, work_item)
+      ApiaryWeb.ConnCase.send_feedback(view, %{"comment" => "Round the total up."})
+      ApiaryWeb.ConnCase.confirm_spend(view)
+      first = asks!(scope, ctx, "triage-review", ["Which basket?", "Which sale?"])
+      assert %DispatchRun{list_entry_id: @fix_a} = first
+
+      assert [%{id: row, stage_state: :waiting_answers, asked: ["q1", "q2"]}] =
+               process_rows(work_item, @fix_a)
+
+      assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = reload(work_item)
+
+      send_on_card!(scope, work_item, %{
+        "Which basket?" => "The main one.",
+        "Which sale?" => "The spring sale."
+      })
+
+      # The workflow starts again on the process's row, with the answers; Release waits on.
+      assert answered(work_item) == %{
+               "Which basket?" => "The main one.",
+               "Which sale?" => "The spring sale."
+             }
+
+      assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = reload(work_item)
+      assert [%{id: ^row, stage_state: :running}] = process_rows(work_item, @fix_a)
+      assert waiting_rows(work_item) == [{@fix_a_stage, row}]
+      assert %DispatchRun{id: id, work_item_process_id: ^row} = again = newest_run(work_item)
+      assert id != first.id
+      registered = claim_listing!(scope, again)
+      assert {:session, %{workflow: "triage-review"}} = before_first(again)
+
+      # Its verdict sends the work item to Build, whose run waits.
+      :ok = verdict!(again, "changes-requested")
+      assert report(again, 1) == :end
+      exited!(again, Repo.reload!(registered))
+      assert [%{ended_at: %DateTime{}}] = process_rows(work_item, @fix_a)
+      assert %WorkItem{stage_id: @build, stage_state: :running} = reload(work_item)
+      assert waiting_rows(work_item) == [{@build, nil}]
+
+      refute Phoenix.LiveViewTest.has_element?(
+               on_tab!(scope, work_item, "stages/#{@build}"),
+               "#work-item-feedback-send"
+             )
+    end
+
+    test "at a gate, another process's question has its form on the stage's tab, and a " <>
+           "comment goes with the answer",
+         %{scope: scope} do
+      checks = %{"event" => "change.checks_failed"}
+      sort = side(@fix_b, @fix_b_stage, "Sort feedback", "triage-review", %{"feedback" => "new"})
+      fix = side(@fix_a, @fix_a_stage, "Fix checks", "fix-checks", checks)
+      %{work_item: work_item, run: run} = ctx = at_build_v2!(scope, [fix, sort])
+      assert {:session, %{workflow: "implement-changes"}} = before_first(run)
+      :ok = verdict!(run, "passed")
+      assert report(run, 1) == :end
+      exited!(run, Repo.reload!(ctx.registered))
+      checks_failed!(ctx, "9a8b7c6d5e4f")
+      asks!(scope, ctx, "fix-checks", ["Which check failed?"])
+      assert [%{id: row, stage_state: :waiting_answers}] = process_rows(work_item, @fix_a)
+      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = reload(work_item)
+
+      view = on_tab!(scope, work_item, "stages/#{@build}")
+      form = "form[id$='questions-open-form']"
+      assert Phoenix.LiveViewTest.has_element?(view, form)
+
+      ApiaryWeb.ConnCase.send_feedback(
+        view,
+        %{"answers" => %{"q1" => %{"note" => "The unit tests."}}, "comment" => "Round it up."},
+        form
+      )
+
+      ApiaryWeb.ConnCase.confirm_spend(view)
+
+      # The answer goes to the process that asked, the comment to Build's gate.
+      assert answered(work_item) == %{"Which check failed?" => "The unit tests."}
+      assert {@fix_a_stage, row} in waiting_rows(work_item)
+      assert [%GateDecision{kind: :request_changes}] = changes_asked(work_item)
+    end
+
+    # A work item at Release's gate, whose only approver is the scope's person, with a
+    # question of Fix checks, a process that an event started.
+    defp asked_at_release!(scope) do
+      event = %{"event" => "change.checks_failed"}
+      checks = side(@fix_a, @fix_a_stage, "Fix checks", "fix-checks", event)
+      approvers = %{"kind" => "person", "approvers" => %{"members" => [scope.user.id]}}
+      release = stage(@verify, "Release", [], %{"gate" => approvers})
+      ctx = at_release!(scope, [checks], release)
+      checks_failed!(ctx, "9a8b7c6d5e4f")
+      asks!(scope, ctx, "fix-checks", ["Which check failed?"])
+      ctx.work_item
+    end
+
+    test "at a gate, a member who is no approver answers another process's question", %{
+      scope: scope
+    } do
+      work_item = asked_at_release!(scope)
+      %{user: other} = member_fixture(scope)
+
+      send_on_card!(workspace_scope(other, scope.workspace), work_item, %{
+        "Which check failed?" => "The unit tests."
+      })
+
+      assert answered(work_item) == %{"Which check failed?" => "The unit tests."}
+      assert [%{stage_state: :running}] = process_rows(work_item, @fix_a)
+    end
+
+    test "at a gate, a member who may not answer sees another process's question as text", %{
+      scope: scope
+    } do
+      work_item = asked_at_release!(scope)
+      form = "#work-item-questions-open-form"
+      assert Phoenix.LiveViewTest.has_element?(on_tab!(scope, work_item, "questions"), form)
+
+      :ok = Apiary.Edition.put_test_stub(NoAnswerRight)
+      view = on_tab!(scope, work_item, "questions")
+      assert Phoenix.LiveViewTest.render(view) =~ "Which check failed?"
+      refute Phoenix.LiveViewTest.has_element?(view, form)
+    end
+
+    test "at a gate, the questions of two processes each go to the row that asked", %{
+      scope: scope
+    } do
+      checks = %{"event" => "change.checks_failed"}
+      conflicts = %{"event" => "change.conflicted"}
+
+      %{work_item: work_item} =
+        ctx =
+        at_release!(scope, [
+          side(@fix_a, @fix_a_stage, "Fix checks", "fix-checks", checks),
+          side(@fix_b, @fix_b_stage, "Resolve conflicts", "resolve-conflicts", conflicts)
+        ])
+
+      checks_failed!(ctx, "9a8b7c6d5e4f")
+      asks!(scope, ctx, "fix-checks", ["Which check failed?"])
+      fact!(ctx.change_request, "change.conflicted")
+      Repo.transact(fn -> {:ok, Stages.queue_fact_run(reload(work_item), @fix_b)} end)
+      asks!(scope, ctx, "resolve-conflicts", ["Which side wins?"])
+      assert [%{id: a, stage_state: :waiting_answers}] = process_rows(work_item, @fix_a)
+      assert [%{id: b, stage_state: :waiting_answers}] = process_rows(work_item, @fix_b)
+
+      send_on_card!(scope, work_item, %{"Which side wins?" => "The change."})
+      assert waiting_rows(work_item) == [{@fix_b_stage, b}]
+      assert [%{stage_state: :waiting_answers}] = process_rows(work_item, @fix_a)
+
+      send_on_card!(scope, work_item, %{"Which check failed?" => "The unit tests."})
+
+      assert Enum.sort(waiting_rows(work_item)) ==
+               Enum.sort([{@fix_a_stage, a}, {@fix_b_stage, b}])
+    end
+
+    test "while the stage and another process wait, one answer runs only the row that asked", %{
+      scope: scope
+    } do
+      event = %{"event" => "change.checks_failed"}
+      ctx = at_build_v2!(scope, [side(@fix_a, @fix_a_stage, "Fix checks", "fix-checks", event)])
+      %{work_item: work_item, run: run} = ctx
+      checks_failed!(ctx, "9a8b7c6d5e4f")
+      asks!(scope, ctx, "fix-checks", ["Which check failed?"])
+      assert {:session, %{workflow: "implement-changes"}} = before_first(run)
+      push_output!(run, Repo.reload!(ctx.registered), questions_result(["Which basket?"]))
+      assert report(run, 1) == :end
+      exited!(run, Repo.reload!(ctx.registered))
+      assert [%{id: row}] = process_rows(work_item, @fix_a)
+
+      send_on_card!(scope, work_item, %{"Which check failed?" => "The unit tests."})
+      assert waiting_rows(work_item) == [{@fix_a_stage, row}]
+      assert %WorkItem{stage_id: @build, stage_state: :waiting_answers} = reload(work_item)
     end
 
     test "a newer run of a side row leaves the taken-in card's run as it is", %{scope: scope} do

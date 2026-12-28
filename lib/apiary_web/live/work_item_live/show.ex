@@ -1815,7 +1815,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
          {:ok, _answers} <- draft_answers(socket),
          # Read again: the page's is of the first letter typed (`plan/2`).
          %{possible: :ok, act: act, noted: noted} = plan <- plan(socket, :read),
-         {:ok, line} <- send_line(socket, act, noted) do
+         # The run is on the row of the process whose questions alone the send answers.
+         {:ok, line} <- send_line(assign(socket, :row, plan.row), act, noted) do
       words = Feedback.send_words(plan)
 
       SpendDialog.ask("send", params,
@@ -2212,13 +2213,16 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   # Where Send reads the drafts: Explore's status, and at the gate of a stage after
-  # Explore's (`later_gate?/1`) `:confirm`, as at Explore's gate.
-  defp round_status(%{assigns: %{item: item, flow: flow}}) do
+  # Explore's (`later_gate?/1`) `:confirm`, as at Explore's gate; `:questions` wherever the
+  # reader may answer (`answering?/2`).
+  defp round_status(%{assigns: %{item: item, flow: flow, can: can}}) do
     status = status(item)
 
-    if status not in [:questions, :confirm] and later_gate?(flow),
-      do: :confirm,
-      else: status
+    cond do
+      answering?(can, item) -> :questions
+      status not in [:questions, :confirm] and later_gate?(flow) -> :confirm
+      true -> status
+    end
   end
 
   @doc false
@@ -4091,7 +4095,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # Whether a card in the rail has the column: the questions, the proposal or the gate waits,
   # and the reader can comment, or, where they may not, answer or change a decision. Where a
-  # stage that stopped takes no Send, none of it is offered.
+  # stage that stopped takes no Send, none of it is offered but the questions of another
+  # process (`beside` of `can/4`), which the reader can answer wherever the stage waits.
   defp column?(%{start: start, flow: flow, item: item, can: can, offer: offer} = assigns) do
     waits? =
       if step_card?(flow, item),
@@ -4101,8 +4106,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             (status(item) in [:questions, :confirm] or
                flow.state in [:at_gate, :waiting_answers])
 
-    is_nil(start) and waits? and
-      (offer or (not can.send and (answering?(can, item) or changeable?(assigns))))
+    is_nil(start) and
+      (can.beside or
+         (waits? and
+            (offer or (not can.send and (answering?(can, item) or changeable?(assigns))))))
   end
 
   # Whether a run of the stage whose outputs wait decided a question that the reader may
@@ -5507,7 +5514,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           Access.can?(scope, :"work_item.answer", row),
       act:
         live? and not is_nil(action) and not escalated?(flow, status) and
-          Access.can?(scope, action, row)
+          Access.can?(scope, action, row),
+      # A question of another process, whatever the stage waits for.
+      beside:
+        live? and flow != nil and flow.state != :running and
+          Access.can?(scope, :"work_item.answer", row) and Stages.asks_beside?(row)
     }
   end
 
@@ -5983,7 +5994,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp open?(questions), do: Enum.any?(questions, &(not decision?(&1) and &1.state == :open))
 
-  # Whether the reader may answer the open questions now: the work item waits for answers.
+  # Whether the reader may answer the open questions now: the work item, or another process
+  # of it, waits for answers.
   attr :id, :string, required: true
   attr :number, :integer, required: true
   attr :questions_path, :string, required: true
@@ -6021,7 +6033,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     """
   end
 
-  defp answering?(can, item), do: can.act and item.status == :questions
+  defp answering?(can, item), do: (can.act and item.status == :questions) or can.beside
 
   # Whether the column's button is the filled button. While the
   # stage is escalated, the block "Your decision on <stage>" or the escalation card may
