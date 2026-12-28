@@ -179,6 +179,14 @@ defmodule Apiary.AccessKeys.EnrolmentCode do
   @spec hash(String.t()) :: <<_::256>>
   def hash(code) when is_binary(code), do: :crypto.hash(:sha256, code)
 
+  # login_hash/1 is the SHA-256 stored for a member's code that a log-in from the terminal
+  # made (`Apiary.AccessKeys.create_login_code/3`): of `login:` and the code. The hash is
+  # what marks the code: one of the account page is never found as one of a log-in, nor
+  # the reverse.
+  @doc false
+  @spec login_hash(String.t()) :: <<_::256>>
+  def login_hash(code) when is_binary(code), do: :crypto.hash(:sha256, "login:" <> code)
+
   @doc """
   outstanding?/2 says whether `code` may still be used at `now`: neither used, nor
   cancelled, nor expired.

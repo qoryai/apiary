@@ -37,7 +37,9 @@ defmodule Apiary.AccessKeys.AccessKey do
     field :allow_secrets, :boolean, default: false
     field :rate, :integer
     field :burst, :integer
-    field :arrived_by, Ecto.Enum, values: [:code, :browser]
+    # `:login` is a member key alone: it arrived by the code of a log-in from the terminal
+    # (`Apiary.AccessKeys.create_login_code/3`).
+    field :arrived_by, Ecto.Enum, values: [:code, :browser, :login]
     field :integrity_code, :binary, redact: true
     field :integrity_key_id, :string
 
@@ -66,6 +68,7 @@ defmodule Apiary.AccessKeys.AccessKey do
     |> validate_required([:label])
     |> validate_length(:label, min: 1, max: 80)
     |> Apiary.Names.validate_characters(:label)
+    # The index counts the keys that arrived by a log-in apart from the node's others.
     |> unique_constraint([:node_id, :label],
       name: :access_keys_node_label_index,
       error_key: :label,

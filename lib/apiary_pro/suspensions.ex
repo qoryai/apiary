@@ -188,6 +188,10 @@ defmodule ApiaryPro.Suspensions do
                      Repo.delete_all(
                        from t in UserToken, where: t.user_id == ^id and t.context == "session"
                      ),
+                   # The computers the person logged in from in the terminal log in again
+                   # once the account is active; their other member keys stay, refused
+                   # meanwhile.
+                   {:ok, _key_ids} <- Apiary.AccessKeys.revoke_login_keys(scope, user),
                    {:ok, _entry} <-
                      Audit.record(Repo, scope, :"instance.suspend_account", here, %{
                        before: %{suspended_at: nil},

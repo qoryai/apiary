@@ -72,6 +72,8 @@ defmodule Apiary.AccessKeys do
   @instance_kinds @installed_kinds ++ [:diagnostics]
   # The diagnostics keys the instance holds at once, not revoked.
   @diagnostics_key_limit 20
+  # How long the code of a log-in from the terminal works: `qory` redeems it at once.
+  @login_code_ttl_seconds 120
   # A code's own limit at enrolment, as `Apiary.Runs.RateLimit` counts it: requests a
   # second, and at once.
   @code_limit [rate: 1, burst: 5]
@@ -417,20 +419,8 @@ defmodule Apiary.AccessKeys do
   # `{:ok, {row, code}}`, the code in clear.
   defp insert_code(scope, recorder, node, attrs, details) do
     code = EnrolmentCode.generate(node.kind)
-    now = DateTime.utc_now()
-
-    changeset =
-      %EnrolmentCode{
-        id: Ecto.UUID.generate(),
-        organisation_id: node.organisation_id,
-        workspace_id: node.workspace_id,
-        node_id: node.id,
-        created_by_id: scope.user.id,
-        code_sha256: EnrolmentCode.hash(code),
-        expires_at: DateTime.add(now, code_ttl_minutes(), :minute)
-      }
-      |> EnrolmentCode.settings_changeset(attrs)
-      |> EnrolmentCode.put_integrity()
+    ttl = code_ttl_minutes() * 60
+    changeset = new_code(node, scope.user.id, EnrolmentCode.hash(code), ttl, attrs)
 
     with {:ok, row} <- Repo.insert(changeset),
          {:ok, _entry} <-
@@ -452,6 +442,22 @@ defmodule Apiary.AccessKeys do
            ) do
       {:ok, {row, code}}
     end
+  end
+
+  # The row of a new code of `node`, made by the person `maker_id`, found by `hash` and
+  # valid for `ttl` seconds.
+  defp new_code(node, maker_id, hash, ttl, attrs) do
+    %EnrolmentCode{
+      id: Ecto.UUID.generate(),
+      organisation_id: node.organisation_id,
+      workspace_id: node.workspace_id,
+      node_id: node.id,
+      created_by_id: maker_id,
+      code_sha256: hash,
+      expires_at: DateTime.add(DateTime.utc_now(), ttl, :second)
+    }
+    |> EnrolmentCode.settings_changeset(attrs)
+    |> EnrolmentCode.put_integrity()
   end
 
   defp entry_details(entry, details) when details == %{}, do: entry
@@ -764,6 +770,17 @@ defmodule Apiary.AccessKeys do
   # instance's organisation (`Apiary.Adapters.instance_scope/1`), with the member node's
   # public id, `mb_`, in its details. `Apiary.Access` gives the key no role.
 
+  # **A log-in from the terminal**, with the feature `member_sessions`, makes a member key
+  # too: its code (`create_login_code/3`) is stored under another hash than the account
+  # page's (`EnrolmentCode.login_hash/1`), and the key it brings has `arrived_by: :login`,
+  # which the database never lets change and the key's integrity code covers. The feature
+  # decides which of the two kinds counts (`member_arrival/0`): on, the keys of a log-in
+  # alone are verified, listed, counted and enrolled; off, the others alone. The keys of
+  # the other kind keep their rows, so they work again when the feature changes back. A
+  # change of the password, the account's deletion and an instance admin's revocation end
+  # both kinds; a suspension revokes the keys of a log-in (`revoke_login_keys/2`) and only
+  # pauses the others.
+
   # The member keys one person holds at once, not revoked.
   @member_key_limit 20
 
@@ -798,6 +815,7 @@ defmodule Apiary.AccessKeys do
         where: is_nil(n.organisation_id) and is_nil(n.workspace_id),
         where: is_nil(k.organisation_id) and is_nil(k.workspace_id),
         where: is_nil(k.revoked_at),
+        where: ^of_arrival(member_arrival()),
         order_by: [desc: k.inserted_at, desc: k.id],
         preload: [node: n]
     )
@@ -826,11 +844,16 @@ defmodule Apiary.AccessKeys do
   def create_member_code(%Scope{user: %Accounts.User{id: user_id}} = scope, attrs) do
     Repo.transact(fn ->
       with :ok <- secrets_on(),
+           :code <- member_arrival(),
            :ok <- signed_in_recently(scope, sudo: true),
            {:ok, _user} <- lock_member(user_id),
            {:ok, recorder} <- Adapters.instance_scope(scope),
            {:ok, node} <- lock_member_node(user_id) do
         insert_code(scope, recorder, node, attrs, %{node_id: node.public_id})
+      else
+        # A key is made by a log-in from the terminal instead.
+        :login -> {:error, :not_found}
+        {:error, reason} -> {:error, reason}
       end
     end)
     |> case do
@@ -840,6 +863,39 @@ defmodule Apiary.AccessKeys do
   end
 
   def create_member_code(%Scope{}, _attrs), do: {:error, :not_found}
+
+  # create_login_code/3 makes the enrolment code of a log-in from the terminal of the
+  # account `user_id`, for a key named `computer`, on an instance with the feature
+  # `member_sessions`: the caller has checked the password or the emailed code.
+  # `logged_in?` is asked of the account again once its row is locked `FOR SHARE`, so a
+  # change of the password, a suspension or the deletion that came first refuses the
+  # log-in, and one that comes later cancels the code. Then the person's member node is
+  # locked, made when they have none. The code works for 2 minutes and leaves no entry in
+  # the trail: the key it brings does.
+  #
+  # `{:ok, code}`, the code in clear, this once; or `{:error, :unauthorized}`, whatever the
+  # reason. It may be called inside a transaction, whose changes a refusal undoes.
+  @doc false
+  @spec create_login_code(Ecto.UUID.t(), String.t(), (%Accounts.User{} -> boolean)) ::
+          {:ok, String.t()} | {:error, :unauthorized}
+  def create_login_code(user_id, computer, logged_in?) when is_function(logged_in?, 1) do
+    Repo.transact(fn ->
+      with :login <- member_arrival(),
+           {:ok, user} <- lock_member(user_id),
+           true <- logged_in?.(user),
+           {:ok, node} <- lock_member_node(user_id),
+           code = EnrolmentCode.generate(:member),
+           hash = EnrolmentCode.login_hash(code),
+           {:ok, _row} <-
+             node
+             |> new_code(user_id, hash, @login_code_ttl_seconds, %{label_hint: computer})
+             |> Repo.insert() do
+        {:ok, code}
+      else
+        _refused -> {:error, :unauthorized}
+      end
+    end)
+  end
 
   @doc """
   revoke_member_key/2 revokes a member key, by its person or by an instance admin
@@ -896,7 +952,21 @@ defmodule Apiary.AccessKeys do
   """
   @spec revoke_member_keys(Scope.t(), %Accounts.User{}) ::
           {:ok, [String.t()]} | {:error, Ecto.Changeset.t()}
-  def revoke_member_keys(%Scope{} = recorder, %Accounts.User{id: user_id}) do
+  def revoke_member_keys(%Scope{} = recorder, %Accounts.User{id: user_id}),
+    do: revoke_keys_of_member(recorder, user_id, dynamic(true), true)
+
+  # revoke_login_keys/2 revokes the keys of a log-in from the terminal of `user`, as
+  # `revoke_member_keys/2` revokes every member key, for the account's suspension: the
+  # person logs in again once the account is active. Their other keys stay, refused while
+  # the account is suspended. With the feature `member_sessions`, their outstanding codes
+  # are cancelled too, all of them a log-in's or refused with the feature on.
+  @doc false
+  @spec revoke_login_keys(Scope.t(), %Accounts.User{}) ::
+          {:ok, [String.t()]} | {:error, Ecto.Changeset.t()}
+  def revoke_login_keys(%Scope{} = recorder, %Accounts.User{id: user_id}),
+    do: revoke_keys_of_member(recorder, user_id, of_arrival(:login), member_arrival() == :login)
+
+  defp revoke_keys_of_member(recorder, user_id, which, codes?) do
     case Repo.one(from n in member_node_query(user_id), lock: "FOR UPDATE") do
       nil ->
         {:ok, []}
@@ -906,12 +976,13 @@ defmodule Apiary.AccessKeys do
           Repo.all(
             from k in AccessKey,
               where: k.node_id == ^node.id and is_nil(k.revoked_at),
+              where: ^which,
               order_by: [asc: k.id],
               lock: "FOR UPDATE"
           )
 
         with {:ok, key_ids} <- revoke_each(recorder, node, keys, :revoked),
-             :ok <- cancel_codes(recorder, node, :instance) do
+             :ok <- if(codes?, do: cancel_codes(recorder, node, :instance), else: :ok) do
           {:ok, key_ids}
         end
     end
@@ -955,6 +1026,7 @@ defmodule Apiary.AccessKeys do
             where: is_nil(n.organisation_id) and is_nil(n.workspace_id),
             where: is_nil(k.organisation_id) and is_nil(k.workspace_id),
             where: is_nil(k.revoked_at),
+            where: ^of_arrival(member_arrival()),
             distinct: true,
             select: n.user_id
         )
@@ -986,14 +1058,18 @@ defmodule Apiary.AccessKeys do
     now = Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
     fingerprint = Keyword.get_lazy(opts, :fingerprint, &Apiary.SigningKey.fingerprint/0)
     code_limit = Keyword.merge(@code_limit, Keyword.get(opts, :code_limit, []))
+    # The kind of key made, and so the hash the code is looked up by: a code of the other
+    # kind is no code.
+    arrival = member_arrival()
 
     with true <- Enrolment.fresh?(request, now) || {:error, :unauthorized},
          true <- Enrolment.issued_under?(request, fingerprint) || {:error, :unauthorized},
          true <- EnrolmentCode.of_kind?(request.code_head, :member) || {:error, :unauthorized},
-         %EnrolmentCode{} = found <- find_code(request.code_head) || {:error, :unauthorized},
+         %EnrolmentCode{} = found <-
+           find_code(member_hash(request.code_head, arrival)) || {:error, :unauthorized},
          {:ok, {made, key}} <-
            Repo.transact(fn ->
-             redeem_member(found, request, now, Keyword.get(opts, :origin), code_limit)
+             redeem_member(found, arrival, request, now, Keyword.get(opts, :origin), code_limit)
            end) do
       # Announced once the transaction has committed, and only for a key made now.
       if made == :new, do: broadcast_enrolled(key)
@@ -1028,6 +1104,7 @@ defmodule Apiary.AccessKeys do
         where: is_nil(n.organisation_id) and is_nil(n.workspace_id),
         where: n.user_id == c.created_by_id and k.created_by_id == c.created_by_id,
         where: is_nil(u.deleted_at),
+        where: ^of_arrival(member_arrival()),
         select: {k, n, c, u}
       )
       |> Apiary.Edition.active_accounts(:account)
@@ -1046,6 +1123,16 @@ defmodule Apiary.AccessKeys do
   def fetch_member_key_for_verification(_key_id), do: :error
 
   defp secrets_on, do: if(Apiary.Features.on?(:secrets), do: :ok, else: {:error, :not_found})
+
+  # How the member keys that count arrived: by a log-in from the terminal with the feature
+  # `member_sessions`, else by a code of the account page.
+  defp member_arrival, do: if(Apiary.Features.on?(:member_sessions), do: :login, else: :code)
+
+  defp of_arrival(:login), do: dynamic([k], k.arrived_by == :login)
+  defp of_arrival(_other), do: dynamic([k], k.arrived_by != :login)
+
+  defp member_hash(code, :login), do: EnrolmentCode.login_hash(code)
+  defp member_hash(code, :code), do: EnrolmentCode.hash(code)
 
   defp member_node_query(user_id) do
     from n in Node,
@@ -1135,6 +1222,7 @@ defmodule Apiary.AccessKeys do
   defp redeem_member(
          %EnrolmentCode{organisation_id: nil, workspace_id: nil, created_by_id: maker_id} =
            found,
+         arrival,
          request,
          now,
          origin,
@@ -1153,7 +1241,8 @@ defmodule Apiary.AccessKeys do
          :ok <- within_code_limit(code, code_limit) do
       case state do
         :outstanding ->
-          with {:ok, key} <- enrol_new_member(code, node, request, public_key, now, origin),
+          with {:ok, key} <-
+                 enrol_new_member(code, arrival, node, request, public_key, now, origin),
                do: {:ok, {:new, key}}
 
         {:used, key} ->
@@ -1162,7 +1251,8 @@ defmodule Apiary.AccessKeys do
     end
   end
 
-  defp redeem_member(_found, _request, _now, _origin, _code_limit), do: {:error, :unauthorized}
+  defp redeem_member(_found, _arrival, _request, _now, _origin, _code_limit),
+    do: {:error, :unauthorized}
 
   defp or_unauthorized({:error, _reason}), do: {:error, :unauthorized}
   defp or_unauthorized(result), do: result
@@ -1181,12 +1271,15 @@ defmodule Apiary.AccessKeys do
     end
   end
 
-  # `enrol_new/6` for a member key, held to `member_key_limit/0`.
-  defp enrol_new_member(code, node, request, public_key, now, origin) do
+  # `enrol_new/6` for a member key, held to `member_key_limit/0`. The limit and the free
+  # name count the person's keys of the same arrival alone.
+  defp enrol_new_member(code, arrival, node, request, public_key, now, origin) do
     key_id = AccessKey.generate_key_id()
+    counted = of_arrival(arrival)
+    full? = held(node, counted) >= @member_key_limit
 
     with :ok <- enrolment_in_ledger(key_id, public_key, now),
-         :ok <- if(held(node) >= @member_key_limit, do: {:error, :key_limit}, else: :ok) do
+         :ok <- if(full?, do: {:error, :key_limit}, else: :ok) do
       changeset =
         %AccessKey{
           id: Ecto.UUID.generate(),
@@ -1195,12 +1288,14 @@ defmodule Apiary.AccessKeys do
           node_id: node.id,
           key_id: key_id,
           public_key: public_key,
-          arrived_by: :code,
+          arrived_by: arrival,
           enrolment_code_id: code.id,
           received_at: now,
           created_by_id: code.created_by_id
         }
-        |> AccessKey.changeset(%{label: enrolled_label(node, code.label_hint || request.name)})
+        |> AccessKey.changeset(%{
+          label: enrolled_label(node, code.label_hint || request.name, counted)
+        })
         |> AccessKey.put_integrity()
 
       with {:ok, added} <- Repo.insert(changeset),
@@ -1227,13 +1322,20 @@ defmodule Apiary.AccessKeys do
                    fingerprint: AccessKey.fingerprint(added),
                    arrived_by: added.arrived_by
                  },
-                 details: %{node_id: node.public_id, code_id: code.id}
+                 details: with_computer(%{node_id: node.public_id, code_id: code.id}, added)
                }
              ) do
         {:ok, added}
       end
     end
   end
+
+  # The details of an entry about a key that a log-in from the terminal made name the
+  # computer, the key's name: the entry of its end has no other member that does.
+  defp with_computer(details, %AccessKey{arrived_by: :login, label: label}),
+    do: Map.put(details, :computer, label)
+
+  defp with_computer(details, %AccessKey{}), do: details
 
   ## The codes of an adapter installed with Qory Apiary
   #
@@ -1649,7 +1751,8 @@ defmodule Apiary.AccessKeys do
 
     with true <- Enrolment.fresh?(request, now) || {:error, :unauthorized},
          true <- Enrolment.issued_under?(request, fingerprint) || {:error, :unauthorized},
-         %EnrolmentCode{} = found <- find_code(request.code_head) || {:error, :unauthorized},
+         %EnrolmentCode{} = found <-
+           find_code(EnrolmentCode.hash(request.code_head)) || {:error, :unauthorized},
          {:ok, {made, key}} <-
            Repo.transact(fn ->
              redeem(found, request, now, Keyword.get(opts, :origin), code_limit)
@@ -1759,7 +1862,7 @@ defmodule Apiary.AccessKeys do
   # The code by its SHA-256, of a workspace and an organisation in use, read without a
   # lock: its node is locked first, then the code again (`redeem/4`). A code without an
   # organisation, an adapter's, is the instance's: no organisation's state holds it.
-  defp find_code(head) do
+  defp find_code(hash) do
     in_use =
       from(o in Organisation, as: :organisation, select: o.id)
       |> Apiary.Edition.active_organisations(:organisation)
@@ -1767,7 +1870,7 @@ defmodule Apiary.AccessKeys do
     from(c in EnrolmentCode,
       left_join: w in assoc(c, :workspace),
       left_join: o in assoc(c, :organisation),
-      where: c.code_sha256 == ^EnrolmentCode.hash(head),
+      where: c.code_sha256 == ^hash,
       where: is_nil(w.deletion_marked_at) and is_nil(o.deletion_marked_at),
       where:
         (is_nil(c.organisation_id) and is_nil(c.workspace_id)) or
@@ -2057,12 +2160,14 @@ defmodule Apiary.AccessKeys do
   end
 
   # The label a key enrolled on `node` gets: `base`, or `base-2`, `base-3` and on, the
-  # first no key of the node in use has; the node is locked, so no other key takes it.
-  defp enrolled_label(%Node{id: node_id}, base) do
+  # first no key of the node in use has, of the keys `counted` names; the node is locked, so
+  # no other key takes it.
+  defp enrolled_label(%Node{id: node_id}, base, counted \\ dynamic(true)) do
     taken =
       Repo.all(
         from k in AccessKey,
           where: k.node_id == ^node_id and is_nil(k.revoked_at),
+          where: ^counted,
           select: k.label
       )
       |> MapSet.new()
@@ -2174,11 +2279,15 @@ defmodule Apiary.AccessKeys do
            Audit.record(Repo, scope, action, retired, %{
              before: %{revoked_at: nil},
              after: %{revoked_at: retired.revoked_at},
-             details: %{
-               fingerprint: AccessKey.fingerprint(retired),
-               reason: reason,
-               node_id: node.public_id
-             }
+             details:
+               with_computer(
+                 %{
+                   fingerprint: AccessKey.fingerprint(retired),
+                   reason: reason,
+                   node_id: node.public_id
+                 },
+                 retired
+               )
            }) do
       {:ok, retired}
     end
@@ -2306,11 +2415,13 @@ defmodule Apiary.AccessKeys do
   defp node_key_limit(%Node{kind: :diagnostics}), do: @diagnostics_key_limit
   defp node_key_limit(%Node{}), do: @key_limit
 
-  # The keys `node` holds, not revoked: read under its lock by whoever holds it.
-  defp held(%Node{id: node_id}) do
+  # The keys `node` holds, not revoked, of those `counted` names: read under its lock by
+  # whoever holds it.
+  defp held(%Node{id: node_id}, counted \\ dynamic(true)) do
     Repo.one(
       from k in AccessKey,
         where: k.node_id == ^node_id and is_nil(k.revoked_at),
+        where: ^counted,
         select: count(k.id)
     )
   end
