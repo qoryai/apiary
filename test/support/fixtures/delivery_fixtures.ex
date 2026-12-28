@@ -9,7 +9,9 @@ defmodule Apiary.DeliveryFixtures do
 
   alias Apiary.Artifacts.{Artifact, Version}
   alias Apiary.ChangeRequests.ChangeRequest
+  alias Apiary.Dispatches.DispatchRun
   alias Apiary.Repo
+  alias Apiary.WorkItems.WorkItem
 
   @doc "An artifact of `type` and `name` on `work_item`."
   def artifact_fixture(work_item, type, name) do
@@ -117,5 +119,40 @@ defmodule Apiary.DeliveryFixtures do
         attrs
       )
     )
+  end
+
+  @doc """
+  Makes `dispatch_run` name a change request that no run opened, with a comment that a
+  member started the run with: the change request and the comment's record.
+  """
+  def named_comment_fixture(%DispatchRun{} = dispatch_run) do
+    work_item = Repo.get!(WorkItem, dispatch_run.work_item_id)
+    change_request = seen_change_request_fixture(work_item.organisation_id)
+
+    {1, _rows} =
+      Repo.update_all(from(r in DispatchRun, where: r.id == ^dispatch_run.id),
+        set: [named_change_request_id: change_request.id]
+      )
+
+    now = DateTime.utc_now()
+
+    comment =
+      Repo.insert!(%Apiary.Facts.Fact{
+        organisation_id: work_item.organisation_id,
+        change_request_id: change_request.id,
+        kind: "change.review_commented",
+        key: "c1",
+        state: :open,
+        summary: "A comment.",
+        comment_author_name: "Riley Example",
+        comment_text: "Round the tax too.",
+        comment_url: "https://forge.example.com/acme/shop/pull/1#comment-1",
+        reported_at: now,
+        acted_at: now,
+        acted_work_item_id: work_item.id,
+        acted_dispatch_run_id: dispatch_run.id
+      })
+
+    {change_request, comment}
   end
 end

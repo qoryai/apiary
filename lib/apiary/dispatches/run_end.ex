@@ -50,7 +50,8 @@ defmodule Apiary.Dispatches.RunEnd do
   # or it went silent, `timed_out` when nothing ended it by its backstop. Its run of the
   # queue and its dispatch end `lost` either way. Such a run its exit ends, `run_ended`,
   # records its last build's failure there too when the exit is `lost`, or `failed` with
-  # one of the reasons of a build (`@build_failures`), as that state; any other
+  # one of the reasons of a build (`@build_failures`), as that state, or, where an image
+  # still serves its target, `cancelled` with `timeout`, as `timed_out`; any other
   # exit records no failure, and the next claim gives the build to a waiting run. Nor does
   # any end of a run whose build was over before it (`build_over_at`), or that stored a
   # report of its image before it, which the end then records (`reported/4`), or sets
@@ -59,9 +60,12 @@ defmodule Apiary.Dispatches.RunEnd do
   # says: after the first loss of the collection's `environment_ref` (`lost`) they wait,
   # and the next claim gives the build to one of
   # them; a failure (`failed` or `timed_out`) or a second loss ends the runs of that
-  # architecture held on it `build_failed`, with the outcome `error`, unless a record of
-  # the target for that architecture keeps an image that serves them. A
-  # run whose ref is older than the record's image's records no failure
+  # architecture held on it `build_failed`, with the outcome `error`. Where a record of
+  # the target for that architecture keeps an image that serves, as while an image a week
+  # old is built again, no run is held on the build: in the same transaction, the next run
+  # of the take in is queued as after a missing image (below), with no attempt lost, and
+  # takes that image; a run a member cancelled, or that came from such a requeue, ends with
+  # none. A run whose ref is older than the record's image's records no failure
   # (`Apiary.Environments.newer_build?/2`, asked under the record's lock), and ends all
   # the same; so does a run whose reported image is the record's
   # (`Apiary.Environments.built_by?/2`, `Apiary.Dispatches.Built`), as its build is the
@@ -1111,12 +1115,14 @@ defmodule Apiary.Dispatches.RunEnd do
   # A run that builds, lost: its build failed, `lost` at its run key's `attach_by`, never
   # attached, once its machine stopped before it redeemed the run's code, or once silent,
   # else `timed_out` at its backstop. Such a run its exit ended: its build failed,
-  # `failed` for a `failed` exit with a reason of a build, `lost` for a `lost` exit; any
-  # other exit records nothing. The last good build kept either way; the runs held on the
+  # `failed` for a `failed` exit with a reason of a build, `lost` for a `lost` exit, and
+  # `timed_out` for a `cancelled` exit with `timeout` where an image serves (`failure/4`);
+  # any other exit records nothing. The last good build kept either way; the runs held on the
   # build go on as `Apiary.Environments.build_failed/6` says. A run whose ref is older
   # than the record's image's, or whose reported image is the record's, records nothing,
   # and so does a run whose build was over before its end (`build_over_at`): its end is
-  # its work's, and the runs that waited on it were let go then.
+  # its work's, and the runs that waited on it were let go then. Where an image still
+  # serves the target, the run is queued again and takes it (the moduledoc).
   defp build_ended(_held, %DispatchRun{build_over_at: %DateTime{}}, _cause, %Run{}, _now),
     do: []
 
@@ -1128,7 +1134,9 @@ defmodule Apiary.Dispatches.RunEnd do
          now
        )
        when cause in [:lost, :run_ended] do
-    case failure(cause, run, now) do
+    serves? = Environments.image_serves?(dispatch_run, collections)
+
+    case failure(cause, run, now, serves?) do
       nil ->
         []
 
@@ -1140,7 +1148,17 @@ defmodule Apiary.Dispatches.RunEnd do
           :ok = Environments.record_end_failure(record, failure, now)
           held = %{record | failure_cause: failure}
 
-          Environments.build_failed(held, dispatch_run, failure, collections, work_item_ids, now)
+          if serves?,
+            do: requeue_for_image(dispatch_run, run),
+            else:
+              Environments.build_failed(
+                held,
+                dispatch_run,
+                failure,
+                collections,
+                work_item_ids,
+                now
+              )
         end
     end
   end
@@ -1172,15 +1190,21 @@ defmodule Apiary.Dispatches.RunEnd do
 
   # A build fails by the run's exit, `failed` with one of the reasons of a build
   # (`@build_failures`), or `lost`; any other exit leaves the build as it was, and the
-  # next claim gives a waiting run the build.
-  defp failure(:run_ended, %Run{exit_state: "failed", exit_reason: reason}, _now)
+  # next claim gives a waiting run the build. Where an image serves the target, an exit
+  # `cancelled` with `timeout` fails it too, `timed_out`: qory ends so a run whose build
+  # passed its limit, and each next claim would give a run the same build.
+  defp failure(:run_ended, %Run{exit_state: "failed", exit_reason: reason}, _now, _serves?)
        when reason in @build_failures,
        do: :failed
 
-  defp failure(:run_ended, %Run{exit_state: "lost"}, _now), do: :lost
-  defp failure(:run_ended, _run, _now), do: nil
+  defp failure(:run_ended, %Run{exit_state: "lost"}, _now, _serves?), do: :lost
 
-  defp failure(:lost, run, now),
+  defp failure(:run_ended, %Run{exit_state: "cancelled", exit_reason: "timeout"}, _now, true),
+    do: :timed_out
+
+  defp failure(:run_ended, _run, _now, _serves?), do: nil
+
+  defp failure(:lost, run, now, _serves?),
     do:
       if(stopped?(run) or unattached_past?(run, now) or silent?(run, now),
         do: :lost,

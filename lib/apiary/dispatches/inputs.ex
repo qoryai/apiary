@@ -10,7 +10,8 @@ defmodule Apiary.Dispatches.Inputs do
   #   - `work_item`: its public id, its number and its address (`Apiary.WorkItems.stable_url/1`);
   #   - `run`: the run's `attempt`, counted over the runs of its take in that started: a
   #     run that ended before it started because its image was missing from the registry,
-  #     and was queued again (`Apiary.Dispatches.requeue_for_image/1`), does not count,
+  #     or its build failed while an image still served, and was queued again
+  #     (`Apiary.Dispatches.requeue_for_image/1`), does not count,
   #     and neither does a run that continues a paused run
   #     (`Apiary.Dispatches.requeue_for_pause/2`). Each such run raises the take in's
   #     attempt by one in Qory Apiary, so the input gives it less the take in's requeues

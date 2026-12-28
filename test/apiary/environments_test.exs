@@ -1181,7 +1181,7 @@ defmodule Apiary.EnvironmentsTest do
     defp image(ctx, n), do: registry_image(ctx.scope.organisation.id, String.duplicate(n, 64))
 
     defp built!(ctx, collection, n, minutes, attrs \\ %{}) do
-      at = DateTime.add(~U[2026-10-15 12:00:00.000000Z], minutes, :minute)
+      at = DateTime.add(DateTime.utc_now(), minutes - 60, :minute)
 
       Repo.insert!(
         record(

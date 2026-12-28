@@ -224,6 +224,21 @@ defmodule Apiary.Facts.Comments do
   end
 
   @doc """
+  Moves the comments that went with the run `ended` to `next`, the run queued in its place
+  as `ended` ended before a session of it read them
+  (`Apiary.Dispatches.requeue_for_image/1`).
+  """
+  @spec go_on(DispatchRun.t(), DispatchRun.t()) :: :ok
+  def go_on(%DispatchRun{id: ended_id}, %DispatchRun{id: next_id}) do
+    Repo.update_all(
+      from(f in Fact, where: f.kind == @kind and f.acted_dispatch_run_id == ^ended_id),
+      set: [acted_dispatch_run_id: next_id]
+    )
+
+    :ok
+  end
+
+  @doc """
   Takes off the comments of the change request `id` every mark whose Start a run waits,
   as the change request folds into another (`Apiary.ChangeRequests`): its comments are
   then that one's, and no run names it.

@@ -280,18 +280,17 @@ defmodule Apiary.Dispatches.WritableChangesTest do
       refute Map.has_key?(documents, "change_requests")
     end
 
-    test "have the list for a run that continues it once it paused, and not for its image",
+    test "have the list for a run queued again for its image, or that continues it once it paused",
          ctx do
       row = seen!(ctx)
       named = queued!(ctx, row)
       {_run, _documents} = documents!(ctx, named)
 
-      # The run requeued for its missing image names none.
       {:error, :undone} =
         Repo.transact(fn ->
           {:ok, again} = Repo.get!(DispatchRun, named.id) |> ended!() |> requeued()
           assert again.image_requeue
-          assert again.named_change_request_id == nil
+          assert again.named_change_request_id == row.id
           {:error, :undone}
         end)
 

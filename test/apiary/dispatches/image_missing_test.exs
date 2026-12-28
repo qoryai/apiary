@@ -20,6 +20,7 @@ defmodule Apiary.Dispatches.ImageMissingTest do
   alias Apiary.Dispatches.{DispatchRun, Inputs, RunEnd}
   alias Apiary.Environments
   alias Apiary.Environments.Record
+  alias Apiary.Facts.Comments
   alias Apiary.Runs.{Liveness, Projector, Run}
   alias Apiary.WorkItems.WorkItem
 
@@ -188,6 +189,23 @@ defmodule Apiary.Dispatches.ImageMissingTest do
     assert_claim_builds(ctx, requeued)
   end
 
+  test "the next attempt keeps the change request a member named for the run, and reads its comments",
+       ctx do
+    %{dispatch_run: dispatch_run, run: run} =
+      handed_over_fixture(ctx.scope, ctx.key, ctx.given)
+
+    {change_request, comment} = Apiary.DeliveryFixtures.named_comment_fixture(dispatch_run)
+    exit!(run, @missing)
+
+    requeued = run_of(dispatch_run.work_item_id, 2)
+    assert requeued.named_change_request_id == change_request.id
+    assert Repo.reload!(comment).acted_dispatch_run_id == requeued.id
+
+    work_item = Repo.get!(WorkItem, dispatch_run.work_item_id)
+    assert [%{note: "Round the tax too."}] = Comments.named_notes(work_item, requeued)
+    assert Comments.named_notes(work_item, Repo.reload!(dispatch_run)) == []
+  end
+
   # Forager's other image codes: a build or a new run pulls from the same registry, so
   # the image stays in its record and nothing is built or queued again.
   for code <- ~w(image_access_denied image_rate_limited image_registry_unreachable) do
@@ -319,8 +337,8 @@ defmodule Apiary.Dispatches.ImageMissingTest do
       Repo.transact(fn -> Dispatches.queue_next(work_item, dispatch_run.take_in) end)
 
     # Explore has no loop: the next run's `of` is its attempt plus the runs left of the
-    # three its entry may have, which count the requeued run (`Apiary.Stages`).
-    assert %DispatchRun{attempt: 3, of: 3, image_requeue: false} = next
+    # three its entry may have, which do not count the requeued run (`Apiary.Stages`).
+    assert %DispatchRun{attempt: 3, of: 4, image_requeue: false} = next
     assert input!(next)["run"] == %{"attempt" => 2}
   end
 

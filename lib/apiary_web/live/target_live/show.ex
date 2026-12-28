@@ -1013,8 +1013,8 @@ defmodule ApiaryWeb.TargetLive.Show do
   defp failure_words(:lost), do: gettext("The last build was lost before it finished.")
   defp failure_words(:failed), do: gettext("The last build failed.")
 
-  # A build past its backstop: the run's sessions and the build's allowance, which the
-  # record keeps no time of.
+  # A build past its limit, or its run past its backstop: the run's sessions and the build's
+  # allowance, which the record keeps no time of.
   defp failure_words(:timed_out),
     do: gettext("The last build failed: the run that built it ran out of time.")
 

@@ -37,8 +37,9 @@ defmodule Apiary.Dispatches.DispatchRun do
   # Each has ended; the lists and pages still read them.
   #
   # `image_requeue` is true for a run queued after the run before it in its take in
-  # ended by an exit that found its image missing from the registry, with one more
-  # attempt in its take in (`Apiary.Dispatches.RunEnd`); false for any other.
+  # ended by an exit that found its image missing from the registry, or by a failed build
+  # of an image that still serves, with one more attempt in its take in
+  # (`Apiary.Dispatches.RunEnd`); false for any other.
   #
   # `state` is `:waiting`, `:claimed`, `:handed_over` or `:ended`. An ended run has its
   # end cause, `end_cause`, and only an ended one has it (`end_causes/0`). `end_detail` is

@@ -6,9 +6,10 @@ defmodule Apiary.Dispatches.BuildInRunTest do
   # failure ends them `build_failed`; a first loss lets the next claim give the build to
   # one of them. A run's build is over once its report is recorded, or at its first
   # session start with no report stored, and the runs held on it are let go then, while it
-  # goes on. No run of the step `prebuild` is queued. The image, its build and the runs
-  # held on it are per CPU architecture of the run's machine, as its claim wrote it: the
-  # pools of one architecture share them.
+  # goes on. An image a week old is built again by the next run, while it serves the
+  # others and that run too after a failed build. No run of the step `prebuild` is queued.
+  # The image, its build and the runs held on it are per CPU architecture of the run's
+  # machine, as its claim wrote it: the pools of one architecture share them.
   use Apiary.DataCase, async: true
 
   import Ecto.Query, only: [from: 2]
@@ -373,6 +374,242 @@ defmodule Apiary.Dispatches.BuildInRunTest do
 
       assert %DispatchRun{state: :ended, end_cause: :build_failed} = Repo.reload!(third)
       assert prebuilds() == 0
+    end
+  end
+
+  describe "an image a week old" do
+    # A build of a fresh collection recorded `days` days ago, by a run that then ended.
+    defp aged!(ctx, days) do
+      build = build_handed_over!(ctx.scope, ctx.place.key)
+      _run = attach!(ctx, build)
+      report!(ctx, build)
+      exit!(ctx, build, %{"state" => "succeeded", "exit_code" => 0})
+      at = DateTime.add(DateTime.utc_now(), -days, :day)
+
+      {1, _rows} =
+        Repo.update_all(from(r in Record, where: r.id == ^record!(ctx, build).id),
+          set: [built_at: at, built_queued_at: at]
+        )
+
+      build
+    end
+
+    defp next_run!(ctx, build), do: queued(target_work_item!(ctx.scope, build.collection))
+
+    # The build that the next claim gives: it must take `queued` and give it the build.
+    defp taken_build!(ctx, %DispatchRun{id: id}, build) do
+      %{run: run, registered: registered, run_code: code} = dispatched!(ctx.place.key)
+      assert {run.id, DispatchRun.builds?(run)} == {id, true}
+      assert registered.configured_image == nil
+      %{build | dispatch_run: run, run: registered, run_code: code}
+    end
+
+    # The next claim must take the run of the queue `id` and give it the image of `build`,
+    # with no build.
+    defp assert_takes_image(ctx, id, build) do
+      assert {:ok, %{run: %DispatchRun{id: ^id}, registered: registered}} = claim!(ctx)
+      refute DispatchRun.builds?(Repo.get!(DispatchRun, id))
+
+      assert Repo.get!(Run, registered.id).configured_image ==
+               destination_image(build.run, @digest)
+    end
+
+    defp fail!(ctx, build, reason \\ "build_commands_failed", state \\ "failed") do
+      _run = attach!(ctx, build)
+      exit!(ctx, build, %{"state" => state, "reason" => reason, "exit_code" => 1})
+    end
+
+    defp runs_of(%DispatchRun{work_item_id: id}),
+      do:
+        Repo.all(from r in DispatchRun, where: r.work_item_id == ^id, order_by: [asc: r.attempt])
+
+    test "is built again by the next run, while the others take the old one at once", ctx do
+      old = aged!(ctx, 8)
+      first = next_run!(ctx, old)
+      second = next_run!(ctx, old)
+      third = next_run!(ctx, old)
+
+      again = taken_build!(ctx, first, old)
+      refute held?(ctx, second)
+      assert Waiting.reason(Repo.reload!(second)) |> elem(0) != :image
+      assert_takes_image(ctx, second.id, old)
+
+      _run = attach!(ctx, again)
+      new = String.duplicate("5e2d", 16)
+
+      deliver!(ctx, again, 5, "run.built", %{
+        "image" => destination_image(again.run, new),
+        "size" => 734_003_200,
+        "commit" => String.duplicate("4e1c9b0a", 5),
+        "environment_ref" => "env-1"
+      })
+
+      assert {:ok, %{run: %DispatchRun{id: id}, registered: registered}} = claim!(ctx)
+      assert id == third.id
+      refute DispatchRun.builds?(Repo.get!(DispatchRun, id))
+      assert Repo.get!(Run, registered.id).configured_image == destination_image(again.run, new)
+    end
+
+    test "is not built again before it is 7 days old", ctx do
+      old = aged!(ctx, 6)
+      assert_takes_image(ctx, next_run!(ctx, old).id, old)
+    end
+
+    test "a claim with no prebuild image gives the old one", ctx do
+      old = aged!(ctx, 8)
+      queued = next_run!(ctx, old)
+      :ok = walks_resolved!()
+
+      assert {:ok, %{run: %DispatchRun{id: id}, registered: registered}} =
+               Dispatches.claim(ctx.place.key, Dispatches.now(), "", nil, nil)
+
+      assert id == queued.id
+      refute DispatchRun.builds?(Repo.get!(DispatchRun, id))
+      assert Repo.get!(Run, registered.id).configured_image == destination_image(old.run, @digest)
+    end
+
+    for {name, state, reason, cause} <- [
+          {"failed", "failed", "build_commands_failed", :failed},
+          {"lost", "lost", "session_lost", :lost},
+          {"timed-out", "cancelled", "timeout", :timed_out}
+        ] do
+      test "a #{name} build queues its run again once, which takes the old image; no new build within a day, one after it",
+           ctx do
+        old = aged!(ctx, 8)
+        first = next_run!(ctx, old)
+        waiting = next_run!(ctx, old)
+        fail!(ctx, taken_build!(ctx, first, old), unquote(reason), unquote(state))
+
+        # No attempt is lost, and the image and the failure are both on the record.
+        assert [
+                 %DispatchRun{attempt: 1, of: of, state: :ended},
+                 %DispatchRun{attempt: 2, state: :waiting, image_requeue: true} = requeued
+               ] = runs_of(first)
+
+        assert requeued.of == of + 1
+        assert Dispatches.take_in_run?(%{requeued | explore: true})
+
+        assert %Record{failure_cause: unquote(cause), lost_ref: nil, image: image} =
+                 record!(ctx, old)
+
+        assert image == destination_image(old.run, @digest)
+        assert %DispatchRun{state: :waiting} = Repo.reload!(waiting)
+
+        assert %{arches: [%{serves: :image, failure: unquote(cause), running: false} | _]} =
+                 Environments.section(ctx.scope, Repo.get!(Apiary.Runs.Target, first.target_id))
+
+        assert_takes_image(ctx, waiting.id, old)
+        assert_takes_image(ctx, requeued.id, old)
+
+        # A day later.
+        {1, _rows} =
+          Repo.update_all(from(r in Record, where: r.id == ^record!(ctx, old).id),
+            set: [failed_at: DateTime.add(DateTime.utc_now(), -25, :hour)]
+          )
+
+        _build = taken_build!(ctx, next_run!(ctx, old), old)
+      end
+    end
+
+    test "a build that ends with no failure of a build waits for no day", ctx do
+      old = aged!(ctx, 8)
+      first = next_run!(ctx, old)
+      build = taken_build!(ctx, first, old)
+      _run = attach!(ctx, build)
+      exit!(ctx, build, %{"state" => "cancelled", "reason" => "stopped"})
+
+      assert [%DispatchRun{state: :ended}] = runs_of(first)
+      assert %Record{failed_at: nil} = record!(ctx, old)
+      _build = taken_build!(ctx, next_run!(ctx, old), old)
+    end
+
+    test "a first build past its limit records no failure and queues no run", ctx do
+      build = build_handed_over!(ctx.scope, ctx.place.key)
+      fail!(ctx, build, "timeout", "cancelled")
+
+      assert [%DispatchRun{state: :ended}] = runs_of(build.dispatch_run)
+      assert %Record{failed_at: nil, image: nil} = record!(ctx, build)
+    end
+
+    test "the run queued again keeps the change request a member named, and its comments", ctx do
+      old = aged!(ctx, 8)
+      first = next_run!(ctx, old)
+      build = taken_build!(ctx, first, old)
+      {change_request, comment} = Apiary.DeliveryFixtures.named_comment_fixture(first)
+      fail!(ctx, build)
+
+      assert [_first, %DispatchRun{} = requeued] = runs_of(first)
+      assert requeued.named_change_request_id == change_request.id
+      assert Repo.reload!(comment).acted_dispatch_run_id == requeued.id
+    end
+
+    test "a failed build of a run a member cancelled queues no run", ctx do
+      old = aged!(ctx, 8)
+      first = next_run!(ctx, old)
+      build = taken_build!(ctx, first, old)
+
+      {1, _rows} =
+        Repo.update_all(from(r in Run, where: r.id == ^build.run.id),
+          set: [cancel_requested_at: DateTime.utc_now()]
+        )
+
+      fail!(ctx, build)
+      assert [%DispatchRun{state: :ended}] = runs_of(first)
+    end
+
+    test "a failed build whose image the registry lost meanwhile fails as one with no image",
+         ctx do
+      old = aged!(ctx, 8)
+      first = next_run!(ctx, old)
+      build = taken_build!(ctx, first, old)
+
+      {:ok, :ok} =
+        Repo.transact(fn ->
+          {:ok, Environments.forget_image([record!(ctx, old)], [], DateTime.utc_now())}
+        end)
+
+      held = next_run!(ctx, old)
+      assert held?(ctx, held)
+      fail!(ctx, build)
+
+      assert [%DispatchRun{state: :ended}] = runs_of(first)
+      assert %DispatchRun{end_cause: :build_failed} = Repo.reload!(held)
+    end
+
+    test "a run queued again for its image, or one that continues another, takes the old one",
+         ctx do
+      old = aged!(ctx, 8)
+
+      for change <- [
+            [image_requeue: true, attempt: 2, of: 4],
+            [continues_id: old.dispatch_run.id]
+          ] do
+        queued = next_run!(ctx, old)
+
+        {1, _rows} =
+          Repo.update_all(from(r in DispatchRun, where: r.id == ^queued.id), set: change)
+
+        assert_takes_image(ctx, queued.id, old)
+      end
+    end
+
+    @tag needs: [:factory, :registry, :workflow_model]
+    test "a failed build is no failure of the stage: its work item waits for the next run", ctx do
+      old = aged!(ctx, 8)
+      first = next_run!(ctx, old)
+      fail!(ctx, taken_build!(ctx, first, old))
+
+      refute Repo.get_by(Apiary.Stages.Escalation, work_item_id: first.work_item_id)
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, first.work_item_id))
+      assert work_item.stage_state == :running
+
+      explore = Apiary.WorkItems.ExploreView.explore(work_item, Dispatches.now())
+      assert {explore.status, explore.run.attempt, explore.run.build} == {:queued, 2, nil}
+
+      # The run queued again reads as the process's: its image was not missing.
+      assert {:ok, %{run: %DispatchRun{}, registered: registered}} = claim!(ctx)
+      run = Repo.get!(Run, registered.id)
+      assert %{started_by: :process} = Apiary.Runs.ListFacts.of(ctx.scope, [run])[run.id]
     end
   end
 
