@@ -10021,6 +10021,51 @@ defmodule Apiary.Stages.SharedRunTest do
       assert [%{stage_state: :running}] = process_rows(work_item, @fix_a)
     end
 
+    # The card of `view` has the count of the answers and Send, and is the bar of a small
+    # window, with the questions folded.
+    defp answers_on_card(view) do
+      import Phoenix.LiveViewTest
+      assert has_element?(view, "#work-item-feedback.q-fb-bar")
+      assert has_element?(view, "#work-item-feedback-answered", "0 of 1 answered")
+      assert has_element?(view, "#work-item-feedback-send")
+      assert has_element?(view, "#work-item-feedback-fold", "Questions")
+      assert has_element?(view, "#work-item-feedback-more #work-item-feedback-questions a")
+    end
+
+    test "at a last stage with no workflow, the card has the count and Send for another " <>
+           "process's question on each tab, and the Questions tab its form",
+         %{scope: scope} do
+      work_item = asked_at_release!(scope)
+      view = on_tab!(scope, work_item, "questions")
+      assert Phoenix.LiveViewTest.has_element?(view, "#work-item-questions-open-form")
+      answers_on_card(view)
+      answers_on_card(on_tab!(scope, work_item))
+    end
+
+    test "while the stage is escalated, another process's question has its form, the count and " <>
+           "Send, and the stage waits on",
+         %{scope: scope} do
+      event = %{"event" => "change.checks_failed"}
+      ctx = at_build_v2!(scope, [side(@fix_a, @fix_a_stage, "Fix checks", "fix-checks", event)])
+      %{work_item: work_item, run: run} = ctx
+      checks_failed!(ctx, "9a8b7c6d5e4f")
+      asks!(scope, ctx, "fix-checks", ["Which check failed?"])
+      assert {:session, %{workflow: "implement-changes"}} = before_first(run)
+      :ok = verdict!(run, "escalate")
+      assert report(run, 1) == :end
+      exited!(run, Repo.reload!(ctx.registered))
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = reload(work_item)
+
+      view = on_tab!(scope, work_item, "stages/#{@build}")
+      assert Phoenix.LiveViewTest.has_element?(view, "form[id$='questions-open-form']")
+      answers_on_card(view)
+      assert Phoenix.LiveViewTest.has_element?(view, "#work-item-needs")
+
+      send_on_card!(scope, work_item, %{"Which check failed?" => "The unit tests."})
+      assert [%{stage_state: :running}] = process_rows(work_item, @fix_a)
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = reload(work_item)
+    end
+
     test "at a gate, a member who may not answer sees another process's question as text", %{
       scope: scope
     } do

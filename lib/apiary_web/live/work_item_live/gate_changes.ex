@@ -1,19 +1,16 @@
 defmodule ApiaryWeb.WorkItemLive.GateChanges do
-  # A version that a run stored on a person's request, as the work item page shows it
-  # until an approval lists it (`Apiary.Stages.unapproved_changes/2`): the mark "Changed
-  # on your request" on the version's line of the gate card and on its frame's caption,
-  # and, for acceptance criteria, each changed, added or removed criterion with its
-  # earlier and its new text and check, under one line with the next step, and, for a demo
-  # script, its title and steps under its line (`VerifyTab.scenario_steps/1`), so a person
-  # approves without opening another page.
+  # What runs changed before an approval, as the work item page shows it: the mark "Changed
+  # on your request" on a version that a run stored on a person's request, until an approval
+  # lists it (`Apiary.Stages.unapproved_changes/2`), and, for acceptance criteria, each
+  # changed, added or removed criterion with its mark and its changed words, which the tab of
+  # the stage that waits shows in the criterion's row (`ApiaryWeb.WorkItemLive.GateReading`).
   #
-  # The words that depend on the reader are decided when the page is drawn: "your request"
+  # The words that depend on the reader are decided when the page is read: "your request"
   # for the person who wrote the note, "sam's request" for anyone else, "a member's
   # request" where the writer's account is gone. A change after a member's answer to a
   # question reads "your answer", "sam's answer" or "a member's answer", and one after
   # the comment of Run another round "your comment", "sam's comment" or "a member's
-  # comment". The line with the next step contains only the controls that the gate card
-  # shows (`ApiaryWeb.WorkItemLive.StageComponents`).
+  # comment".
   #
   # The module reference leaves out this module of the `factory` feature.
   @moduledoc false
@@ -73,10 +70,8 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   # compare/2 is what changed between two acceptance criteria documents, each read as
   # `Apiary.Artifacts.Verification.criteria/1` reads one: `earlier`, the version approved
   # before the change, and `new`, the changed version. Each criterion is compared by its
-  # id. `{:ok, %{changes:, unchanged:}}`: `changes` is each changed, added or removed
-  # criterion in the order of `new`, and `unchanged` the id of each criterion with the same
-  # text, check and removal in both, in that order. A change is `%{id:, kind:, earlier:,
-  # new:, earlier_check:, new_check:, reason:}`:
+  # id. `{:ok, changes}`: each changed, added or removed criterion in the order of `new`. A
+  # change is `%{id:, kind:, earlier:, new:, earlier_check:, new_check:, reason:}`:
   #
   #   * `:text`: the text differs; `earlier` and `new` are the two texts, and where the
   #     check differs too, `earlier_check` and `new_check` are the two checks.
@@ -90,30 +85,23 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   # page has no text for: a criterion that `new` leaves out, a removed criterion that is
   # live again or whose removal changed, a criterion added as removed, and a check that is
   # empty where it differs.
-  @spec compare(map | nil, map | nil) :: {:ok, map} | :none
+  @spec compare(map | nil, map | nil) :: {:ok, [map]} | :none
   def compare(%{criteria: earlier}, %{criteria: new}) do
     before = Map.new(earlier, &{&1.id, &1})
     ids = MapSet.new(new, & &1.id)
 
-    rows = Enum.map(new, &{&1.id, row(before[&1.id], &1)})
+    rows = Enum.map(new, &row(before[&1.id], &1))
 
     cond do
       map_size(before) != length(earlier) or MapSet.size(ids) != length(new) -> :none
       Enum.any?(earlier, &(not MapSet.member?(ids, &1.id))) -> :none
-      Enum.any?(rows, &(elem(&1, 1) == :none)) -> :none
-      Enum.all?(rows, &(elem(&1, 1) == :unchanged)) -> :none
-      true -> {:ok, split(rows)}
+      :none in rows -> :none
+      Enum.all?(rows, &(&1 == :unchanged)) -> :none
+      true -> {:ok, Enum.reject(rows, &(&1 == :unchanged))}
     end
   end
 
   def compare(_earlier, _new), do: :none
-
-  defp split(rows) do
-    %{
-      changes: for({_id, %{} = change} <- rows, do: change),
-      unchanged: for({id, :unchanged} <- rows, do: id)
-    }
-  end
 
   # One criterion of the new version against the criterion with its id in the earlier
   # version, nil for none.
@@ -169,176 +157,212 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
     )
   end
 
-  ## The lines
+  @doc false
+  # marked/1 is the changes between the first and the last of `versions`, the versions of one
+  # acceptance criteria artifact from the approved one on, oldest first, each `{criteria,
+  # mark}`: its document as `compare/2` takes it and the mark of what it changed (`mark/2`,
+  # `by_qory/0`). A change is `compare/2`'s with `mark`, that of the last version that changed
+  # the criterion, and what a row shows (`words/2`): `text`, and `check`, nil where the check
+  # is not part of the change. `[]` where the page shows no change (`compare/2`'s `:none`).
+  @spec marked([{map | nil, String.t() | nil}]) :: [map]
+  def marked([{approved, _mark} | _later] = versions) do
+    read = Enum.reject(versions, &is_nil(elem(&1, 0)))
+
+    with [_, _ | _] <- read,
+         {:ok, changes} <- compare(approved, read |> List.last() |> elem(0)) do
+      steps = Enum.chunk_every(read, 2, 1, :discard)
+
+      for change <- changes do
+        Map.merge(change, %{
+          mark: last_mark(steps, change.id),
+          text: text_words(change),
+          check: check_words(change)
+        })
+      end
+    else
+      _none -> []
+    end
+  end
+
+  def marked([]), do: []
 
   @doc false
-  # action/3 is the line above the changes for a reader who may decide: "Check that these 3
-  # changes to the acceptance criteria match your request." `of` is what asked for the changes
-  # (`of/1`): "your answer" for an answer, "your comment" for a comment, "your request" for
-  # any other note. `count` is the number of changes and `whose` who asked for them.
-  @spec action(of, whose, pos_integer) :: term
-  def action(:answer, :you, count) do
-    ngettext(
-      "Check that this change to the acceptance criteria matches your answer.",
-      "Check that these %{number} changes to the acceptance criteria match your answer.",
-      count,
-      number: Format.number(count)
-    )
+  # by_qory/0 is the mark of a criterion that a run changed and no person asked for.
+  def by_qory, do: gettext("Changed by Qory")
+
+  defp last_mark(steps, id) do
+    Enum.reduce(steps, nil, fn [{before, _}, {changed, mark}], last ->
+      if criterion(before, id) == criterion(changed, id), do: last, else: mark
+    end)
   end
 
-  def action(:answer, {:name, name}, count) do
-    ngettext(
-      "Check that this change to the acceptance criteria matches %{name}'s answer.",
-      "Check that these %{number} changes to the acceptance criteria match %{name}'s answer.",
-      count,
-      name: name,
-      number: Format.number(count)
-    )
+  defp criterion(%{criteria: criteria}, id), do: Enum.find(criteria, &(&1.id == id))
+
+  defp text_words(%{kind: :text} = change),
+    do: words(Markdown.inline(change.earlier), Markdown.inline(change.new))
+
+  defp text_words(%{kind: :removed} = change), do: [del: Markdown.inline(change.earlier)]
+  defp text_words(change), do: [eq: Markdown.inline(change.new)]
+
+  defp check_words(%{earlier_check: nil, new_check: nil}), do: nil
+  defp check_words(%{earlier_check: nil, new_check: check}), do: [eq: check]
+  defp check_words(change), do: words(change.earlier_check, change.new_check)
+
+  ## The words
+
+  # The scripts written without spaces between the words, as Unicode names them.
+  @unspaced "[\\p{Han}\\p{Hiragana}\\p{Katakana}\\p{Thai}\\p{Lao}\\p{Khmer}\\p{Myanmar}]"
+
+  @doc false
+  # words/2 is what changed between two texts, each rich text of one line
+  # (`Markdown.inline/1`): in the order of the text, `eq`, the words in both, `del`, those
+  # only in `earlier`, and `ins`, those only in `new`. A word is what stands between white
+  # space, or one character of a script that is written without spaces (`@unspaced`), and a
+  # marked part, such as code, is one word. `{:rewritten, earlier, new}` where less than half
+  # of the words of `earlier` stayed.
+  @spec words(term, term) :: [{:eq | :del | :ins, term}] | {:rewritten, term, term}
+  def words(earlier, new) do
+    {before, now} = {tokens(earlier), tokens(new)}
+    count = Enum.count(before, &word?/1)
+
+    # The words in both, in any order, are at least those that stay, so a new text needs no
+    # comparison of its order.
+    shared = length(before -- (before -- now))
+
+    with true <- 2 * shared >= count,
+         parts = List.myers_difference(before, now),
+         stayed = for({:eq, tokens} <- parts, token <- tokens, word?(token), do: token),
+         true <- 2 * length(stayed) >= count do
+      parts
+    else
+      false -> {:rewritten, earlier, new}
+    end
   end
 
-  def action(:answer, :member, count) do
-    ngettext(
-      "Check that this change to the acceptance criteria matches a member's answer.",
-      "Check that these %{number} changes to the acceptance criteria match a member's answer.",
-      count,
-      number: Format.number(count)
-    )
+  # The words of a rich text, each with one space before it where white space stands there,
+  # so a changed word takes no other with it. The first word always has it.
+  defp tokens(rich) do
+    [rich]
+    |> List.flatten()
+    |> Enum.flat_map(fn
+      text when is_binary(text) ->
+        ~r/\s*#{@unspaced}\p{M}*|\s*(?:(?!#{@unspaced})\S)+|\s+/u
+        |> Regex.scan(text)
+        |> Enum.map(fn [word] -> spaced(word) end)
+
+      part ->
+        [part]
+    end)
+    |> first_spaced()
   end
 
-  def action(:comment, :you, count) do
-    ngettext(
-      "Check that this change to the acceptance criteria matches your comment.",
-      "Check that these %{number} changes to the acceptance criteria match your comment.",
-      count,
-      number: Format.number(count)
-    )
+  defp spaced(word), do: String.replace(word, ~r/^\s+/u, " ")
+
+  defp first_spaced([" " <> _ | _] = tokens), do: tokens
+  defp first_spaced([word | rest]) when is_binary(word), do: [" " <> word | rest]
+  defp first_spaced(tokens), do: tokens
+
+  defp word?(" "), do: false
+  defp word?(_token), do: true
+
+  attr :words, :any, required: true, doc: "`words/2`"
+
+  @doc false
+  # marked_words/1 is a changed text once: the removed words struck through, the added ones
+  # beside them. A text that was written anew is the new text (`earlier/1` has the other).
+  def marked_words(%{words: {:rewritten, _earlier, new}} = assigns) do
+    assigns = assign(assigns, :new, new)
+    ~H"<.rich text={@new} />"
   end
 
-  def action(:comment, {:name, name}, count) do
-    ngettext(
-      "Check that this change to the acceptance criteria matches %{name}'s comment.",
-      "Check that these %{number} changes to the acceptance criteria match %{name}'s comment.",
-      count,
-      name: name,
-      number: Format.number(count)
-    )
+  def marked_words(assigns) do
+    assigns = assign(assigns, :parts, Enum.map(assigns.words, &part/1))
+
+    ~H|<.marked_part :for={{kind, space, text} <- @parts} kind={kind} space={space} text={text} />|
   end
 
-  def action(:comment, :member, count) do
-    ngettext(
-      "Check that this change to the acceptance criteria matches a member's comment.",
-      "Check that these %{number} changes to the acceptance criteria match a member's comment.",
-      count,
-      number: Format.number(count)
-    )
-  end
+  # A space before a changed part stands outside its mark.
+  defp part({:eq, text}), do: {:eq, "", text}
+  defp part({kind, [" " <> word | rest]}), do: {kind, " ", [word | rest]}
+  defp part({kind, text}), do: {kind, "", text}
 
-  def action(_request, :you, count) do
-    ngettext(
-      "Check that this change to the acceptance criteria matches your request.",
-      "Check that these %{number} changes to the acceptance criteria match your request.",
-      count,
-      number: Format.number(count)
-    )
-  end
+  attr :kind, :atom, required: true
+  attr :space, :string, required: true
+  attr :text, :any, required: true
 
-  def action(_request, {:name, name}, count) do
-    ngettext(
-      "Check that this change to the acceptance criteria matches %{name}'s request.",
-      "Check that these %{number} changes to the acceptance criteria match %{name}'s request.",
-      count,
-      name: name,
-      number: Format.number(count)
-    )
-  end
+  defp marked_part(%{kind: :eq} = assigns), do: ~H"<.rich text={@text} />"
 
-  def action(_request, :member, count) do
-    ngettext(
-      "Check that this change to the acceptance criteria matches a member's request.",
-      "Check that these %{number} changes to the acceptance criteria match a member's request.",
-      count,
-      number: Format.number(count)
-    )
-  end
+  defp marked_part(%{kind: :del} = assigns),
+    do:
+      ~H|{@space}<del class="q-word-del"><span class="sr-only">{gettext("Removed:")}{" "}</span><.rich text={
+  @text
+} /></del>|
 
-  ## The block
+  defp marked_part(%{kind: :ins} = assigns),
+    do:
+      ~H|{@space}<ins class="q-word-ins"><span class="sr-only">{gettext("Added:")}{" "}</span><.rich text={
+  @text
+} /></ins>|
 
   attr :id, :string, required: true
-  attr :lead, :any, default: nil, doc: "the line above the changes, rich text; nil for none"
-  attr :lead_id, :string, default: nil, doc: "the DOM id of that line"
-  attr :changes, :list, required: true, doc: "`compare/2`'s `changes`"
-  attr :unchanged, :list, required: true, doc: "`compare/2`'s `unchanged`"
-  attr :mark, :string, required: true, doc: "`mark/2` for the reader"
+  attr :change, :map, required: true, doc: "a change of `marked/1`"
 
   @doc false
-  # changes/1 is the block of the gate card under its version lines: the line with the
-  # next step or with who decides (`lead`), each changed, added or removed criterion with its
-  # mark, its earlier and new text and, where the check changed, its earlier and new
-  # check, then the ids of the unchanged criteria.
-  def changes(assigns) do
+  # change_lines/1 is what stands under a changed criterion's text: the text before, folded,
+  # where it was written anew, the mark, why it was removed, and the check where it changed
+  # or the criterion is new.
+  def change_lines(assigns) do
     ~H"""
-    <div id={@id} class="flex flex-col gap-2">
-      <p :if={@lead} id={@lead_id}><.rich text={@lead} /></p>
-      <ul id={"#{@id}-list"} class="flex flex-col gap-2">
-        <li
-          :for={change <- @changes}
-          id={"#{@id}-#{change.id}"}
-          class="flex flex-col"
-        >
-          <p>
-            <span class="font-semibold">{VerifyTab.shown_id(change.id)}</span>
-            · <span id={"#{@id}-#{change.id}-mark"} class="text-warning">{@mark}</span>
-          </p>
-          <.texts id={"#{@id}-#{change.id}"} change={change} />
-        </li>
-      </ul>
-      <p :if={@unchanged != []} id={"#{@id}-unchanged"} class="text-xs opacity-70">
-        {ngettext("%{ids} is unchanged.", "%{ids} are unchanged.", length(@unchanged),
-          ids: @unchanged |> Enum.map(&VerifyTab.shown_id/1) |> words_list()
-        )}
+    <div class="grid gap-0.5 text-[13px]/5">
+      <.earlier id={"#{@id}-earlier"} words={@change.text} />
+      <p id={"#{@id}-mark"} class="text-warning">
+        <%= case @change.kind do %>
+          <% :added -> %>
+            {gettext("New")} · {@change.mark}
+          <% :removed -> %>
+            {gettext("Removed")} · {@change.mark}
+          <% _changed -> %>
+            {@change.mark}
+        <% end %>
       </p>
+      <p :if={@change.reason} id={"#{@id}-reason"} class="text-muted">
+        <.rich text={Markdown.inline(@change.reason)} />
+      </p>
+      <div :if={@change.check} id={"#{@id}-check"} class="text-muted">
+        <p>
+          <span class="font-semibold">{gettext("Check:")}</span>
+          <.marked_words words={@change.check} />
+        </p>
+        <.earlier id={"#{@id}-earlier-check"} words={@change.check} />
+      </div>
     </div>
     """
   end
 
   attr :id, :string, required: true
-  attr :change, :map, required: true, doc: "a change of `compare/2`"
+  attr :words, :any, required: true
 
-  # The earlier and new text of a changed, added or removed criterion and, where its check
-  # changed, its earlier and new check; for a change of the check alone, the text and the
-  # two checks.
-  defp texts(assigns) do
+  @doc false
+  # earlier/1 is the text before a text that was written anew, folded; nothing for any other.
+  def earlier(%{words: {:rewritten, earlier, _new}} = assigns) do
+    assigns = assign(assigns, :earlier, earlier)
+
     ~H"""
-    <p :if={@change.kind == :check} id={"#{@id}-text"}>
-      <span class="font-semibold">{gettext("Text:")}</span>
-      <.rich text={Markdown.inline(@change.new)} />
-    </p>
-    <p :if={@change.kind != :check} id={"#{@id}-earlier"}>
-      <span class="font-semibold">{gettext("Earlier:")}</span>
-      <.rich text={Markdown.inline(@change.earlier) || gettext("none. This criterion is new.")} />
-    </p>
-    <p :if={@change.kind != :check} id={"#{@id}-new"}>
-      <span class="font-semibold">{gettext("New:")}</span>
-      <.rich text={
-        if @change.kind == :removed,
-          do: rich_gettext("Removed. Reason: %{reason}", reason: Markdown.inline(@change.reason)),
-          else: Markdown.inline(@change.new)
-      } />
-    </p>
-    <p :if={@change.earlier_check} id={"#{@id}-earlier-check"}>
-      <span class="font-semibold">{gettext("Earlier check:")}</span>
-      {@change.earlier_check}
-    </p>
-    <p :if={@change.new_check} id={"#{@id}-new-check"}>
-      <span class="font-semibold">{gettext("New check:")}</span> {@change.new_check}
-    </p>
+    <details id={@id} class="q-word-earlier" phx-mounted={JS.ignore_attributes(["open"])}>
+      <summary>
+        <.icon name="hero-chevron-right-micro" class="q-xp-chev size-3.5" />{gettext("Earlier")}
+      </summary>
+      <p><.rich text={@earlier} /></p>
+    </details>
     """
   end
+
+  def earlier(assigns), do: ~H""
 
   ## The note
 
   @doc false
-  # note_lines/4 is the lines of the gate card's list of changes (`note/1`): one for each
+  # note_lines/4 is the lines of the list What Qory changed (`note/1`): one for each
   # question of `questions`, the page's questions, with a decision that a run of `runs`
   # made (`Apiary.Stages.runs_since_approval/1`) and that records a change
   # (`decision.changed`, any kind), in the questions' order. A line is `%{number:, text:,
@@ -346,7 +370,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   # `reason`; `path.(question)`, the address of the decision's row, nil for none; and,
   # where the question's `about` is an item of an acceptance criteria artifact that
   # `compared` has a change of, that item's change, else nil. `compared` is the changes
-  # of each acceptance criteria artifact (`compare/2`'s `changes`) by the artifact's
+  # of each acceptance criteria artifact (`marked/1`) by the artifact's
   # name, so a record about one artifact never shows a criterion of another. Nothing here
   # reads the kind's value, so a kind a module adds shows as the others do.
   @spec note_lines(
@@ -381,39 +405,38 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   attr :id, :string, required: true
   attr :lines, :list, required: true, doc: "`note_lines/4`"
 
+  attr :row, :any,
+    required: true,
+    doc: "a function of a changed criterion to the address of its row, nil for none"
+
   @doc false
-  # note/1 is the gate card's list of what runs changed since the last approval by a
-  # member, under its outputs: one line for each change, linked to the decision's row on
-  # the tab of the stage whose run made it, a criterion's with its earlier and new text.
-  # Nothing where there is no change. Every reader sees the same list.
+  # note/1 is the list of what runs changed since the last approval by a member, on the tab of
+  # the stage that waits: one line for each change, its reason linked to the decision's row on
+  # the tab of the stage whose run made it, a criterion's with a link to the criterion's row,
+  # which shows what changed. Every reader sees the same list.
   def note(assigns) do
     ~H"""
-    <div :if={@lines != []} id={@id} class="flex flex-col gap-2">
-      <h3 class="text-sm font-semibold">{gettext("What Qory changed")}</h3>
-      <ul id={"#{@id}-list"} class="flex flex-col gap-2">
-        <li :for={line <- @lines} id={"#{@id}-#{line.number}"} class="flex flex-col">
-          <p>
-            <.link
-              :if={line.path}
-              id={"#{@id}-#{line.number}-link"}
-              patch={line.path}
-              class="text-accent"
-            >
-              <.rich text={Markdown.inline(line.text)} />
-            </.link>
-            <span :if={!line.path}><.rich text={Markdown.inline(line.text)} /></span>
-          </p>
-          <.texts :if={line.change} id={"#{@id}-#{line.number}"} change={line.change} />
-        </li>
-      </ul>
-    </div>
+    <ul id={"#{@id}-list"} class="grid gap-2">
+      <li :for={line <- @lines} id={"#{@id}-#{line.number}"}>
+        <.link
+          :if={line.path}
+          id={"#{@id}-#{line.number}-link"}
+          patch={line.path}
+          class="text-accent"
+        >
+          <.rich text={Markdown.inline(line.text)} />
+        </.link>
+        <span :if={!line.path}><.rich text={Markdown.inline(line.text)} /></span>
+        <span :if={line.change} phx-no-format> · <a id={"#{@id}-#{line.number}-row"} href={@row.(line.change)} class="q-link">{VerifyTab.shown_id(line.change.id)}</a></span>
+      </li>
+    </ul>
     """
   end
 
   ## What runs changed since the reader last looked
 
   @doc false
-  # since/3 is the block "Changed since ..." of the gate card for the reader with the
+  # since/3 is the part "Changed since ..." for the reader with the
   # account id `reader`, from `Apiary.Stages.changes_since/4`: the heading, the changes,
   # each a run's `number`, the public id of its new `version` and its `cause`, and the line
   # about the reader's approval (`yours`), nil for a reader who did not give it. The
@@ -487,12 +510,11 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
     doc: "whether a person passes the gate, and not its change requests"
 
   @doc false
-  # changed_since/1 is the gate card's block of what runs changed since the reader last
-  # looked, above the stage's outputs.
+  # changed_since/1 is what runs changed since the reader last looked, under its heading
+  # (`since/3`).
   def changed_since(assigns) do
     ~H"""
-    <div id={@id} class="flex flex-col gap-1">
-      <h3 class="text-sm font-semibold text-warning">{@since.heading}</h3>
+    <div id={@id} class="grid gap-1">
       <p :for={change <- @since.changes} id={"#{@id}-run-#{change.number}"}>
         <.rich text={changed_line(change, @version_path)} />
       </p>
@@ -538,12 +560,5 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
           process: process
         )
     end
-  end
-
-  defp words_list([one]), do: one
-
-  defp words_list(many) do
-    {init, [last]} = Enum.split(many, -1)
-    gettext("%{list} and %{last}", list: Enum.join(init, ", "), last: last)
   end
 end

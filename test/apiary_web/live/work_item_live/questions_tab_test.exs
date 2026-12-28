@@ -1121,8 +1121,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number))
 
-      assert has_element?(view, "#work-item-stage-gate-output-spec", "spec v")
-      refute has_element?(view, "#work-item-stage-gate-output-questions")
+      assert has_element?(view, "#work-item-tab-output-spec-s", "Passed")
       refute has_element?(view, "#work-item-stage-gate", "questions v")
     end
 
@@ -1284,7 +1283,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       work_item = waiting!(scope)
       {:ok, view, _html} = live(conn, questions(scope, work_item.number))
 
-      assert line(view, "#work-item-feedback-questions-h") == "Questions 0 of 2 answered"
+      assert line(view, "#work-item-feedback-answered") == "0 of 2 answered"
 
       assert has_element?(
                view,

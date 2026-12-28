@@ -5462,6 +5462,35 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     end
   end
 
+  describe "the card of a decision in the stylesheet" do
+    test "has no scroll of its own; under 1007 px it is a bar at the foot of the window, above " <>
+           "the keyboard and the safe area, with the page's end above it" do
+      css = app_css()
+      [wide | _] = Regex.run(~r/@media \(min-width: 1007px\) \{\s*\.q-wi \{.*?\n  \}/s, css)
+
+      # The rail alone may scroll: the box, then Details.
+      assert wide =~ ~r/\.q-wi-r \{[^}]*overflow-y: auto;/
+      refute css =~ ~r/\.q-wi-step:has\(\.q-fb\)[^{]*\{/
+      refute css =~ ~r/\n  \.q-(wi-step|fb|fb-foot|fb-more) \{[^}]*(overflow|position: sticky)/
+
+      [small] = Regex.run(~r/@media \(max-width: 1006\.98px\) \{\s*\.q-fb-fold \{.*?\n  \}/s, css)
+      assert small =~ ~r/\.q-fb-bar \{\s*position: fixed;/
+      assert small =~ "bottom: var(--q-foot-keys, 0px);"
+      assert small =~ "env(safe-area-inset-bottom, 0px)"
+      assert small =~ ~r/\.q-fb-bar > \.q-fb-more \{\s*display: none;/
+
+      assert css =~ ~r/\.q-wi:has\(\.q-fb-bar\) \{\s*padding-bottom: calc\(var\(--q-foot-height/
+
+      # The buttons of "Your decision on <stage>" stop above the bar.
+      assert css =~
+               ~r/\.q-wi:has\(\.q-fb-bar\) \.q-xp-needs-acts \{\s*bottom: var\(--q-foot-height/
+
+      # A focused control is scrolled to a place above the bar.
+      assert css =~
+               ~r/:root:has\(\.q-fb-bar\) \{\s*scroll-padding-bottom: calc\(var\(--q-foot-height/
+    end
+  end
+
   describe "explore_tab/1, the run's decisions" do
     defp decided(number, overrides \\ %{}) do
       q(

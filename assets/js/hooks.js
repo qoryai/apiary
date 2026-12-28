@@ -27,6 +27,7 @@ import {SpendDialog} from "./hooks/spend_dialog"
 import {VideoSpeed} from "./hooks/video_speed"
 import {ArtifactPlayer} from "./hooks/artifact_player"
 import {FeedbackFrame} from "./hooks/feedback_frame"
+import {FootBar} from "./hooks/foot_bar"
 import {MockupFullScreen} from "./hooks/mockup_full_screen"
 import {MockupSpot} from "./hooks/mockup_spot"
 import {QueueMedia} from "./hooks/queue_media"
@@ -65,6 +66,7 @@ export const hooks = {
   VideoSpeed,
   ArtifactPlayer,
   FeedbackFrame,
+  FootBar,
   MockupFullScreen,
   MockupSpot,
   QueueMedia,

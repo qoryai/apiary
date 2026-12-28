@@ -528,17 +528,20 @@ Returns `200` with the work item snapshot:
   note: the newest version of `acceptance-criteria` `main` whose `cancelled` is false,
   none when that version is a withdrawal. `criteria` comes only on notes written since
   the stage's newest run that ended with a result, in the work item's current take in,
-  and is `[]` on older open notes; it is also `[]` when the person ticked none, on a
-  move or an escalation with no text, and on a note written where the criteria were not locked at the
-  stage whose run reads it last: for a move, the stage it moved to; for a request for
-  changes or an escalation, the stage it was written at. A run that ended with a result
-  is a run of the stage the work item is in whose verdict is `passed` or
+  and is `[]` on older open notes. For an escalation that a member accepted, the run may be
+  of any stage: once one ended with a result, its ticks are `[]`. `criteria` is also `[]`
+  when the person ticked none, on a move or an escalation with no text, and on a note
+  written where the criteria were not locked at the stage whose run reads it last: for a
+  move, the stage it moved to; for a request for changes or an escalation, the stage it was
+  written at. A run ended with a result when its verdict is `passed` or
   `changes-requested`; a run that failed, was cancelled, escalated, asked questions or
   gave no verdict delivered nothing, so the next run gets the same ticks. When
-  `stage.criteria_locked` is true, a consumer lets a run change only the criteria in the
-  union of the `criteria` of the notes it gets; when that union is empty, as when the
-  run gets no note with an id in `criteria`, the run changes no criterion. When
-  `stage.criteria_locked` is false, the `criteria` of the notes limit nothing, and the
+  `stage.criteria_locked` is true, a consumer lets a run change a criterion only by a
+  tick, an id in the `criteria` of a note it gets; by an answer to a question; or by a
+  member's note that asks for the change: a request for changes, a move, an escalation,
+  or a comment sent with a run. A comment on the change request, a note of kind
+  `comment`, never opens a criterion. With none of these, the run changes no criterion.
+  When `stage.criteria_locked` is false, the `criteria` of the notes limit nothing, and the
   run may change every criterion.
   `id` is the note's id: `gd_` and 16 characters for a request for changes or a move, a
   decision at a gate; `es_` and 16 characters for an escalation; `an_` and 16
@@ -1347,12 +1350,10 @@ The body, at most 64 KiB:
   `invalid_request`, `names` `["verdict"]`. On the work item page the block of points
   reads "Your decision on Verify", with "The review of Verify found 2 problems outside
   the acceptance criteria." first, followed by "Answer question 1, then click Send
-  answers: Verify runs again on both." where a point needs an answer, and ends with "The
-  review sent the result `approve-with-conditions`, which this Qory Apiary does not
-  know, so Verify waits for you." Each point has two lines: its `text`, then "To fix: "
-  and its `fix`, or "Needs your answer: question 1" for an `answer` point. Under
-  **Accept as it is**, "Verify counts as passed, and these 2 problems stay open."; under
-  **Move back**, "The stage you pick starts again, and the agent gets these 2 problems."
+  answers: Verify runs again on both." where a point needs an answer, and under the
+  points "The review sent the result `approve-with-conditions`, which this Qory Apiary
+  does not know, so Verify waits for you." Each point has two lines: its `text`, then "To fix: "
+  and its `fix`, or "Needs your answer: question 1" for an `answer` point.
   A verdict `escalate` keeps its block.
 - `points`: what is wrong or missing, 1 to 20 points. With `escalate`, points are
   required, and a person reads them when the stage escalates. With `changes-requested`,

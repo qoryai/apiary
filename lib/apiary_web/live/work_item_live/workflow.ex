@@ -220,7 +220,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     # another round and Close.
     side_workflow = get(get(status, :escalation) || %{}, :side_workflow) == true
     offers? = not (state == :escalated and side_workflow)
-    # The escalation card's accept and switches as a member's act reads them.
+    # The escalation's accept and switches as a member's act reads them.
     act = act_version(scope, status)
     {card, card_version, acts} = card_status(scope, row, status, version, act)
     switch = if offers?, do: switch_tracks(row, state, card_version), else: []
@@ -315,8 +315,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
             can_decide: can_decide,
             approver_line: approver_line(scope, stage, get(status, :escalation), can_decide)
           }
-        )
-        |> entry(stage, names),
+        ),
       approvers: approvers(stage),
       # The gate's approvers from `Apiary.Stages.status/2`: `:members`, or account ids.
       gate_approvers: get(get(status, :gate) || %{}, :approvers) || :members,
@@ -333,8 +332,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       # unfixed (`unfixed/3`).
       unfixed: unfixed(scope, unfixed, Map.new([stage | earlier], &{&1.id, &1.name})),
       # Each version that a person's change made and no person's approval lists yet, by
-      # its public id (`changes/3`); the page fills a changed acceptance criteria's
-      # `criteria`.
+      # its public id (`changes/3`).
       changes: changes,
       # At a gate, what holds it while a run goes on (`Apiary.Stages.gate_hold/1`), with its
       # workflow by its name, nil for none.
@@ -363,7 +361,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       look_at: [],
       earlier: earlier,
       # The tracks an escalation offers a switch to (`Apiary.Stages.switch_tracks/1`), each
-      # with its `id`, `name`, `gate`, `first` and `later`; with any, the card shows no
+      # with its `id`, `name` and `gate`; with any, the card shows no
       # Accept as it is.
       switch: switch,
       missing_workflows: List.wrap(get(status, :waiting_workflow)),
@@ -523,7 +521,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     end
   end
 
-  # `{status, version, acts}`: the stage's status for the escalation card's accept and
+  # `{status, version, acts}`: the stage's status for the escalation's accept and
   # switches, the version to read them in, and whether the act can accept. Where a
   # member's act runs in the version the page reads (`version`), the page's `status`, nil
   # and true. Where the page reads a trial and the act runs in the current version
@@ -1022,39 +1020,15 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   defp run_paths(_scope, _cause, _points), do: %{}
 
-  # The escalation with `entry`, the name of the entry of `stage`'s sequence that the
-  # escalated run ran, else its workflow's name (`names`); nil with no run.
-  defp entry(nil, _stage, _names), do: nil
-
-  defp entry(escalation, stage, names) do
-    workflow = escalation.run && escalation.run.workflow
-
-    entries =
-      Enum.flat_map(Map.get(stage, :sequence, []), fn item ->
-        case get(get(item, :loop), :body) do
-          body when is_list(body) -> body
-          _none -> [item]
-        end
-      end)
-
-    named = Enum.find(entries, &(get(&1, :workflow) == workflow))
-
-    Map.put(
-      escalation,
-      :entry,
-      workflow && ((named && get(named, :name)) || Apiary.Stages.workflow_name(names, workflow))
-    )
-  end
-
-  # accept?/2 is whether the escalation card shows Accept as it is: where the stage has
-  # a result to accept (`result`, `escalation/6`) and the card shows no switch
+  # accept?/2 is whether the escalation's block shows Accept as it is: where the stage has
+  # a result to accept (`result`, `escalation/6`) and the block shows no switch
   # (`switch`). The button, the check of a sent accept (`checked/2`) and the points'
   # words (`points/2`) read it.
   @doc false
   @spec accept?(boolean, list) :: boolean
   def accept?(result, switch), do: result == true and switch == []
 
-  # back_options/1 is the stages of the escalation card's Move back list, in its order,
+  # back_options/1 is the stages of the escalation's Move back list, in its order,
   # each `{stage, label}`: the earlier stages, nearest first, then the escalated stage,
   # labelled "<Stage>, from its first step", where there is an earlier stage or the return
   # of the escalation names it (`return_to`: an entry's return to its stage). Empty with
@@ -1078,12 +1052,12 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   defp same_stage_return?(_page), do: false
 
-  # move_back_target/2 is the stage that the escalation card's Move back stands for, as
+  # move_back_target/2 is the stage that the escalation's Move back stands for, as
   # `{picked, stage}`: `picked` is the stage last picked in its list (`pick`) where the
   # list has it, else the return's stage (`return_to` of the page's escalation); `stage`
   # is that stage of the list, else the list's first, the nearest earlier stage; nil with
-  # an empty list. The card's hidden `stage`, the line under Move back and the hint under
-  # the note's boxes follow `stage`.
+  # an empty list. The block's hidden `stage` and the hint under the note's boxes follow
+  # `stage`.
   @doc false
   @spec move_back_target(map, String.t() | nil) :: {String.t() | nil, map | nil}
   def move_back_target(%{earlier: _earlier} = page, pick) do
@@ -1098,15 +1072,6 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   end
 
   def move_back_target(_page, _pick), do: {nil, nil}
-
-  # offers_tracks?/2 is whether the gate of `stage`, a stage of the process version's
-  # `document`, offers tracks: one of its tracks is declared in the document.
-  @doc false
-  @spec offers_tracks?(map, map) :: boolean
-  def offers_tracks?(stage, document) do
-    declared = for track <- get(document, :tracks) || [], do: get(track, :id)
-    Enum.any?(get(get(stage, :gate) || %{}, :tracks) || [], &(&1 in declared))
-  end
 
   # An escalation's points as the block "Your decision on <stage>" shows them: each
   # with its text, its action (`:answer` or `:run_again`) and, for `:answer`, the id of
@@ -1658,7 +1623,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   def gate_move?(_page), do: false
 
   @doc false
-  # back?/2 is whether an escalation's Move back may go to `id`: a stage of the card's list
+  # back?/2 is whether an escalation's Move back may go to `id`: a stage of the block's list
   # (`back_options/1`), an earlier stage or the escalated stage.
   @spec back?(map, String.t()) :: boolean
   def back?(page, id), do: Enum.any?(back_options(page), fn {stage, _label} -> stage.id == id end)

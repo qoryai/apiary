@@ -104,6 +104,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   alias ApiaryWeb.StagesLive.Words, as: StagesWords
   alias ApiaryWeb.WorkItemLive.Feedback
   alias ApiaryWeb.WorkItemLive.StageComponents
+  alias ApiaryWeb.WorkItemLive.VerifyTab
 
   @stages [:explore, :confirm, :shape]
   @ended [:closed, :undone]
@@ -726,8 +727,7 @@ defmodule ApiaryWeb.WorkItemComponents do
     * Explore, the run limit (`:used_up`, and questions or no result at the take in's
       last run): that the take in used its runs, and why Qory cannot explore again; with
       `can_act`, the way on and, with `can_close`, Close work item… (`"ask_close"`).
-    * Confirm: the proposal waits; Explore's findings left unfixed (`unfixed`), for every
-      reader; with `can_act`, on Explore's tab the tracks the gate offers (`track_offer`),
+    * Confirm: the proposal waits; with `can_act`, on Explore's tab the tracks the gate offers (`track_offer`),
       Read the proposal (`explore_path`), and the column (`column`) with Approve
       (`"confirm"`) beside Send. Approve is disabled while a changed decision is a draft
       (`changed`), or where the reader must pick a track on Explore's tab first
@@ -835,11 +835,6 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: false,
     doc: "whether its filled button is plain: while a red confirmation on the page is open"
 
-  attr :unfixed, :list,
-    default: [],
-    doc:
-      "at Confirm, Explore's findings left unfixed (`ApiaryWeb.WorkItemLive.Workflow.unfixed/3`), listed above Approve"
-
   attr :column, :map,
     default: nil,
     doc:
@@ -912,7 +907,6 @@ defmodule ApiaryWeb.WorkItemComponents do
         error={@error}
         column={@column}
         plain={@plain}
-        unfixed={@unfixed}
       />
     </section>
     """
@@ -1014,7 +1008,6 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :error, :string, default: nil
   attr :column, :map, default: nil
   attr :plain, :boolean, default: false
-  attr :unfixed, :list, default: []
 
   # A later run of the take in: what it reads, with whose answers, and which run is
   # queued, or that no pool can take it. Undo is only until the first run of a take in
@@ -1154,12 +1147,7 @@ defmodule ApiaryWeb.WorkItemComponents do
     ~H"""
     <p :if={!@can_act} id={"#{@id}-waits"} class="q-wi-reader">{@waits}</p>
     <.waits_line :if={@points > 0} count={@points} path={@needs_path} />
-    <.unfixed_block
-      :if={@can_act and @on_answers == :off and @unfixed != []}
-      id={"#{@id}-unfixed"}
-      findings={@unfixed}
-    />
-    <Feedback.column :if={@column} number={@number} column={@column}>
+    <Feedback.column :if={@column} number={@number} column={@column} bar>
       <:approve :if={@can_act and @on_answers == :off}>
         <.approve_proposal id={"#{@id}-go"} number={@number} disabled />
       </:approve>
@@ -1292,7 +1280,6 @@ defmodule ApiaryWeb.WorkItemComponents do
     <p :if={@refused} id={"#{@id}-refused"}>
       {gettext("You are listed as an approver, but you may not approve in this workspace.")}
     </p>
-    <.unfixed_block :if={@unfixed != []} id={"#{@id}-unfixed"} findings={@unfixed} />
     <.track_picker
       :if={@can_act and @track_offer}
       id={"#{@id}-track"}
@@ -1310,6 +1297,7 @@ defmodule ApiaryWeb.WorkItemComponents do
       number={@number}
       column={@column}
       form={@track_offer != nil}
+      bar
     >
       <:error>
         <p :if={@can_act and @error} id={"#{@id}-error"} class="q-xp-err" role="alert">
@@ -2134,6 +2122,7 @@ defmodule ApiaryWeb.WorkItemComponents do
     doc: "the workspace, whose domain chooses the icons of a change request's states"
 
   attr :now, :any, default: nil, doc: "the time it is drawn at; now by default"
+  attr :track, :string, default: nil, doc: "the name of the track it is on, nil for none"
 
   attr :queued, :any,
     default: nil,
@@ -2248,6 +2237,8 @@ defmodule ApiaryWeb.WorkItemComponents do
             <.external_text text={@work_item.repository} />
           </dd>
         <% end %>
+        <dt :if={@track}>{gettext("Track")}</dt>
+        <dd :if={@track} id={"#{@id}-track"}>{@track}</dd>
         <dt>{gettext("Taken in")}</dt>
         <dd id={"#{@id}-taken-in"}><span><.rich text={@taken_in} /></span></dd>
         <dt>{gettext("Attempts")}</dt>
@@ -2666,6 +2657,7 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: [],
     doc: "the output list of each delivered type among `outputs`, as `stage_tab/1` takes it"
 
+  slot :look, doc: "what to read before an approval, as `stage_tab/1` takes it"
   slot :row, doc: "an output's body, as `stage_tab/1` takes it"
   slot :bar, doc: "controls in an output frame's header, as `stage_tab/1` takes them"
 
@@ -2748,6 +2740,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         test={@work_item[:test] == true}
       />
       {render_slot(@needs)}
+      {render_slot(@look)}
       <.no_result
         :if={@view == :no_result and @needs == []}
         id={"#{@id}-none"}
@@ -2988,6 +2981,11 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :now, :any, default: nil
   attr :item_noun, :map, default: nil
+
+  slot :look,
+    doc:
+      "what to read before an approval of the stage (`ApiaryWeb.WorkItemLive.GateReading`), above the outputs"
+
   slot :artifacts, doc: "the stage's artifacts, in the record block"
 
   slot :open_questions,
@@ -3111,6 +3109,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         track_line={@track_line}
         gate_passed={@gate_passed}
       />
+      {render_slot(@look)}
       <.stage_outputs
         id={@id}
         outputs={@outputs}
@@ -3607,24 +3606,9 @@ defmodule ApiaryWeb.WorkItemComponents do
   end
 
   @doc """
-  The heading Findings left unfixed and the list under it (`unfixed_findings/1`), on the
-  gate card and on the step card at Explore's Confirm.
-  """
-  attr :id, :string, required: true
-  attr :findings, :list, required: true, doc: "`ApiaryWeb.WorkItemLive.Workflow.unfixed/3`"
-
-  def unfixed_block(assigns) do
-    ~H"""
-    <div id={@id} class="flex flex-col gap-1">
-      <h3 class="text-sm font-semibold">{gettext("Findings left unfixed")}</h3>
-      <.unfixed_findings id={"#{@id}-list"} findings={@findings} class="flex flex-col gap-2" />
-    </div>
-    """
-  end
-
-  @doc """
   The findings left unfixed, read-only (`ApiaryWeb.WorkItemLive.Workflow.unfixed/3`), on
-  a later stage's tab, on the gate card and on the step card at Explore's Confirm: each with its severity and its point. The
+  a later stage's tab, and on the tab of the stage that waits for an approval
+  (`ApiaryWeb.WorkItemLive.GateReading`): each with its severity and its point. The
   findings a person accepted follow the line of who accepted them as they are, in which
   stage and when; one line for each run of findings with the same line. The open ones
   have no line.
@@ -3698,7 +3682,11 @@ defmodule ApiaryWeb.WorkItemComponents do
       "`:type`, `:name`, `:version`, `:open`, `:read`; `:words`, its heading " <>
         "(`ApiaryWeb.WorkItemLive.Feedback.words/3`), nil for the type's; `:changed`, the mark that the " <>
         "caption shows last when a person's change made the version " <>
-        "(`ApiaryWeb.WorkItemLive.GateChanges.mark/2`), nil for none; `:approval`, the " <>
+        "(`ApiaryWeb.WorkItemLive.GateChanges.mark/2`), nil for none; `:gate`, how its check " <>
+        "went and its approval mark, at the stage's gate " <>
+        "(`ApiaryWeb.WorkItemLive.StageComponents.gate_outputs/1`), nil for none; " <>
+        "`:scenario`, a changed demo script's title and steps, shown where the version has " <>
+        "no text; `:approval`, the " <>
         "approval it shows, nil for none (`ApiaryWeb.WorkItemLive.StageTab.approved/3`); " <>
         "`:kind`, `:verification` for a verification " <>
         "the page read as its parts and `:criteria` for acceptance criteria read as their " <>
@@ -3745,7 +3733,13 @@ defmodule ApiaryWeb.WorkItemComponents do
         words: assigns.output[:words] || Feedback.words(%{"artifact" => assigns.output.type}),
         parts?: assigns.output[:kind] in [:verification, :criteria],
         approval: assigns.output[:approval],
-        bar?: assigns.bar != []
+        bar?: assigns.bar != [],
+        # The caption, for what the header does not say.
+        caption?:
+          !assigns.output[:versions?] and
+            (assigns.output[:source] != nil or
+               (is_nil(assigns.output[:approval]) and
+                  (assigns.bar == [] or marked?(assigns.output))))
       )
 
     ~H"""
@@ -3779,27 +3773,24 @@ defmodule ApiaryWeb.WorkItemComponents do
         >
           <div class="q-xp-frame-h">
             <.icon name="hero-chevron-right-micro" class="q-xp-chev q-xp-frame-i size-4" />
-            <h2 id={"#{@id}-h"} class="q-xp-frame-t" phx-no-format>{@words}<span :if={@bar? and !@approval and !@output[:source]} id={"#{@id}-version"} class="q-xp-frame-v">{gettext("Version %{version}", version: Format.number(@output.version))}</span></h2>
+            <h2 id={"#{@id}-h"} class="q-xp-frame-t" phx-no-format>{@words}<span :if={@bar? and !@approval and !@caption?} id={"#{@id}-version"} class="q-xp-frame-v">{gettext("Version %{version}", version: Format.number(@output.version))}<span :if={@output[:gate][:check]}> · <span id={"#{@id}-check"}>{@output.gate.check}</span></span></span></h2>
             <.badge :if={@approval} color="info" class="q-xp-frame-b">{gettext("Approved")}</.badge>
           </div>
           <p :if={@approval} id={"#{@id}-approval"} class="q-xp-cap">
             <.icon name="hero-check-micro" class="q-xp-cap-i size-3.5" />
             <span><.rich text={approval_caption(@output.version, @approval)} /></span>
           </p>
-          <p
-            :if={
-              (!@approval || @output[:source]) && !(@bar? && !@output[:source]) &&
-                !@output[:versions?]
-            }
-            class="q-xp-cap"
-          >
+          <p :if={@caption?} class="q-xp-cap">
             <.icon name="hero-information-circle-micro" class="q-xp-cap-i size-3.5" />
             <span :if={!@output[:source]} phx-no-format>{gettext("Version %{version}", version: Format.number(@output.version))}</span>
             <span :if={@output[:source]} id={"#{@id}-source"}>{source_words(@output)}</span>
+            <span :if={@output[:gate][:check]} phx-no-format> · <span id={"#{@id}-check"}>{@output.gate.check}</span></span>
             <span :if={@output[:changed]} phx-no-format> · </span>
             <span :if={@output[:changed]} id={"#{@id}-changed"} class="text-warning">
               {@output.changed}
             </span>
+            <span :if={StageComponents.approval_shown?(@output[:gate][:mark])} phx-no-format> · </span>
+            <StageComponents.approval_mark id={"#{@id}-mark"} mark={@output[:gate][:mark]} />
           </p>
         </summary>
         <div :if={@bar?} class="q-xp-frame-bar">{render_slot(@bar)}</div>
@@ -3828,12 +3819,20 @@ defmodule ApiaryWeb.WorkItemComponents do
         </div>
         <.sources_fold :if={@sources} id={"#{@id}-sources"} sources={@sources} count={@count} />
         <div :if={is_nil(@output.read) or @parts?} class="q-xp-body">
+          <div :if={@output[:scenario]} id={"#{@id}-scenario"} class="grid gap-2 pb-3">
+            <VerifyTab.scenario_steps id={"#{@id}-scenario"} scenario={@output.scenario} />
+          </div>
           {render_slot(@inner_block)}
         </div>
       </details>
     </section>
     """
   end
+
+  # Whether an output has a mark besides how its check went: a change that a person asked for
+  # or of an approved version. A frame with a `bar` has its caption for those alone.
+  defp marked?(output),
+    do: output[:changed] != nil or StageComponents.approval_shown?(output[:gate][:mark])
 
   # The caption of an input frame whose version a run made: "Version 1 · from Build,
   # attempt 2".

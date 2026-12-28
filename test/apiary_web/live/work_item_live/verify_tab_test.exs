@@ -943,12 +943,14 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
     view |> element(@stage_field) |> render_submit(%{"comment" => text})
   end
 
+  # The comments of the column, as they were written: it has the newest first.
   defp listed(view),
     do:
       Enum.zip(
         texts(view, "#{@column}-comments .q-fb-spot"),
         texts(view, "#{@column}-comments .q-fb-text")
       )
+      |> Enum.reverse()
 
   defp picture_row(criterion, files),
     do: %{
@@ -1032,7 +1034,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       # A film's or a picture's name leads to its place, also from another tab.
       other = item_page(conn, scope, work_item)
-      assert texts(other, "#{@column}-comments button.q-fb-spot") == ["Picture 2 · AC-3", "Film"]
+      assert texts(other, "#{@column}-comments button.q-fb-spot") == ["Film", "Picture 2 · AC-3"]
 
       for {words, at} <- [{"Picture 2 · AC-3", "matrix-ac-3"}, {"Film", "verified"}] do
         other |> element("#{@column}-comments button.q-fb-spot", words) |> render_click()
@@ -1497,7 +1499,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
   defp api_row, do: %{"criterion" => "ac-1", "state" => "met", "proof" => [proof_at(5)]}
 
   describe "what to look at before an approval" do
-    test "the gate card has one line of the area names as written, on every tab",
+    test "the tab has one line of the area names as written, and the card on another tab links to it",
          %{conn: conn, scope: scope} do
       areas = [
         %{"area" => "dependencies", "files" => ["package.json", "pnpm-lock.yaml"]},
@@ -1509,12 +1511,20 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       work_item = at_verify_gate!(scope, &verification!(&1, &2, document))
 
-      for view <- [tab(conn, scope, work_item), item_page(conn, scope, work_item)] do
-        assert texts(view, "#work-item-stage-gate-look-at > li") ==
-                 ["Sensitive areas: dependencies, iOS app"]
+      view = tab(conn, scope, work_item)
 
-        refute render(view) =~ "package.json"
-      end
+      assert texts(view, "#work-item-look-at-points > li") == [
+               "Sensitive areas: dependencies, iOS app"
+             ]
+
+      refute has_element?(view, "#work-item-stage-gate-look")
+      refute render(view) =~ "package.json"
+
+      {:ok, view, _html} =
+        live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/work/#{work_item.number}/ticket")
+
+      refute has_element?(view, "#work-item-look")
+      assert has_element?(view, "#work-item-stage-gate-look", "Look at this before you merge")
     end
 
     test "the heading, the areas, then each point, formatted, its HTML as text",
@@ -1531,8 +1541,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       work_item = at_verify_gate!(scope, &verification!(&1, &2, document))
 
       view = tab(conn, scope, work_item)
-      list = "#work-item-stage-gate-look-at"
-      assert texts(view, "#{list}-h") == ["Look at this before you merge"]
+      list = "#work-item-look-at-points"
+      assert texts(view, "#work-item-look-at-h") == ["Look at this before you merge"]
 
       assert [
                "Sensitive areas: sign-in",
@@ -1555,7 +1565,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       view = tab(conn, scope, work_item)
 
-      assert texts(view, "#work-item-stage-gate-look-at-h") ==
+      assert texts(view, "#work-item-look-at-h") ==
                ["Look at this before you accept the work"]
     end
 
@@ -1566,7 +1576,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
         work_item = at_verify_gate!(scope, &verification!(&1, &2, proved(row, areas)))
         view = tab(conn, scope, work_item)
         assert has_element?(view, "#work-item-stage-gate")
-        refute has_element?(view, "#work-item-stage-gate-look-at")
+        refute has_element?(view, "#work-item-look-at")
         refute render(view) =~ "Look at this"
       end
     end
@@ -1589,7 +1599,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       assert length(ids(view, "#work-item-tab-output-verification-parts-matrix > li")) == 12
 
-      assert texts(view, "#work-item-stage-gate-look-at > li") ==
+      assert texts(view, "#work-item-look-at-points > li") ==
                ["Sensitive areas: dependencies, secrets, sign-in and permissions"]
 
       refute render(view) =~ "file-1.txt"
@@ -2558,7 +2568,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       assert at.("work-item-tab-wait") < at.("work-item-tab-unfixed")
     end
 
-    test "where the workspace hides verification, the frame follows the last output frame",
+    test "where the workspace hides verification, they come before the outputs at the gate",
          %{conn: conn, scope: scope} do
       work_item = accepted_at_build!(scope)
 
@@ -2582,23 +2592,24 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       html = render(view)
       at = &(:binary.match(html, ~s|id="#{&1}"|) |> elem(0))
 
-      assert texts(view, "#work-item-tab-unfixed-list-0-list li") == @accepted
-      assert at.("work-item-tab-output-walkthrough") < at.("work-item-tab-unfixed")
-      assert at.("work-item-tab-unfixed") < at.("work-item-record")
+      assert texts(view, "#work-item-look-unfixed-list-0-list li") == @accepted
+      assert at.("work-item-look-unfixed") < at.("work-item-tab-output-walkthrough")
+      refute has_element?(view, "#work-item-tab-unfixed")
     end
 
-    test "after Verify's run pushed a verification, they stay a frame of their own",
+    test "after Verify's run pushed a verification, they come before it at the gate",
          %{conn: conn, scope: scope} do
       work_item = scope |> accepted_at_build!() |> verify_passes!(&verification!/2)
       assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
 
       view = tab(conn, scope, work_item)
       assert has_element?(view, "#work-item-tab-output-verification-parts-matrix")
-      assert texts(view, "#work-item-tab-unfixed-list-0-list li") == @accepted
+      assert texts(view, "#work-item-look-unfixed-list-0-list li") == @accepted
 
       html = render(view)
       at = &(:binary.match(html, ~s|id="#{&1}"|) |> elem(0))
-      assert at.("work-item-tab-output-verification") < at.("work-item-tab-unfixed")
+      assert at.("work-item-look-unfixed") < at.("work-item-tab-output-verification")
+      refute has_element?(view, "#work-item-tab-unfixed")
     end
 
     test "on a stage with no verification output, an open non-blocking finding has no line",

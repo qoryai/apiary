@@ -2,14 +2,15 @@ defmodule ApiaryWeb.SpendDialog do
   # The confirmation before an action that spends: one that starts a run, which takes a
   # machine. The action's click opens a dialog over
   # the page, with the action's name as a question, one line on what starts, the
-  # action's fields where it has them, and Cancel and the action's name. Only the
-  # confirm button acts.
+  # field Process version where it has one, and Cancel and the action's name. Only the
+  # confirm button acts. A note and the ticks under it stay on the page: the click sends
+  # them, and the dialog does not repeat them.
   #
   # **The page's part.** A page keeps the open confirmation in its `:spend` assign, nil
   # while none is open. Where a click starts a run, the page assigns `ask/3`'s map and
   # does nothing else; `dialog/1` draws it. The confirm button sends `"spend_confirm"`
-  # with the dialog's fields: the page takes the map (`take/2`), sets `:spend` to nil
-  # first, and acts with the action's event and the click's params, the dialog's fields
+  # with the dialog's field: the page takes the map (`take/2`), sets `:spend` to nil
+  # first, and acts with the action's event and the click's params, the version picked
   # put over them. A second `"spend_confirm"` finds `:spend` nil and does nothing, so a
   # double click starts one run. `"spend_cancel"` sets `:spend` to nil and changes
   # nothing else; the page's fields keep what the reader typed.
@@ -28,7 +29,7 @@ defmodule ApiaryWeb.SpendDialog do
   # the picked one's, so its line follows the pick (`version/2`).
   #
   # `frame/1` is the dialog with any body and width, for an action whose confirmation
-  # shows more than a line and a note. With a `side`, it is the wide dialog: a box almost
+  # shows more than sentences and a version. With a `side`, it is the wide dialog: a box almost
   # as tall as the window, a head with the title and a close button (×), a body edge to
   # edge whose two columns, the body and the side, scroll apart, and a foot with a line
   # beside the buttons (`foot_line`). Its focus opens on Cancel, as for any dialog, or
@@ -42,9 +43,6 @@ defmodule ApiaryWeb.SpendDialog do
   alias Apiary.Stages
   alias Apiary.WorkspaceSetup
   alias ApiaryWeb.NodeComponents
-  alias ApiaryWeb.WorkItemLive.StageComponents
-
-  @note_units 2 * 2_000
 
   # The box's distance from the top of the page, in px, as in the approved pictures.
   @top 170
@@ -52,14 +50,9 @@ defmodule ApiaryWeb.SpendDialog do
   @typedoc """
   An open confirmation: the action's `event` and the `params` of its click, the dialog's
   `title` and `action` (the confirm button's words), its `line`, rich text, or nil where
-  the act starts no run, the id of the action's button (`return_to`), the action's note,
-  or nil for none, and the box's distance from the top of the page in px (`top`).
-  `lines` is nil, or the line with no note (`plain`) and the line with a note (`noted`),
-  where the note changes what starts, with the confirm button's words (`actions`) and the
-  title (`titles`) for each: the dialog then shows the ones for the note typed
-  (`noted/2`). `criteria` is nil, or the acceptance criteria a note can tick (`options`,
-  each `%{id:, text:}`) with the ids ticked (`ticked`) and the first locked stage from
-  where the run starts, or nil where the run starts in a locked stage (`locked_from`).
+  the act starts no run, its `effect`, a sentence on what else the act changes, or nil,
+  the id of the action's button (`return_to`), and the box's distance from the top of the
+  page in px (`top`).
   `versions` and `version` are the process versions to pick from and the picked one
   (`choose/2`).
   """
@@ -71,94 +64,27 @@ defmodule ApiaryWeb.SpendDialog do
           title: String.t(),
           action: String.t(),
           line: term,
+          effect: String.t() | nil,
           return_to: String.t() | nil,
-          top: pos_integer,
-          note: nil | %{value: String.t(), optional: boolean, hint: String.t() | nil},
-          lines:
-            nil
-            | %{
-                plain: term,
-                noted: term,
-                actions: %{plain: String.t(), noted: String.t()},
-                titles: %{plain: String.t(), noted: String.t()}
-              },
-          criteria: nil | %{options: [map], ticked: [String.t()], locked_from: String.t() | nil}
+          top: pos_integer
         }
 
   # ask/3 is the confirmation of `event`, sent with `params`; `opts` has `:title`,
-  # `:action`, `:line` and `:return_to`, and `:note` for an action with a note: the
-  # dialog then shows the note's field with `params["note"]`, and `optional` and `hint`
-  # as set in `:note`; `:top` for a box at another distance from the top than 170 px;
-  # `:noted_line`, with `:note`, for the line where the note is not blank, `:line` then
-  # being the line with no note; either is nil where that act starts no run, and the
-  # dialog then shows no line. `:noted_action`, with `:noted_line`, is the confirm button's
-  # words where the note is not blank, `:action` then being those with no note; `:action`
-  # by default. `:noted_title`, with `:noted_line`, is the title where the note is not
-  # blank, as `:noted_action` is the button's words; `:title` by default. `:criteria`,
-  # with `:note`, is the acceptance criteria the note can tick
-  # (`ApiaryWeb.WorkItemLive.StageComponents.note_criteria/1`), shown under the note with
-  # the ids of `params["criteria"]` ticked; none for []. `:locked_from` is the stage the
-  # boxes' hint names (`locked_from` of that component), nil by default.
+  # `:action`, `:line` and `:return_to`; `:effect` for a sentence under the line; and
+  # `:top` for a box at another distance from the top than 170 px.
   @doc false
   @spec ask(String.t(), map, keyword) :: t
   def ask(event, params, opts) do
-    note =
-      case Keyword.get(opts, :note) do
-        nil ->
-          nil
-
-        note ->
-          %{
-            value: note_value(params["note"]),
-            optional: Keyword.get(note, :optional, true),
-            hint: Keyword.get(note, :hint)
-          }
-      end
-
-    criteria =
-      case {note, Keyword.get(opts, :criteria, [])} do
-        {%{}, [_ | _] = options} ->
-          %{
-            options: options,
-            ticked: ids(params["criteria"]),
-            locked_from: Keyword.get(opts, :locked_from)
-          }
-
-        _none ->
-          nil
-      end
-
-    lines =
-      if note && Keyword.has_key?(opts, :noted_line),
-        do: %{
-          plain: Keyword.fetch!(opts, :line),
-          noted: Keyword.fetch!(opts, :noted_line),
-          actions: %{
-            plain: Keyword.fetch!(opts, :action),
-            noted: Keyword.get(opts, :noted_action, Keyword.fetch!(opts, :action))
-          },
-          titles: %{
-            plain: Keyword.fetch!(opts, :title),
-            noted: Keyword.get(opts, :noted_title, Keyword.fetch!(opts, :title))
-          }
-        },
-        else: nil
-
-    noted(
-      %{
-        event: event,
-        params: params,
-        title: Keyword.fetch!(opts, :title),
-        action: Keyword.fetch!(opts, :action),
-        line: Keyword.fetch!(opts, :line),
-        return_to: Keyword.get(opts, :return_to),
-        top: top(Keyword.get(opts, :top, @top)),
-        note: note,
-        lines: lines,
-        criteria: criteria
-      },
-      note && note.value
-    )
+    %{
+      event: event,
+      params: params,
+      title: Keyword.fetch!(opts, :title),
+      action: Keyword.fetch!(opts, :action),
+      line: Keyword.fetch!(opts, :line),
+      effect: Keyword.get(opts, :effect),
+      return_to: Keyword.get(opts, :return_to),
+      top: top(Keyword.get(opts, :top, @top))
+    }
   end
 
   # choose/2 is the confirmation with the field Process version: `current`, the act's in
@@ -180,22 +106,16 @@ defmodule ApiaryWeb.SpendDialog do
   # without_run/1 is the confirmation `spend` of an act that starts no run.
   @doc false
   @spec without_run(t) :: t
-  def without_run(spend), do: %{spend | line: nil, lines: nil}
+  def without_run(spend), do: %{spend | line: nil}
 
-  # version/2 is the confirmation for the process version `value` picked in the dialog,
-  # with the note and the ticks it has; as it is for any other value.
+  # version/2 is the confirmation for the process version `value` picked in the dialog; as
+  # it is for any other value.
   @doc false
   @spec version(t, term) :: t
   def version(%{versions: versions} = spend, value) do
     case Enum.find(versions, &(&1.value == value)) do
-      nil ->
-        spend
-
-      version ->
-        versions
-        |> picked(version)
-        |> noted(spend.note && spend.note.value)
-        |> ticked(spend.criteria && spend.criteria.ticked)
+      nil -> spend
+      version -> picked(versions, version)
     end
   end
 
@@ -213,43 +133,11 @@ defmodule ApiaryWeb.SpendDialog do
   @spec trial_label(pos_integer) :: String.t()
   def trial_label(number), do: gettext("Trial %{number}", number: number)
 
-  # noted/2 is the confirmation with the note `value` typed in the dialog, and the line,
-  # the confirm button's words and the title for it where the confirmation has `lines`:
-  # `noted` for a note that is not blank, else `plain`.
-  @doc false
-  @spec noted(t, term) :: t
-  def noted(%{note: nil} = spend, _value), do: spend
-
-  def noted(%{lines: nil} = spend, value),
-    do: %{spend | note: %{spend.note | value: note_value(value)}}
-
-  def noted(%{lines: lines} = spend, value) do
-    value = note_value(value)
-    noted? = String.trim(value) != ""
-    line = if noted?, do: lines.noted, else: lines.plain
-    action = if noted?, do: lines.actions.noted, else: lines.actions.plain
-    title = if noted?, do: lines.titles.noted, else: lines.titles.plain
-    %{spend | note: %{spend.note | value: value}, line: line, action: action, title: title}
-  end
-
-  # ticked/2 is the confirmation with the criteria ticked in the dialog, `ids`.
-  @doc false
-  @spec ticked(t, term) :: t
-  def ticked(%{criteria: %{} = criteria} = spend, ids),
-    do: %{spend | criteria: %{criteria | ticked: ids(ids)}}
-
-  def ticked(spend, _ids), do: spend
-
-  defp ids(ids), do: for(id <- List.wrap(ids), is_binary(id), do: id)
-
   # `:top` of `ask/3`: an integer of px; any other value raises.
   defp top(top) when is_integer(top), do: top
 
   defp top(other),
     do: raise(ArgumentError, "Pass :top to ask/3 as an integer of px, not #{inspect(other)}.")
-
-  defp note_value(value) when is_binary(value), do: value
-  defp note_value(_value), do: ""
 
   # shown?/2 is whether the confirm `dialog` sent is of the process version the open
   # confirmation `spend` shows: false where the dialog has the field Process version and
@@ -265,30 +153,18 @@ defmodule ApiaryWeb.SpendDialog do
 
   def shown?(_spend, _dialog), do: true
 
-  # take/2 is the open confirmation's event and the params to act with: the click's,
-  # with the dialog's note over them where the dialog has a note field, and the
-  # criteria ticked in the dialog where it shows them, [] for none, any other value as it
-  # came, for the act to refuse, and the process version picked, `process_version`, where
-  # the dialog has the field; nil while no confirmation is open.
+  # take/2 is the open confirmation's event and the params to act with: the click's, with
+  # the process version picked, `process_version`, where the dialog has the field; nil
+  # while no confirmation is open.
   @doc false
   @spec take(t | nil, map) :: {String.t(), map} | nil
   def take(nil, _params), do: nil
 
-  def take(%{versions: _versions, version: picked} = spend, dialog) do
-    {event, params} = spend |> Map.drop([:versions, :version]) |> take(dialog)
-    {event, Map.put(params, "process_version", dialog["process_version"] || picked)}
-  end
+  def take(%{versions: _versions, version: picked} = spend, dialog),
+    do:
+      {spend.event, Map.put(spend.params, "process_version", dialog["process_version"] || picked)}
 
-  def take(%{event: event, params: params, note: nil}, _dialog), do: {event, params}
-
-  def take(%{event: event, params: params} = spend, dialog) do
-    params = Map.put(params, "note", note_value(dialog["note"]))
-
-    case spend do
-      %{criteria: %{}} -> {event, Map.put(params, "criteria", dialog["criteria"] || [])}
-      _none -> {event, params}
-    end
-  end
+  def take(%{event: event, params: params}, _dialog), do: {event, params}
 
   ## The lines
 
@@ -369,9 +245,9 @@ defmodule ApiaryWeb.SpendDialog do
   attr :spend, :map, required: true, doc: "the open confirmation (`ask/3`)"
   attr :id, :string, default: "spend-dialog"
 
-  # The open confirmation: its line, then the action's note, where it has one. Where the
-  # note changes what starts (`lines`), the form sends `"spend_note"` as the note changes,
-  # and the page sets the confirmation to `noted/2`'s.
+  # The open confirmation: its line, then its `effect`, then the field Process version. As
+  # the version changes, the form sends `"spend_version"`, and the page sets the
+  # confirmation to `version/2`'s.
   @doc false
   def dialog(assigns) do
     ~H"""
@@ -380,38 +256,29 @@ defmodule ApiaryWeb.SpendDialog do
       title={@spend.title}
       action={@spend.action}
       return_to={@spend.return_to}
-      describedby={@spend.line && "#{@id}-line"}
+      describedby={described_by(@id, @spend)}
       top={@spend.top}
-      change={(@spend[:lines] || @spend[:versions]) && "spend_note"}
+      change={@spend[:versions] && "spend_version"}
     >
       <p :if={@spend.line} id={"#{@id}-line"}><.rich text={@spend.line} /></p>
+      <p :if={@spend.effect} id={"#{@id}-effect"}>{@spend.effect}</p>
       <.version_input
         :if={@spend[:versions]}
         id={"#{@id}-version"}
         versions={@spend.versions}
         value={@spend.version}
       />
-      <.input
-        :if={@spend.note}
-        id={"#{@id}-note"}
-        name="note"
-        type="textarea"
-        value={@spend.note.value}
-        label={gettext("Note")}
-        optional={@spend.note.optional}
-        hint={@spend.note.hint}
-        rows="3"
-        maxlength={note_units()}
-      />
-      <StageComponents.note_criteria
-        :if={@spend[:criteria]}
-        id={"#{@id}-criteria"}
-        criteria={@spend.criteria.options}
-        ticked={@spend.criteria.ticked}
-        locked_from={@spend.criteria.locked_from}
-      />
     </.frame>
     """
+  end
+
+  # The ids of the dialog's sentences, which a screen reader reads with the title; nil for
+  # none.
+  defp described_by(id, spend) do
+    ids =
+      for {key, name} <- [line: "line", effect: "effect"], spend[key], do: "#{id}-#{name}"
+
+    if ids != [], do: Enum.join(ids, " ")
   end
 
   attr :id, :string, required: true
@@ -432,8 +299,6 @@ defmodule ApiaryWeb.SpendDialog do
     />
     """
   end
-
-  defp note_units, do: @note_units
 
   attr :id, :string, required: true
   attr :title, :string, required: true
