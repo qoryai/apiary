@@ -566,7 +566,10 @@ defmodule Apiary.WorkItems.Feedback do
         {:error, {:invalid, :criteria}}
 
       true ->
-        Moves.round_possible(row, attempt, counts.whole?)
+        with :ok <- Moves.round_possible(row, attempt, counts.whole?) do
+          rows = Moves.round_rows(row, counts.questions, counts.comments > 0)
+          if Stages.running_beside(row, rows), do: {:error, :running}, else: :ok
+        end
     end
   end
 

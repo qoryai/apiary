@@ -10195,6 +10195,81 @@ defmodule Apiary.Stages.SharedRunTest do
       end
     end
 
+    # The id of each question of the work item, by its text.
+    defp question_ids(work_item) do
+      explore = Apiary.WorkItems.ExploreView.explore(reload(work_item), DateTime.utc_now())
+      Map.new(explore.questions, &{&1.text, &1.id})
+    end
+
+    test "while another process runs again with a question left open, Send is off with an " <>
+           "answer to it, and the stage's answer alone goes",
+         %{scope: scope} do
+      work_item = all_ask!(scope)
+      send_on_card!(scope, work_item, %{"Which suite?" => "The unit tests."})
+      assert [{@fix_a_stage, checks}] = waiting_rows(work_item)
+
+      ids = question_ids(work_item)
+      view = on_tab!(scope, work_item, "questions")
+
+      off? = fn ->
+        Phoenix.LiveViewTest.has_element?(view, "#work-item-feedback-send[disabled]")
+      end
+
+      draft = fn answers ->
+        view
+        |> Phoenix.LiveViewTest.element("#work-item-questions-open-form")
+        |> Phoenix.LiveViewTest.render_change(%{
+          "answers" => Map.new(answers, fn {text, note} -> {ids[text], %{"note" => note}} end)
+        })
+      end
+
+      draft.(%{"Which basket?" => "The first."})
+      refute off?.()
+      draft.(%{"Which basket?" => "The first.", "Which check failed?" => "The unit tests."})
+      assert off?.()
+      draft.(%{"Which basket?" => "The first.", "Which check failed?" => ""})
+      refute off?.()
+
+      ApiaryWeb.ConnCase.send_feedback(view)
+      ApiaryWeb.ConnCase.confirm_spend(view)
+
+      assert answered(work_item) == %{
+               "Which suite?" => "The unit tests.",
+               "Which basket?" => "The first."
+             }
+
+      assert [{@build, nil}, {@fix_a_stage, ^checks}] =
+               Enum.sort_by(waiting_rows(work_item), &elem(&1, 1))
+    end
+
+    test "a send refused because another process ran again first names that process's stage", %{
+      scope: scope
+    } do
+      work_item = all_ask!(scope)
+      ids = question_ids(work_item)
+
+      {view, _line} =
+        drafted!(scope, work_item, %{
+          ids["Which basket?"] => "The first.",
+          ids["Which check failed?"] => "The unit tests."
+        })
+
+      # Another member answers Fix checks before the dialog's confirmation.
+      answers = [%{"id" => ids["Which suite?"], "note" => "All of them."}]
+
+      explore = Apiary.WorkItems.ExploreView.explore(reload(work_item), DateTime.utc_now())
+      given = %{answers: answers}
+      stage = [expect_stage: @build]
+
+      assert {:ok, _sent} =
+               Feedback.send_all(scope, reload(work_item), explore.answer_attempt, given, stage)
+
+      html = ApiaryWeb.ConnCase.confirm_spend(view)
+      assert html =~ "Send it again when Fix checks finishes."
+      refute html =~ "Send it again when Build finishes."
+      assert answered(work_item) == %{"Which suite?" => "All of them."}
+    end
+
     test "while the stage is escalated, another process's question is answered on the page", %{
       scope: scope
     } do
