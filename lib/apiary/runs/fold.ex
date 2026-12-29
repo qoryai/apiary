@@ -171,7 +171,18 @@ defmodule Apiary.Runs.Fold do
   require Logger
 
   alias Apiary.Contract.MustUnderstand
-  alias Apiary.Runs.{About, Batch, Liveness, Run, Sessions, Target, TargetWrite, Transcript}
+
+  alias Apiary.Runs.{
+    About,
+    Batch,
+    Liveness,
+    Run,
+    RunApi,
+    Sessions,
+    Target,
+    TargetWrite,
+    Transcript
+  }
 
   @ping "dev.qory.ping"
   @started "dev.qory.run.started"
@@ -512,19 +523,22 @@ defmodule Apiary.Runs.Fold do
          port when is_integer(port) <- integer(data, "port", 0..65_535) do
       key = {host, port, string(data, "path", @text) || "", channel(data)}
       decision = string(data, "decision", 64)
+      rule = string(data, "rule")
+      status = integer(data, "status", @statuses)
+      decision = if RunApi.wait?(rule, decision, status), do: nil, else: decision
 
       # Events come in sequence order, so within a pass the last one folded is the last.
       seen = %{
         method: string(data, "method", 64),
         last_decision: decision,
-        last_rule: string(data, "rule"),
+        last_rule: rule,
         last_outcome: string(data, "outcome", 64),
         last_mode: string(data, "mode", 64),
         last_path_rule: string(data, "path_rule"),
         last_credential: string(data, "credential"),
         last_request_method: string(data, "request_method", 64),
         last_tool: tool(data),
-        last_status: integer(data, "status", @statuses),
+        last_status: status,
         last_sequence: sequence
       }
 

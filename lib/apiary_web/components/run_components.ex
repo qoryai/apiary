@@ -3183,7 +3183,8 @@ defmodule ApiaryWeb.RunComponents do
   writes, whose panel (`path_panel`) opens under it.
 
   The requests to the run API are one host, named as the product is
-  (`Apiary.ProductName.name/0`), with no copy icon and no reason.
+  (`Apiary.ProductName.name/0`), with no copy icon, and with a reason, the wall's, only while
+  a path's last attempt was denied (`run_api_refused`).
 
   `connection` is a projection row (`last_decision`, `last_rule`, …) or a map read from one
   egress event (`decision`, `rule`, …); both spellings are read.
@@ -3269,7 +3270,7 @@ defmodule ApiaryWeb.RunComponents do
       assigns
       |> assign(:c, c)
       |> assign(:share, share(c.allowed, c.denied))
-      |> assign(:mixed, c.allowed > 0 and c.denied > 0)
+      |> assign(:mixed, c.allowed > 0 and c.denied > 0 and not c.run_api)
       |> assign(:past, past?(assigns.act))
 
     ~H"""
@@ -3284,7 +3285,7 @@ defmodule ApiaryWeb.RunComponents do
       <td class="q-cx-d">
         <.host_title c={@c} copy_id={"#{@id}-copy"} />
         <span :if={@c.stack} id={"#{@id}-stack"} class="q-cx-path">{gettext("Harness fetch")}</span>
-        <span :if={@security && !@c.run_api} class="q-cx-fold">
+        <span :if={@security && reason?(@c)} class="q-cx-fold">
           <.reason c={@c} variant="workspace" rule_path={rule_link(@act, @c)} past={@past} />
         </span>
       </td>
@@ -3294,7 +3295,7 @@ defmodule ApiaryWeb.RunComponents do
       </td>
       <td :if={@security} class="q-why q-from-sm">
         <span
-          :if={!@c.run_api && !elsewhere?(@act)}
+          :if={reason?(@c) && !elsewhere?(@act)}
           class="q-why-l"
           title={reason_title(@c, @mixed, @past)}
         >
@@ -3356,7 +3357,7 @@ defmodule ApiaryWeb.RunComponents do
       assigns
       |> assign(:c, c)
       |> assign(:share, share(c.allowed, c.denied))
-      |> assign(:mixed, c.allowed > 0 and c.denied > 0)
+      |> assign(:mixed, c.allowed > 0 and c.denied > 0 and not c.run_api)
       |> assign(:past, past?(assigns.act))
 
     ~H"""
@@ -3370,7 +3371,7 @@ defmodule ApiaryWeb.RunComponents do
       </td>
       <td class="q-cx-d">
         <.host_title c={@c} copy_id={"#{@id}-copy"} />
-        <span :if={@security && !@c.run_api} class="q-cx-fold">
+        <span :if={@security && reason?(@c)} class="q-cx-fold">
           <.reason c={@c} variant="workspace" rule_path={rule_link(@act, @c)} past={@past} />
         </span>
       </td>
@@ -3411,7 +3412,7 @@ defmodule ApiaryWeb.RunComponents do
           {gettext("%{name} allows only the hosts on its list", name: @act.allow_elsewhere.name)}
         </span>
         <span
-          :if={!(@act && @act[:above]) && !@c.run_api && !elsewhere?(@act)}
+          :if={!(@act && @act[:above]) && reason?(@c) && !elsewhere?(@act)}
           class="q-why-l"
           title={reason_title(@c, @mixed, @past)}
         >
@@ -3584,6 +3585,10 @@ defmodule ApiaryWeb.RunComponents do
   defp elsewhere?(%{rule_option: :can_allow, allow_elsewhere: %{}}), do: true
   defp elsewhere?(_act), do: false
 
+  # Whether a host's row gives a reason: the run API's requests only while a path's last
+  # attempt was denied.
+  defp reason?(c), do: not c.run_api or c.run_api_refused
+
   # A row with an after line (`after_line/1`) is a record of what held before what holds
   # now: its reason is told in the past tense.
   defp past?(act), do: !!(act && act[:after])
@@ -3612,8 +3617,8 @@ defmodule ApiaryWeb.RunComponents do
   # tool invocation are decided by what was sent (`raw_path_rule`, `raw_tool`), never by
   # what is left to show. A request to the run API shows the instance's host, with no port
   # (`port` nil), and copies it (`copy_host`); it is still found and acted on by what was
-  # sent (`raw_host`, `raw_port`). A host of a Network access table (`run_api`, `paths`,
-  # `channel`) is read too.
+  # sent (`raw_host`, `raw_port`). A host of a Network access table (`run_api`,
+  # `run_api_refused`, `paths`, `channel`) is read too.
   defp normalise(connection) do
     get = fn keys -> Enum.find_value(keys, &Map.get(connection, &1)) end
     tool = blank(get.([:tool, :last_tool]))
@@ -3629,6 +3634,7 @@ defmodule ApiaryWeb.RunComponents do
       raw_host: host,
       copy_host: if(run_api, do: RunApi.host(), else: host),
       run_api: run_api,
+      run_api_refused: Map.get(connection, :run_api_refused) == true,
       port: if(run_api, do: nil, else: get.([:port])),
       raw_port: get.([:port]),
       path: shown_path(path, path_rule),
@@ -3976,6 +3982,10 @@ defmodule ApiaryWeb.RunComponents do
     </span>
     """
   end
+
+  # A host's row of the run API's requests gives the reason of the denied path, not of the
+  # host's last attempt (`reason?/1`).
+  defp reason_kind(%{run_api_refused: true}), do: :run_api
 
   defp reason_kind(%{decision: "denied", raw_rule: "wall:own-address"}), do: :own_address
   defp reason_kind(%{decision: "denied", raw_rule: "wall:host-form"}), do: :host_form

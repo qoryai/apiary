@@ -29,6 +29,8 @@ defmodule Apiary.Runs do
   import Apiary.Days, only: [sql_day: 2]
   import Apiary.Runs.Place, only: [shown_host: 1]
 
+  require Apiary.Runs.RunApi
+
   alias Apiary.AccessKeys.AccessKey
   alias Apiary.Accounts.Scope
   alias Apiary.Days
@@ -1216,7 +1218,8 @@ defmodule Apiary.Runs do
   @doc """
   A page of the workspace's hosts across the runs in range: one row per host, its ports
   and paths one row, and the requests to the run API one host (`run_api` true,
-  `Apiary.Runs.RunApi`), with how many runs reached it, the attempts, whether any
+  `Apiary.Runs.RunApi`; `run_api_refused` as `Apiary.Runs.RunApi.refused/3` says), with
+  how many runs reached it, the attempts, whether any
   of its connections has a path (`paths`, `destination_paths/4`), and the port, path,
   decision, rule, outcome and the rest of the most recent attempt across those runs, the
   tool whose host it was for (`last_tool`) and what answered it (`last_status`) among
@@ -1898,6 +1901,7 @@ defmodule Apiary.Runs do
         select: %{
           host: c.host,
           run_api: fragment("coalesce(bool_or(? = ?), false)", c.last_rule, ^RunApi.rule()),
+          run_api_refused: RunApi.refused(c.last_rule, c.last_decision, c.last_status),
           paths: fragment("bool_or(? <> '')", c.path),
           port:
             fragment("(array_agg(? ORDER BY ? DESC, ? DESC))[1]", c.port, c.last_seen_at, c.id),

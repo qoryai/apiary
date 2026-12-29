@@ -1079,12 +1079,20 @@ defmodule ApiaryWeb.RunComponentsTest do
 
       connect = %{run_api | port: 443, method: "CONNECT", last_request_method: nil, path: ""}
 
-      # A host's row of the run API's requests gives no reason: they are the product's.
-      for connection <- [run_api, connect], variant <- ~w(table workspace) do
-        html = row(Map.put(connection, :last_decision, "denied"), variant)
+      denied = "Rule wall:run-api. The wall denies it in either mode."
 
-        refute text(html) =~ "wall:run-api"
-        assert html |> LazyHTML.from_fragment() |> LazyHTML.query(".q-why-l") |> Enum.empty?()
+      # A host's row of the run API's requests gives the same reason while a path's last
+      # attempt was denied, whatever became of the host's.
+      for connection <- [run_api, connect],
+          variant <- ~w(table workspace),
+          {last, outcome} <- [{"denied", "refused"}, {"allowed", "connected"}, {nil, "refused"}] do
+        counts = %{last_decision: last, last_outcome: outcome, allowed: 2, denied: 1}
+        refused = Map.put(counts, :run_api_refused, true)
+        html = row(Map.merge(connection, refused), variant)
+
+        why = html |> LazyHTML.from_fragment() |> LazyHTML.query(".q-why-l")
+        assert text(LazyHTML.to_html(why)) == denied
+        assert LazyHTML.attribute(why, "title") == [denied]
       end
 
       assigns = %{}
@@ -1111,7 +1119,6 @@ defmodule ApiaryWeb.RunComponentsTest do
         />
         """)
 
-      denied = "Rule wall:run-api. The wall denies it in either mode."
       why = inline |> LazyHTML.from_fragment() |> LazyHTML.query(".q-why")
       assert text(LazyHTML.to_html(why)) == "Denied. #{denied}"
 
@@ -2516,14 +2523,23 @@ defmodule ApiaryWeb.RunComponentsTest do
     defp texts_of(doc, selector),
       do: doc |> LazyHTML.query(selector) |> Enum.map(&LazyHTML.text/1)
 
-    test "a host's row is one row named as the product is, with no copy icon and no reason" do
+    test "a host's row is one row named as the product is, with no copy icon, and a reason only while refused" do
       :ok = Ecto.Adapters.SQL.Sandbox.checkout(Apiary.Repo)
       product = Apiary.ProductName.name()
 
       for variant <- ["workspace", "table"],
           connection <- [
             %{run_api: true},
-            %{port: 443, path: "", method: "CONNECT", last_decision: "denied", denied: 1}
+            %{run_api: true, last_decision: nil, last_status: 429, attempts: 2},
+            %{run_api: true, last_decision: "denied", last_status: 429, denied: 2},
+            %{
+              port: 443,
+              path: "",
+              method: "CONNECT",
+              last_decision: "denied",
+              denied: 1,
+              run_api_refused: true
+            }
           ] do
         doc = run_api_row(connection, variant)
 
@@ -2531,7 +2547,10 @@ defmodule ApiaryWeb.RunComponentsTest do
         assert doc |> LazyHTML.query(".q-cx-t") |> LazyHTML.attribute("title") == [product]
         assert texts_of(doc, ".q-cx-p") == []
         assert doc |> LazyHTML.query("button#cx-1-copy") |> Enum.empty?()
-        assert doc |> LazyHTML.query(".q-why-l, .q-cx-fold") |> Enum.empty?()
+
+        assert doc |> LazyHTML.query(".q-why-l, .q-cx-fold") |> Enum.empty?() ==
+                 (connection[:run_api_refused] == nil)
+
         refute text(LazyHTML.to_html(doc)) =~ "run-api.qory.invalid"
       end
     end

@@ -5294,6 +5294,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   number, and **Take in again** has the title “Brings back the work item from another
   workspace”. Before, both showed “#” with no number.
 <!-- /feature -->
+- A run's request to the run API that got “Retry in 1 second” (`429`) counts as an attempt,
+  not as denied: on Network access, on the Overview and in the Runs list. The row
+  Qory Apiary on Network access has a reason only while a path's last attempt was denied.
+  Before, these requests counted as denied, and the row had no reason. Runs from before
+  this release keep their counts.
 - The keyboard shortcuts popover on a run's Steps tab shows each description beside
   its key, inside the popover. Before, each description was outside the popover's right
   edge, one word per line, over the list.

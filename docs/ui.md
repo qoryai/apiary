@@ -1100,9 +1100,10 @@ version in force is exported; another version's path sends on to it.
   px.
 - **A host is one line** (`<.connections_table>`, `RunComponents.connection_row/1`): its
   ports and paths are one row, its host in mono the only strong text; the requests to the
-  run API are one row, named as the product is, last, with no reason. Its runs and
-  attempts are muted numbers; allowed and denied a thin split with its two numbers, the
-  denied one red only when there is one, and the words for a screen reader; the reason of
+  run API are one row, named as the product is, last, with a reason only while a path's
+  last attempt was denied. One that was asked to wait (`429`) is an attempt, not denied.
+  Its runs and attempts are muted numbers; allowed and denied a thin split with its two
+  numbers, the denied one red only when there is one, and the words for a screen reader; the reason of
   the last attempt one muted line, the rule in mono and nothing bold, whole on hover, a
   line under the host below 600 px of table. No tint and no decision mark. The host is
   never cut. Columns join as the table widens, so nothing is cut at the right: the reason
