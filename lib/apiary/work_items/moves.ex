@@ -311,7 +311,7 @@ defmodule Apiary.WorkItems.Moves do
   #     again ask `gate.approve` too where the round resolves an open escalation, or runs
   #     a stage after Explore's again from its gate, and are `:not_waiting` from
   #     Explore's proposal while a later stage waits for its inputs or its workflow
-  #     (`Apiary.Stages.member_round/3`, called by `Apiary.WorkItems`). A round with no answer
+  #     (`Apiary.Stages.member_round/4`, called by `Apiary.WorkItems`). A round with no answer
   #     left, once the answers that repeat a decision's option are dropped, counts as a
   #     round with no answers. With no answer, no comment and no review comment open on a
   #     proposal of the take in, it is `:not_waiting`. An answer to a decided question
@@ -385,7 +385,7 @@ defmodule Apiary.WorkItems.Moves do
   # tells the workspaces whose queue changed (`Apiary.Dispatches.broadcast/1`). A comment
   # and its deletion tell the work items' topic alone: the Backlog shows no comment. A
   # move that `Apiary.WorkItems` runs inside the stage runner's transaction
-  # (`Apiary.Stages.member_round/3`) is told again once that transaction commits
+  # (`Apiary.Stages.member_round/4`) is told again once that transaction commits
   # (`tell/1`).
   #
   # The module reference leaves out this module of the `factory` feature.
@@ -1465,6 +1465,7 @@ defmodule Apiary.WorkItems.Moves do
           | :running
           | :used_up
           | :not_waiting
+          | :paused
           | :no_run
           | :not_approver
           | :store_unavailable

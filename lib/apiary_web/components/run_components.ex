@@ -177,9 +177,7 @@ defmodule ApiaryWeb.RunComponents do
 
   # The refusal codes of a check of the run's settings on the machine
   # (`refusal_cause/1`).
-  @settings_checks ~w(run_configuration_invalid tool_unknown image_unknown image_not_allowed
-                      image_user_root variable_reserved placeholder_conflict
-                      mount_mode_conflict mount_contains_forager_files)
+  @settings_checks Apiary.Runs.StartRefusal.settings_checks()
 
   # The names Forager gave three of its own reasons before `stopped`,
   # `credential_check_unreachable` and `credential_check_invalid`. It writes them no more, and

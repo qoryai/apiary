@@ -243,10 +243,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     queued = state == :running and match?(%{shows: :queued}, Enum.find(runs, taken_in?))
     starts = if(queued, do: waiting_starts(Enum.filter(all_runs, taken_in?)))
 
-    # A question of a run of a process that starts besides at take in, alone, offers Run
-    # another round and Close.
-    side_workflow = get(get(status, :escalation) || %{}, :side_workflow) == true
-    offers? = not (state == :escalated and side_workflow)
+    # A question of a run of a process that starts besides at take in, alone, and a pause
+    # offer Run another round and Close.
+    asks = get(status, :escalation) || %{}
+    again_alone? = get(asks, :side_workflow) == true or get(asks, :paused) == true
+    offers? = not (state == :escalated and again_alone?)
     # The escalation's accept and switches as a member's act reads them.
     act = act_version(scope, status)
     {card, card_version, acts} = card_status(scope, row, status, version, act)
@@ -989,7 +990,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     result =
       List.wrap(missing) == [] and
         result?(cause, outputs, get(escalation, :no_verdict) == true, run) and
-        get(escalation, :side_workflow) != true
+        get(escalation, :side_workflow) != true and get(escalation, :paused) != true
 
     accept = accept?(result, switch) and Map.get(controls, :acts, true)
 
@@ -1025,7 +1026,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     %{
       cause: cause,
       # An escalation that a fault in Qory raised: the card shows a pause line and
-      # Run <stage> again, with no note (`Apiary.Stages.StopCause.paused_stage?/2`).
+      # Run <stage> again alone (`Apiary.Stages.StopCause.paused_stage?/2`).
       paused: get(escalation, :paused) == true,
       # The id of the row of the stopped process beside the stage that the card shows, which
       # Run another round runs again (`again_act/1`); nil for the stage's escalation.
@@ -1370,8 +1371,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # in from a change request reads Queued, Running or Waits for a person
   # (`ApiaryWeb.WorkItemLive.StageComponents.start_status/1`). A row that ended
   # keeps its words, and has a mark alone: `:done` where every stage is done, else
-  # `:stopped`. A row whose stage paused reads Paused, as on its page
-  # (`Apiary.Stages.paused_work_items/1`, read for all the rows at once).
+  # `:stopped`. A row that is paused, by a stop of its stage or of a process beside it,
+  # reads Paused, as on its page (`Apiary.Stages.paused_work_items/1`, read for all the
+  # rows at once).
   @spec row_statuses(Scope.t(), [map], boolean) :: %{String.t() => map}
   def row_statuses(scope, rows, grouped \\ false)
 
@@ -1380,8 +1382,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   def row_statuses(%Scope{workspace: workspace} = scope, rows, grouped) do
     placed = placed(workspace, for(%{id: id, state: :exploring} <- rows, do: id))
 
-    paused =
-      Stages.paused_work_items(for {_id, %{stage_state: :escalated} = w} <- placed, do: w.id)
+    paused = Stages.paused_work_items(for {_id, work_item} <- placed, do: work_item.id)
 
     queued = queued_ids(for {_id, %{stage_state: :running} = w} <- placed, do: w.id)
 
@@ -1446,7 +1447,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     had = version_with(versions, work_item.stage_id)
     current = placed_stage(work_item)
     raw = current || stage_of(had, work_item.stage_id)
-    state = state(work_item.stage_state)
+    state = if waits.paused, do: :escalated, else: state(work_item.stage_state)
 
     cond do
       is_nil(raw) ->

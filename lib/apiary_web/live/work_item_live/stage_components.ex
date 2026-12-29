@@ -1022,7 +1022,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   While the stage waits for answers, the answers run the next round, so the block has no
   form. An escalation that a fault in Qory raised (`paused`,
   `Apiary.Stages.StopCause.paused_stage?/2`) shows one pause line in place of the points,
-  with Run <stage> again under it, above the note, which it does not send. The block shows no
+  with Run <stage> again alone under it. The block shows no
   output of the stage: the stage's tab does. Under the points it lists the findings that sent the
   work item back to the stage (`returned`), each with its severity and the name of the
   stage it comes from, which the accept accepts.
@@ -1193,9 +1193,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   # The block's form: the note, the criteria it changes, then in one row every button that
   # sends them: Run <stage> again, a switch to each track the page offers (`page.switch`),
-  # the accept (`accept_shown?/1`: none beside a switch) and Move back. A button that sends
-  # no note is not under it: a paused stage's Run <stage> again is above the note, and
-  # where that is the only button there is no note. A question of a run of a process that
+  # the accept (`accept_shown?/1`: none beside a switch) and Move back. A paused stage has
+  # Run <stage> again alone, which sends no note. A question of a run of a process that
   # starts besides at take in (`side_workflow`) has the note only where that process reads
   # feedback (`side_reads_note`), and never the criteria. The notice is in the row, above
   # the buttons, so it stays in sight with them.
@@ -1227,13 +1226,6 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         note_criteria: if(side?, do: [], else: assigns.note_criteria)
       )
 
-    assigns =
-      assign(
-        assigns,
-        :row,
-        not assigns.paused or assigns.accept or assigns.switch != [] or assigns.back != []
-      )
-
     ~H"""
     <form
       id={"#{@id}-form"}
@@ -1245,10 +1237,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       <input type="hidden" name="number" value={@number} />
       <input type="hidden" name="seen" value={@page.stage.id} />
       <div :if={@paused} class="q-wi-acts mt-3">
-        <.acts_notice :if={not @row} notice={@notice} />
+        <.acts_notice notice={@notice} />
         <.again_button id={@id} page={@page} plain={@plain} />
       </div>
-      <%= if @row do %>
+      <%= if not @paused do %>
         <div :if={@note?} class="q-xp-needs-form flex flex-col gap-2">
           <.note id={"#{@id}-note"} value={@note_draft.note} />
           <.note_criteria
@@ -1261,7 +1253,6 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         <div class="q-xp-needs-acts q-wi-acts">
           <.acts_notice notice={@notice} />
           <.again_button
-            :if={not @paused}
             id={@id}
             page={@page}
             note={if @note?, do: @note_draft.note}
