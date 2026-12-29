@@ -8323,13 +8323,16 @@ defmodule Apiary.Stages do
   #
   # The cause, of a process that an event starts, is a record of that event still open on
   # the work item and not handled (`Apiary.Facts.Reader`), which the adapter clears once the
-  # checks pass or the conflict is gone. Any other start has no such end.
+  # checks pass or the conflict is gone. Failed checks that start no run now are none
+  # (`checks_held?/1`): the stage's question comes first. Any other start has no such end.
   @doc false
   @spec beside_stopped(WorkItem.t()) :: %{entry: map, row: WorkItemProcess.t()} | nil
   def beside_stopped(%WorkItem{state: :exploring} = work_item) do
     if not side?(work_item) and stopped_beside?(work_item) and rests?(work_item) do
-      open =
-        for %{handled_on: nil} = fact <- Apiary.Facts.Reader.open(work_item), do: fact.entry_id
+      facts = for %{handled_on: nil} = fact <- Apiary.Facts.Reader.open(work_item), do: fact
+      {checks, others} = Enum.split_with(facts, &(&1.kind == "change.checks_failed"))
+      facts = if checks != [] and checks_held?(work_item), do: others, else: facts
+      open = Enum.map(facts, & &1.entry_id)
 
       work_item
       |> ranked_entries()

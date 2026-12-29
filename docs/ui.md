@@ -3401,8 +3401,9 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   while the adapter's record of that event is. A run of the stage that waits for the
   conflict to be resolved does not work. What the stage asks is back, with what the member
   typed, while the process runs again, once it passed, and once the adapter cleared the
-  record. With two such rows, the block is that of the process which comes first in the
-  process file. A process that waits for answers shows its questions beside the gate, as
+  record. After Resolve conflicts sent the work item back to Build, a stopped Fix failed
+  checks shows only once Build pushed (`Apiary.Stages.checks_held?/1`). With two such rows,
+  the block is that of the process which comes first in the process file. A process that waits for answers shows its questions beside the gate, as
   before. While the block has the pause line, the Work items list reads Paused and the
   server refuses the same acts as for a paused stage, another round of the stage too; for
   another stop, the list reads the stage's row, so it says that the gate waits.

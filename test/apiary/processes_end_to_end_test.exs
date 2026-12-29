@@ -921,6 +921,42 @@ defmodule Apiary.ProcessesEndToEndTest do
                waiting_runs(ctx)
     end
 
+    test "a paused Fix failed checks shows no stop in place of Build's question until Build pushed",
+         ctx do
+      ctx = ctx |> with_shape() |> at_verify!()
+      event!(ctx, "change.checks_failed", "open", "1a2b3c4d5e6f")
+      # A run on Qory's harness that gives up pauses the work item.
+      qory = [origin: :setting, document: %{"extends" => %{"stack" => "software"}}]
+      escalate!(ctx, claim!(ctx, Keyword.merge(@walk, qory)))
+      assert Stages.paused?(reload(ctx.work_item))
+
+      event!(ctx, "change.conflicted", "open")
+      sent_back!(ctx, claim!(ctx, @walk))
+      escalate!(ctx, claim!(ctx, @walk))
+      assert_place(reload(ctx.work_item), @build, :escalated, 1)
+      assert page_text(ctx, "#work-item-needs-points", @build) =~ "Which total is right?"
+      assert page_text(ctx, "#work-item-needs-paused", @build) == ""
+      assert Stages.paused_work_items([ctx.work_item.id]) == MapSet.new()
+
+      assert {:ok, _work_item} =
+               Stages.resolve_escalation(ctx.scope, reload(ctx.work_item), :another_round, nil,
+                 expect_stage: @build
+               )
+
+      # Build pushes, and the checks still fail: the stop shows again.
+      build = claim!(ctx, @walk)
+      pushed!(ctx, build, documents(build)["write_place"]["ref"], String.duplicate("e", 40))
+      escalate!(ctx, build)
+      assert Stages.paused?(reload(ctx.work_item))
+      assert page_text(ctx, "#work-item-needs-paused", @build) != ""
+
+      # A check that fails on the push lets Fix failed checks go on.
+      event!(ctx, "change.checks_failed", "cleared", "1a2b3c4d5e6f")
+      event!(ctx, "change.checks_failed", "open", "2b3c4d5e6f7a")
+      assert [%DispatchRun{list_entry_id: @checks}] = waiting_runs(ctx)
+      refute Stages.paused?(reload(ctx.work_item))
+    end
+
     test "from Build's run that met the conflict: its waiting run ends, and one new run waits",
          ctx do
       ctx = ctx |> with_shape() |> at_build!()
