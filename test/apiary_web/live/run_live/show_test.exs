@@ -4293,6 +4293,36 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert has_element?(lv, "#cx-#{tool.id}-paths", "/media/acme/other/checkout.png")
     end
 
+    test "a run API request that was asked to wait: no denial in the counts, the request in the timeline",
+         %{conn: conn, scope: scope} do
+      run =
+        projected(scope, [
+          {1, "run.started", started_data()},
+          {2, "run.egress",
+           egress_data(%{
+             "host" => "run-api.qory.invalid",
+             "port" => 80,
+             "method" => "HTTP",
+             "path" => "/v1/runs/rn_6fvqdn2y/work-item",
+             "rule" => "wall:run-api",
+             "decision" => "denied",
+             "outcome" => "refused",
+             "status" => 429
+           })}
+        ])
+
+      path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}"
+
+      {:ok, lv, _html} = live(conn, path <> "/network")
+      refute has_element?(lv, "#run-denied")
+      assert has_element?(lv, "#run-connections .q-cx-split[title='0 allowed, 0 denied']")
+      refute has_element?(lv, "#run-connections .q-denied")
+      refute has_element?(lv, "#run-connections .q-why-l")
+
+      {:ok, lv, _html} = live(conn, path)
+      assert has_element?(lv, "#e-2 .q-cx-denied .q-outcome", "Refused")
+    end
+
     test "a host's ports and paths are one row; its chevron opens the paths, each id named",
          %{conn: conn, scope: scope} do
       pull = fn n, port ->
@@ -4354,7 +4384,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       [_cdn, _files, forge, run_api] = rows
 
       # The run API's requests are one row, named for the product, last though denied, with
-      # no reason.
+      # the reason of the denied one.
       order =
         lv
         |> render()
@@ -4365,8 +4395,8 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert List.last(order) == "cx-#{run_api.id}"
       product = Apiary.ProductName.name()
       assert has_element?(lv, "#cx-#{run_api.id} .q-cx-qory", product)
-      refute has_element?(lv, "#cx-#{run_api.id} .q-why-l")
-      refute has_element?(lv, "#cx-#{run_api.id} .q-cx-fold")
+      assert has_element?(lv, "#cx-#{run_api.id} .q-why-l", "wall:run-api") == security?()
+      assert has_element?(lv, "#cx-#{run_api.id} .q-cx-fold", "wall:run-api") == security?()
 
       assert has_element?(lv, "#cx-#{forge.id}", "forge.example")
       refute has_element?(lv, "#cx-#{forge.id}-paths")

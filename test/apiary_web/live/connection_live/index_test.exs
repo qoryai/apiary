@@ -1,6 +1,7 @@
 defmodule ApiaryWeb.ConnectionLive.IndexTest do
   use ApiaryWeb.ConnCase, async: true
 
+  import Ecto.Query, only: [from: 2]
   import Phoenix.LiveViewTest
   import Apiary.OrganisationsFixtures
   import Apiary.RunEventsFixtures, only: [tool_invocation_data: 1]
@@ -110,6 +111,70 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
         ] do
       assert redirected_to(get(conn, old), 301) == new
     end
+  end
+
+  test "Qory Apiary: a request asked to wait is an attempt, a refusal is denied with its reason",
+       %{conn: conn, scope: scope} do
+    api = %{"host" => "run-api.qory.invalid", "port" => 80, "rule" => "wall:run-api"}
+    wait = Map.merge(api, %{"decision" => "denied", "outcome" => "refused", "status" => 429})
+    row = "##{dst("run-api.qory.invalid")}"
+    denied_path = workspace_path(scope, "/network?decision=denied")
+
+    started_run(scope, shop(), egress: [Map.put(api, "status", 200), wait, wait])
+
+    view = open(conn, scope)
+    assert has_element?(view, "#{row} .q-cx-split[title='1 allowed, 0 denied']")
+    assert has_element?(view, "#{row} td.q-num.q-from-sm", "3")
+    refute has_element?(view, "#{row}.q-denied")
+    refute has_element?(view, "#{row} .q-why-l")
+    refute has_element?(open(conn, denied_path), row)
+
+    refused = Map.merge(wait, %{"status" => 403, "path" => "outside"})
+    started_run(scope, shop(), egress: [refused, Map.put(api, "status", 200)])
+
+    view = open(conn, denied_path)
+    assert has_element?(view, "#{row} .q-cx-split[title='2 allowed, 1 denied']")
+
+    if security?(),
+      do:
+        assert(
+          has_element?(
+            view,
+            "#{row} .q-why-l[title='Rule wall:run-api. The wall denies it in either mode.']"
+          )
+        ),
+      else: refute(has_element?(view, "#{row} .q-why-l"))
+  end
+
+  test "Qory Apiary: denied counts stored from requests asked to wait keep their number, with no reason",
+       %{conn: conn, scope: scope} do
+    row = "##{dst("run-api.qory.invalid")}"
+
+    for {decision, status} <- [{"allowed", 200}, {"denied", 429}] do
+      run =
+        started_run(scope, shop(),
+          egress: [
+            %{
+              "host" => "run-api.qory.invalid",
+              "port" => 80,
+              "rule" => "wall:run-api",
+              "decision" => decision,
+              "status" => status
+            }
+          ]
+        )
+
+      # As stored before a request asked to wait was no denial.
+      Apiary.Repo.update_all(
+        from(c in Apiary.Runs.Connection, where: c.run_id == ^run.id),
+        set: [denied: 2, last_decision: decision]
+      )
+    end
+
+    view = open(conn, scope)
+    assert has_element?(view, "#{row} .q-cx-split[title='1 allowed, 4 denied']")
+    refute has_element?(view, "#{row} .q-why-l")
+    refute has_element?(view, "#{row} .q-cx-fold")
   end
 
   describe "empty and loading states" do

@@ -356,6 +356,43 @@ defmodule Apiary.Runs.ProjectorTest do
       assert projection(run) == before
     end
 
+    test "a run API request that was asked to wait is no denial, live and after a rebuild",
+         %{run: run} do
+      api = fn status, decision ->
+        egress_data(%{
+          "host" => "run-api.qory.invalid",
+          "port" => 80,
+          "rule" => "wall:run-api",
+          "status" => status,
+          "decision" => decision
+        })
+      end
+
+      events_fixture(run, [
+        {1, "run.egress", api.(200, "allowed")},
+        {2, "run.egress", api.(429, "denied")}
+      ])
+
+      {:ok, run} = Projector.project(run)
+      assert run.denied_count == 0
+
+      events_fixture(run, [
+        {3, "run.egress", api.(403, "denied")},
+        {4, "run.egress", api.(429, "denied")}
+      ])
+
+      {:ok, run} = Projector.project(run)
+      assert run.denied_count == 1
+
+      assert [%{attempts: 4, allowed: 1, denied: 1, last_decision: nil, last_status: 429}] =
+               projection(run).connections
+
+      before = projection(run)
+      {:ok, rebuilt} = Projector.rebuild(run)
+      assert rebuilt.denied_count == 1
+      assert projection(run) == before
+    end
+
     test "a denial to a host longer than 255 bytes is a row with the host cut, and counts",
          %{run: run} do
       prefix = String.duplicate("abcdefgh.", 28)

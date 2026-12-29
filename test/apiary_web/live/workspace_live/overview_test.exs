@@ -941,8 +941,17 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewTest do
         exit: %{"state" => "failed", "exit_code" => 1, "duration_ms" => 10}
       )
 
+      # A request to the run API that was asked to wait is no denial.
       started_run(scope, shop(),
-        egress: [%{"host" => "ads.example", "decision" => "denied", "rule" => ""}]
+        egress: [
+          %{"host" => "ads.example", "decision" => "denied", "rule" => ""},
+          %{
+            "host" => "run-api.qory.invalid",
+            "decision" => "denied",
+            "rule" => "wall:run-api",
+            "status" => 429
+          }
+        ]
       )
 
       # Another workspace counts for nothing here.
