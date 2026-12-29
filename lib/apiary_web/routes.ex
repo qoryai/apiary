@@ -196,7 +196,9 @@ defmodule ApiaryWeb.Routes do
       end
 
       # A person's calls from the terminal, with the feature `secrets`: signed with the
-      # member key of a log-in from the terminal, and no other.
+      # member key of a log-in from the terminal, and no other. Not `:contract_member`, which
+      # is the same but for one answer: with the route's feature off, a signed request here
+      # is an unknown path (`ApiaryWeb.Features.Routes`).
       pipeline :contract_login do
         plug :accepts, ["json"]
 

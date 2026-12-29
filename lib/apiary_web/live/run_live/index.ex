@@ -1016,8 +1016,9 @@ defmodule ApiaryWeb.RunLive.Index do
 
   # Changes are collected and applied at most once every @flush_window: at once for the
   # first, then together when the window ends. A busy workspace costs this page one render
-  # and at most one query a window, however many batches land; nothing is read again for a
-  # row, the message carries the run.
+  # and at most one query a window, however many batches land: the message carries the run.
+  # Only the rows that were queued or are have their facts read again (`changed_facts/3`),
+  # together, whatever their number.
   @impl true
   def handle_info({:run_changed, run}, socket), do: {:noreply, collect(socket, [run])}
 
@@ -1111,9 +1112,14 @@ defmodule ApiaryWeb.RunLive.Index do
     socket =
       if Enum.any?(changed, fn {id, _run} -> MapSet.member?(on_page, id) end) do
         runs = Enum.map(listing.runs, &changed_row(Map.get(changed, &1.id), &1))
+        facts = changed_facts(socket, listing.runs, changed)
 
         socket
-        |> assign(listing: %{listing | runs: runs})
+        |> assign(
+          listing: %{listing | runs: runs},
+          facts: Map.merge(socket.assigns.facts, facts),
+          people: Map.merge(socket.assigns.people, people_of(facts))
+        )
         |> assign_quiet()
       else
         socket
@@ -1167,8 +1173,7 @@ defmodule ApiaryWeb.RunLive.Index do
           # The workflow names, read once for the page's runs: their workflow and their kind.
           names = Apiary.Stages.workflow_names(scope.workspace)
 
-          facts =
-            scope |> Runs.list_facts(listing.runs, names) |> with_starts(scope, listing.runs, now)
+          facts = facts_of(scope, listing.runs, names, now)
 
           %{
             filters: filters,
@@ -1191,6 +1196,23 @@ defmodule ApiaryWeb.RunLive.Index do
     end
   end
 
+  # What the list shows beside the runs `runs`, by run id.
+  defp facts_of(scope, runs, names, now),
+    do: scope |> Runs.list_facts(runs, names) |> with_starts(scope, runs, now)
+
+  # The facts of the page's changed runs that were queued or are: what a run waits for ends
+  # or changes, and a member who takes it in place of a machine is how it started. The
+  # facts of any other run stay as they were read.
+  defp changed_facts(%{assigns: assigns}, runs, changed) do
+    queued =
+      for %{id: id} = run <- runs,
+          new = changed[id],
+          Run.queued?(run) or Run.queued?(new),
+          do: new
+
+    facts_of(assigns.current_scope, queued, assigns.names, DateTime.utc_now())
+  end
+
   # A row's run as it changed, if it did. A run that stopped on a fault in Qory keeps
   # reading Stopped (`Apiary.Stages.StopCause.run_paused?/1`), read only for a run that
   # exited with `harness_invalid` or `model_key_unauthorized`.
@@ -1203,12 +1225,14 @@ defmodule ApiaryWeb.RunLive.Index do
   defp changed_row(changed, _run), do: changed
 
   # Each queued run of the page that waits on its model keys has when it starts in its
-  # facts (`starts`, `Apiary.Runs.Waiting.starts_all/2`), in plain words: "Starts at
+  # facts (`starts`, `Apiary.Runs.Waiting.starts_all/3`), in plain words: "Starts at
   # 14:00". One that waits for variables has the line that asks for them, the target's
   # name a link to its Variables tab.
   defp with_starts(facts, scope, runs, now) do
     queued = Enum.filter(runs, &Run.queued?/1)
-    starts = Apiary.Runs.Waiting.starts_all(Enum.map(queued, & &1.dispatch_run_id), now)
+
+    starts =
+      Apiary.Runs.Waiting.starts_all(Enum.map(queued, & &1.dispatch_run_id), now, scope.user)
 
     Enum.reduce(queued, facts, fn run, facts ->
       case starts_words(starts[run.dispatch_run_id], scope) do
@@ -1430,7 +1454,7 @@ defmodule ApiaryWeb.RunLive.Index do
 
     %{
       run: run,
-      with: if(member?, do: MemberComponents.name(run.member_id)),
+      with: if(member?, do: MemberComponents.person(scope, run.member_id)),
       process: if(member?, do: Apiary.Processes.run_number(run.dispatch_run_id)),
       quiet: not is_nil(quiet_for(run)),
       log?: log?,

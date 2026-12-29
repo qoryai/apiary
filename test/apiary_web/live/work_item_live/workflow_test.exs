@@ -6798,11 +6798,18 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         |> place!(Processes.current(scope.workspace), @build, :running)
 
       Apiary.MemberRunsFixtures.with_member!(work_item, scope.user)
-      with_member = "With #{Apiary.Accounts.User.short_name(scope.user.email)}"
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      other = Apiary.OrganisationsFixtures.member_fixture(scope).user
 
-      assert texts(view, "#work-item-head-stage-status") == ["Build · Queued · #{with_member}"]
-      assert texts(view, "#work-item-stage-state") == ["Queued · #{with_member}"]
+      # The member reads "With you".
+      for {conn, with_member} <- [
+            {conn, "With you"},
+            {log_in_user(build_conn(), other),
+             "With #{Apiary.Accounts.User.short_name(scope.user.email)}"}
+          ] do
+        {:ok, view, _html} = live(conn, page(scope, work_item.number))
+        assert texts(view, "#work-item-head-stage-status") == ["Build · Queued · #{with_member}"]
+        assert texts(view, "#work-item-stage-state") == ["Queued · #{with_member}"]
+      end
     end
 
     @tag needs: [:factory, :secrets]

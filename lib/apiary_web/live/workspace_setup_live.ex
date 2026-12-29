@@ -2591,9 +2591,9 @@ defmodule ApiaryWeb.WorkspaceSetupLive do
       </.form>
 
       <p :if={@test_state == :waiting} id="set-up-test-state" role="status" class="text-[13.5px]/5">
-        {case Waiting.member(@test.dispatch_run) do
+        {case Waiting.member(@test.dispatch_run, @current_scope.user) do
           nil -> gettext("The test run is queued for a machine.")
-          name -> PreparationComponents.with_member(name)
+          member -> PreparationComponents.with_member(member)
         end}
       </p>
       <p :if={@test_state == :running} id="set-up-test-state" role="status" class="text-[13.5px]/5">

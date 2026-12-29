@@ -1185,7 +1185,7 @@ defmodule ApiaryWeb.RunLive.Show do
   # of it, with nothing of a machine.
   attr :scope, :map, required: true
   attr :run, :map, required: true
-  attr :with, :string, required: true, doc: "the member's name"
+  attr :with, :map, required: true, doc: "`ApiaryWeb.MemberComponents.person/2`"
   attr :cancelling, :boolean, required: true
 
   defp member_rail(assigns) do
@@ -1215,7 +1215,7 @@ defmodule ApiaryWeb.RunLive.Show do
             />
           </dd>
           <dt>{gettext("With")}</dt>
-          <dd id="rail-with">{@with}</dd>
+          <dd id="rail-with">{@with.name}</dd>
           <dt>{gettext("Started")}</dt>
           <dd><.clock at={@run.started_at} id="run-started-clock" /></dd>
           <dt>{gettext("Duration")}</dt>
@@ -1975,7 +1975,7 @@ defmodule ApiaryWeb.RunLive.Show do
 
   # A run that a member has or had has no terminal and no connections: it sends none.
   defp refuse_terminal(%{assigns: %{live_action: :connections, with: with_member}})
-       when is_binary(with_member),
+       when is_map(with_member),
        do: raise(ApiaryWeb.NotFound)
 
   defp refuse_terminal(_socket), do: :ok
@@ -1993,7 +1993,7 @@ defmodule ApiaryWeb.RunLive.Show do
 
   # An open Network access tab of a queued run that a member then took.
   defp leave_terminal(%{assigns: %{tab: :connections, with: with_member}} = socket)
-       when is_binary(with_member) do
+       when is_map(with_member) do
     %{current_scope: scope, run: run} = socket.assigns
     push_patch(socket, to: tab_path(scope, run, :timeline), replace: true)
   end
@@ -2122,15 +2122,16 @@ defmodule ApiaryWeb.RunLive.Show do
     |> assign_member(run)
   end
 
-  # Who has or had the run in a program on their computer, by name (`with`), nil for a run
-  # on a machine; and, once the socket is connected, what its Steps show
+  # Who has or had the run in a program on their computer (`with`,
+  # `ApiaryWeb.MemberComponents.person/2`), nil for a run on a machine; and, once the
+  # socket is connected, what its Steps show
   # (`ApiaryWeb.PreparationComponents.member_steps/1`): its sessions, one of the run's
   # workflow for a run that keeps none, and, in a workspace that works on code, the commits
   # it pushed.
   defp assign_member(socket, %Run{} = run) do
     if Run.member?(run) do
       socket
-      |> assign(:with, MemberComponents.name(run.member_id))
+      |> assign(:with, MemberComponents.person(socket.assigns.current_scope, run.member_id))
       |> assign_member_steps()
       |> assign_with_member(run)
     else

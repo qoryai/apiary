@@ -529,15 +529,38 @@ defmodule ApiaryWeb.Contract.MemberTakeOverEventTest do
     end
   end
 
+  # The exit of the run `queued` on a machine, as its gateway sends it.
+  defp exits!(queued, state, reason, changes \\ %{}) do
+    run = Repo.update!(Ecto.Changeset.change(record(queued), changes))
+    exit = %{"state" => state, "reason" => reason, "exit_code" => 1}
+    Apiary.RunEventsFixtures.event_fixture(run, 9, "run.exited", exit)
+    {:ok, _run} = Apiary.Runs.Projector.project(run)
+  end
+
+  test "a stopped process that runs again, paused at a usage limit, ends once its event clears",
+       ctx do
+    again = run_again!(ctx)
+    on_machine!(ctx, "resolve-conflicts")
+    exits!(again, "paused", "model_key_limit")
+    assert [%DispatchRun{continues_id: id} = continuation] = waiting(ctx)
+    assert id == again.id
+
+    read!(continuation, "resolve-conflicts")
+    assert %{"run" => _run} = ctx |> take(ctx.work_item) |> signed!(200)
+    hand_back!(ctx)
+    assert [%DispatchRun{continues_id: nil}] = waiting(ctx)
+
+    event!(ctx, "change.conflicted", %{state: :cleared, key: "1b2c3d4e5f60"})
+    assert [%{ended_at: %DateTime{}}] = rows(ctx, "resolve-conflicts")
+    assert waiting(ctx) == []
+  end
+
   test "a stopped process that runs again goes on in the run queued for its missing image",
        ctx do
     again = run_again!(ctx)
     on_machine!(ctx, "resolve-conflicts")
     image = "registry.example.com/acme/env@sha256:" <> String.duplicate("3b9d", 16)
-    run = Repo.update!(Ecto.Changeset.change(record(again), configured_image: image))
-    missing = %{"state" => "failed", "reason" => "image_missing", "exit_code" => -1}
-    Apiary.RunEventsFixtures.event_fixture(run, 9, "run.exited", missing)
-    {:ok, _run} = Apiary.Runs.Projector.project(run)
+    exits!(again, "failed", "image_missing", %{configured_image: image})
 
     assert [%DispatchRun{image_requeue: true} = next] = waiting(ctx)
     assert [%{start_run_id: id, ended_at: nil}] = rows(ctx, "resolve-conflicts")

@@ -508,7 +508,7 @@ defmodule Apiary.Runs.Preparation do
               spec: queued.machine_spec
             }
           ),
-        reason: Waiting.reason(queued),
+        reason: Waiting.reason(queued, DateTime.utc_now(), scope.user),
         continues: not is_nil(queued.continues_id),
         organisation: scope.organisation,
         workspace: scope.workspace,

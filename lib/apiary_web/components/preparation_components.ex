@@ -1767,7 +1767,8 @@ defmodule ApiaryWeb.PreparationComponents do
   target's name a link to its Secrets and variables tab in `organisation` and `workspace`.
   Nil for any other reason.
   """
-  # For a run whose work item a member has, "With sam", the member (`with_member/1`).
+  # For a run whose work item a member has, "With sam", or "With you" for that member
+  # (`with_member/1`).
   @spec starts_words(term, map | nil, map | nil) :: term
   def starts_words(reason, organisation, workspace \\ nil)
 
@@ -1887,17 +1888,18 @@ defmodule ApiaryWeb.PreparationComponents do
   defp pool_words(:instance), do: gettext("Qory Pool")
   defp pool_words(pool), do: ExternalText.line(pool)
 
-  # with_member/1 is the words of a waiting run whose work item the member `name` has:
-  # "With dana".
+  # with_member/1 is who has a run or the work item it waits for: "With dana", or "With you"
+  # where that is the reader.
   @doc false
-  @spec with_member(String.t()) :: String.t()
-  def with_member(name), do: gettext("With %{member}", member: name)
+  @spec with_member(Apiary.Runs.Waiting.member()) :: String.t()
+  def with_member(%{you: true}), do: gettext("With you")
+  def with_member(%{name: name}), do: gettext("With %{member}", member: name)
 
   # Why a queued run waits (`Apiary.Runs.Waiting`), in one sentence whose first words are
   # the reason. A pool's name came from a person and is shown as a text an external
   # system sent. The instance's pool has no numbers: its count covers the runs of other
   # organisations.
-  defp waiting_words({:member, name}), do: with_member(name)
+  defp waiting_words({:member, member}), do: with_member(member)
 
   defp waiting_words(:harness), do: gettext("Waiting until Qory Apiary reads the harness.")
 

@@ -398,8 +398,11 @@ defmodule Apiary.WorkItems do
   @spec explore(Scope.t(), WorkItem.t(), DateTime.t()) :: map | nil
   def explore(%Scope{} = scope, %WorkItem{} = work_item, now \\ DateTime.utc_now()) do
     case readable(scope, work_item) do
-      {:ok, row} -> ExploreView.explore(row, now, Apiary.Stages.StopCause.reader(scope))
-      :error -> nil
+      {:ok, row} ->
+        ExploreView.explore(row, now, Apiary.Stages.StopCause.reader(scope), scope.user)
+
+      :error ->
+        nil
     end
   end
 

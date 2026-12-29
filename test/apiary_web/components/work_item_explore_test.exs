@@ -235,7 +235,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     end
 
     test "while a member has the work item, a queued run's line is a running run's" do
-      member = %{starts: {:member, "sam"}}
+      member = %{starts: {:member, %{name: "sam", you: false}}}
 
       for {run, test?, words, line} <- [
             {%{}, false, "Explore is queued.",

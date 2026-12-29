@@ -3559,7 +3559,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   defp queued?(run), do: run[:state] in [nil, :pending]
 
   # Whether the run waits for the member who has its work item, not for a machine
-  # (`Apiary.Runs.Waiting.starts_all/2`): its line is a running run's, which names none.
+  # (`Apiary.Runs.Waiting.starts_all/3`): its line is a running run's, which names none.
   defp member_waits?(run), do: match?({:member, _name}, run[:starts])
 
   # A stage with no outputs writes nothing the line can list.

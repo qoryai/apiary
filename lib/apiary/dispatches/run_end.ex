@@ -725,8 +725,12 @@ defmodule Apiary.Dispatches.RunEnd do
       paused_until = ModelKeys.cooling_until(providers, now)
 
       case Dispatches.requeue_for_pause(dispatch_run, paused_until, report_wait_until(run, now)) do
-        {:ok, next} -> [next.workspace_id | Settle.told(next.work_item_id)]
-        {:error, _not_requeued} -> []
+        {:ok, next} ->
+          :ok = Apiary.Stages.row_goes_on!(dispatch_run, next)
+          [next.workspace_id | Settle.told(next.work_item_id)]
+
+        {:error, _not_requeued} ->
+          []
       end
     else
       []

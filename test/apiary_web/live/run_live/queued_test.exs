@@ -589,14 +589,21 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
     } do
       {work_item, queued} = queue!(scope)
       Apiary.MemberRunsFixtures.with_member!(work_item, scope.user)
-      with_member = "With #{Apiary.Accounts.User.short_name(scope.user.email)}"
+      other = Apiary.OrganisationsFixtures.member_fixture(scope).user
 
-      view = open(conn, workspace_path(scope, "/runs/#{record(queued).number}"))
-      assert text(view, "#prepare-machine-why") == with_member
+      # The member reads "With you".
+      for {conn, with_member} <- [
+            {conn, "With you"},
+            {log_in_user(build_conn(), other),
+             "With #{Apiary.Accounts.User.short_name(scope.user.email)}"}
+          ] do
+        view = open(conn, workspace_path(scope, "/runs/#{record(queued).number}"))
+        assert text(view, "#prepare-machine-why") == with_member
 
-      list = open(conn, workspace_path(scope, "/runs"))
-      assert render(list) =~ "Queued"
-      assert render(list) =~ with_member
+        list = open(conn, workspace_path(scope, "/runs"))
+        assert render(list) =~ "Queued"
+        assert render(list) =~ with_member
+      end
     end
 
     test "becomes the page of the run once a member takes it: running, with no machine", %{

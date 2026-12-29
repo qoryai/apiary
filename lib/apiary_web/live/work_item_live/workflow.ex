@@ -243,7 +243,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     # The state is the taken-in process's, so a run of another process is none of its runs.
     taken_in? = &is_nil(&1.work_item_process_id)
     queued = state == :running and match?(%{shows: :queued}, Enum.find(runs, taken_in?))
-    starts = if(queued, do: waiting_starts(Enum.filter(all_runs, taken_in?)))
+    starts = if(queued, do: waiting_starts(scope, Enum.filter(all_runs, taken_in?)))
 
     # A question of a run of a process that starts besides at take in, alone, and a pause
     # offer Run another round and Close.
@@ -295,7 +295,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       # The stage runs, and its newest run still waits for a machine.
       queued: queued,
       # While it waits, its newest run's wait on its model keys
-      # (`Apiary.Runs.Waiting.starts_all/2`), nil for none.
+      # (`Apiary.Runs.Waiting.starts_all/3`), nil for none.
       starts: starts,
       # Those words, the line that asks for variables with the target's name a link to its
       # Variables tab (`ApiaryWeb.PreparationComponents.starts_words/3`).
@@ -821,10 +821,13 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   defp starts_words(starts, _scope), do: PreparationComponents.starts_words(starts, nil)
 
-  defp waiting_starts(all_runs) do
+  defp waiting_starts(scope, all_runs) do
     case Enum.find(all_runs, &(&1.status == :waiting)) do
-      %{dispatch_run_id: id} -> Map.get(Apiary.Runs.Waiting.starts_all([id]), id)
-      nil -> nil
+      %{dispatch_run_id: id} ->
+        [id] |> Apiary.Runs.Waiting.starts_all(DateTime.utc_now(), scope.user) |> Map.get(id)
+
+      nil ->
+        nil
     end
   end
 

@@ -147,12 +147,12 @@ defmodule ApiaryWeb.RunLive.MemberRunTest do
       refute has_element?(view, "#member-steps .q-ti b")
     end
 
-    test "the member who has it sees the same page", ctx do
+    test "the member who has it sees the same page, with you", ctx do
       %{run: run} = taken!(ctx)
       conn = log_in_user(build_conn(), ctx.sam.user)
       view = open(conn, runs(ctx.sam, "/#{run.number}"))
 
-      assert texts(view, "#run-with") == ["With #{ctx.name}"]
+      assert texts(view, "#run-with") == ["With you"]
       assert texts(view, "#rail-with") == [ctx.name]
       assert steps(view) == ["plan-the-build"]
       refute_machine(view)
@@ -267,6 +267,15 @@ defmodule ApiaryWeb.RunLive.MemberRunTest do
       assert words =~ "With #{ctx.name}"
       refute words =~ "The workspace's process"
 
+      # The member reads "With you", in the preview too.
+      list = open(log_in_user(build_conn(), ctx.sam.user), runs(ctx.sam, "?run=#{run.number}"))
+      assert [words] = texts(list, row)
+      assert words =~ "With you"
+      refute words =~ ctx.name
+      render_hook(list, "viewport", %{"wide" => true})
+      render_async(list)
+      assert "With you" in texts(list, "#runs-preview .q-pv-m > span")
+
       session_ends!(ctx, run_id, 1, @passed)
       session_ends!(ctx, run_id, 2, @passed)
       assert run_post(ctx, run_id, "/end", %{}, 2).status == 204
@@ -276,6 +285,61 @@ defmodule ApiaryWeb.RunLive.MemberRunTest do
       {:ok, _deleted} = Apiary.Accounts.delete_user(ctx.sam.user)
       assert [words] = texts(open(ctx.conn, runs(ctx.scope)), row)
       assert words =~ "With Former member"
+    end
+
+    # What the open list `list` says of the run of the queue `queued`. The window of the
+    # change before may be open: its end applies this one.
+    defp row_now(list, queued) do
+      _ = :sys.get_state(list.pid)
+      send(list.pid, :flush_runs)
+      assert [words] = texts(list, "#run-#{record(queued).public_id}")
+      words
+    end
+
+    defp hand_back!(ctx, work_item) do
+      body = %{"version" => 1, "time" => body_time()}
+      path = "/v1/work-items/#{work_item.public_id}/hand-back"
+      assert member_post(ctx, path, body).status == 204
+    end
+
+    test "an open list says who took a waiting run, also once it is handed back", ctx do
+      %{work_item: work_item, runs: [queued]} = in_targets!(ctx.scope, ["acme/shop"])
+      list = open(ctx.conn, runs(ctx.scope))
+      assert row_now(list, queued) =~ "The workspace's process"
+
+      assert %{"run" => %{"run_id" => _id}} = ctx |> take(work_item) |> signed!(200)
+      words = row_now(list, queued)
+      assert words =~ "Running"
+      assert words =~ "With #{ctx.name}"
+      refute words =~ "The workspace's process"
+
+      hand_back!(ctx, work_item)
+      words = row_now(list, queued)
+      refute words =~ "Running"
+      assert words =~ "With #{ctx.name}"
+    end
+
+    test "an open list says whom a waiting run waits for, until a hand back or a free", ctx do
+      # Its harness is not read yet, so a take gives sam the work item and no run.
+      work_item = Apiary.StagesFixtures.taken_in_fixture(ctx.scope)
+      queued = Apiary.StagesFixtures.newest_run(work_item)
+      list = open(ctx.conn, runs(ctx.scope))
+      refute row_now(list, queued) =~ ctx.name
+
+      for leave <- [
+            fn -> hand_back!(ctx, work_item) end,
+            fn -> assert :ok = MemberRun.free(ctx.scope, stored(work_item)) end
+          ] do
+        assert %{"waits_for" => "harness"} = ctx |> take(work_item) |> signed!(200)
+        words = row_now(list, queued)
+        assert words =~ "Queued"
+        assert words =~ "With #{ctx.name}"
+
+        leave.()
+        words = row_now(list, queued)
+        assert words =~ "Queued"
+        refute words =~ ctx.name
+      end
     end
 
     test "a machine's run keeps the workspace's process, its tabs, its menu and Details", ctx do

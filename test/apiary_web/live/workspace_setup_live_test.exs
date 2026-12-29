@@ -4247,9 +4247,14 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
       {:ok, item} = WorkItems.take_in_test(scope, @line)
       Apiary.MemberRunsFixtures.with_member!(item, scope.user)
       {:ok, lv, _html} = live(conn, test_path(scope))
+      assert words(lv, "#set-up-test-state") == "With you"
+
+      other = Apiary.OrganisationsFixtures.member_fixture(scope).user
+      Apiary.MemberRunsFixtures.with_member!(item, other)
+      {:ok, lv, _html} = live(conn, test_path(scope))
 
       assert words(lv, "#set-up-test-state") ==
-               "With #{Apiary.Accounts.User.short_name(scope.user.email)}"
+               "With #{Apiary.Accounts.User.short_name(other.email)}"
     end
 
     test "a wait past 5 minutes turns into its failure without a reload, and Run the test queues a new test",

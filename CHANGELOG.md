@@ -2814,7 +2814,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `/webhooks/github` under it. The new guide Receive webhooks through a proxy
   (`guides/webhook-proxy.md`) sets up a proxy, with frp as the example.
 <!-- /feature -->
-<!-- feature: workflow_model -->
+<!-- feature: workflow_model, secrets -->
 - A member takes a work item into a program on their computer, such as Claude Code, with
   the log-in of qory. While they have it, no machine starts a run for it. They hand it back,
   or a member frees it, and a machine goes on from there.
@@ -4798,7 +4798,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   that stopped at a usage limit or asked for variables goes on then too. Before, the stage
   waited for a person.
 - A process that stopped and runs again goes on in the run that is queued again for its
-  missing image. Before, the process stayed on running once that run ended.
+  missing image, also after a stop at a usage limit. Before, the process stayed on running
+  when its event cleared while that run waited.
 - A work item's page, its row in the Work items list, the take in dialog and the Runs list
   name a stage as the workspace's process does. The tab of the stage after the first one,
   when a track skips it, says which proposal version the next stages work to under any

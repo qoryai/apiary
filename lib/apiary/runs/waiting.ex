@@ -4,7 +4,7 @@ defmodule Apiary.Runs.Waiting do
   # Why a queued run (`Apiary.Runs.Run.queued?/1`) waits, read for its run page from what a
   # claim checks (`Apiary.Dispatches.claim/5`), read without a lock. The first reason that applies:
   #
-  #   * `{:member, name}`, a member has its work item in a program on their computer
+  #   * `{:member, %{name:, you:}}`, a member has its work item in a program on their computer
   #     (`Apiary.WorkItems.WorkItem.with_member?/1`), so no machine takes it: `name` is the
   #     member's name as the pages show it (`Apiary.Accounts.User.short_name/1`);
   #   * `:harness`, its harness walk is not resolved yet (`Apiary.Harnesses.WalkJob`);
@@ -90,9 +90,12 @@ defmodule Apiary.Runs.Waiting do
   alias Apiary.Secrets.Value
   alias Apiary.WorkItems.WorkItem
 
+  @typedoc "The member who has a run's work item, by name, and whether that is the reader."
+  @type member :: %{name: String.t(), you: boolean}
+
   @typedoc "Why a queued run waits (the moduledoc)."
   @type reason ::
-          {:member, String.t()}
+          {:member, member}
           | :harness
           | :no_pool
           | {:no_fit, String.t(), String.t() | :instance}
@@ -115,15 +118,16 @@ defmodule Apiary.Runs.Waiting do
   @instance_pool "Qory Pool"
 
   @doc false
-  # reason/2 is why the run of the queue `queued`, waiting, waits at `now` (the moduledoc).
-  @spec reason(DispatchRun.t(), DateTime.t()) :: reason
-  def reason(%DispatchRun{} = queued, %DateTime{} = now \\ DateTime.utc_now()) do
+  # reason/3 is why the run of the queue `queued`, waiting, waits at `now` (the moduledoc),
+  # for the person `reader`, nil for none.
+  @spec reason(DispatchRun.t(), DateTime.t(), User.t() | nil) :: reason
+  def reason(%DispatchRun{} = queued, %DateTime{} = now \\ DateTime.utc_now(), reader \\ nil) do
     workspace = Repo.get!(Workspace, queued.workspace_id)
     pools = Apiary.WorkspaceSetup.serving_pools(workspace)
 
     cond do
-      name = members([queued])[queued.id] ->
-        {:member, name}
+      member = member(queued, reader) ->
+        {:member, member}
 
       Repo.exists?(
         from h in RunHarness, where: h.dispatch_run_id == ^queued.id and h.state != :resolved
@@ -169,7 +173,7 @@ defmodule Apiary.Runs.Waiting do
   # needs_person?/1 is whether a machine starts nothing in the place of `run`, a run of the
   # queue in any state, until a person acts, whoever has its work item: no pool that serves
   # the workspace's runs is ready or fits it, or a model key needs a sign-in or a new
-  # value. It reads each as `reason/2` does. A red base is none of them: it holds only a run
+  # value. It reads each as `reason/3` does. A red base is none of them: it holds only a run
   # that an event started.
   @spec needs_person?(DispatchRun.t()) :: boolean
   def needs_person?(%DispatchRun{} = run) do
@@ -181,24 +185,26 @@ defmodule Apiary.Runs.Waiting do
   end
 
   @doc false
-  # starts_all/2 is, for each waiting run of the queue of `ids`, the member who has its work
+  # starts_all/3 is, for each waiting run of the queue of `ids`, the member who has its work
   # item, or else its wait on variables or on its model keys at `now`, for the rows of a
-  # list, which read many runs at once: `{:member, name}`, `{:variables, target, names}` and
-  # `{:report_wait, until}` (the moduledoc), else the key reason `reason/2` gives, read once
+  # list, which read many runs at once: `{:member, member}`, `{:variables, target, names}` and
+  # `{:report_wait, until}` (the moduledoc), else the key reason `reason/3` gives, read once
   # for each organisation and list of model providers among the runs, not once for each
   # run. It reads no time limit, so a sign-in a refresh renews in the background does not
   # count; nor the harness, the pools or the machine type, so the run's page may give
   # another reason. A run with no such wait, and one that no longer waits, is not in the map.
-  @spec starts_all([Ecto.UUID.t()], DateTime.t()) :: %{optional(Ecto.UUID.t()) => reason}
-  def starts_all(ids, now \\ DateTime.utc_now())
+  # `reader` is the person who reads the list, nil for none.
+  @spec starts_all([Ecto.UUID.t()], DateTime.t(), User.t() | nil) ::
+          %{optional(Ecto.UUID.t()) => reason}
+  def starts_all(ids, now \\ DateTime.utc_now(), reader \\ nil)
 
-  def starts_all([], _now), do: %{}
+  def starts_all([], _now, _reader), do: %{}
 
-  def starts_all(ids, %DateTime{} = now) when is_list(ids) do
+  def starts_all(ids, %DateTime{} = now, reader) when is_list(ids) do
     queued =
       Repo.all(from d in DispatchRun, where: d.id in ^Enum.uniq(ids) and d.state == :waiting)
 
-    members = members(queued)
+    members = members(queued, reader)
     queued = Enum.reject(queued, &is_map_key(members, &1.id))
     {variables, queued} = Enum.split_with(queued, &match?([_ | _], &1.waits_for_variables))
     {waits, rest} = Enum.split_with(queued, &report_wait(&1, now))
@@ -223,30 +229,32 @@ defmodule Apiary.Runs.Waiting do
     |> Map.new(&{&1.id, report_wait(&1, now)})
     |> Map.merge(Map.new(keys))
     |> Map.merge(variables_waits(variables))
-    |> Map.merge(Map.new(members, fn {id, name} -> {id, {:member, name}} end))
+    |> Map.merge(Map.new(members, fn {id, member} -> {id, {:member, member}} end))
   end
 
   @doc false
-  # member/1 is the name of the member who has the work item of `queued`, a waiting run of
-  # the queue, as the pages show it; nil for none.
-  @spec member(DispatchRun.t()) :: String.t() | nil
-  def member(%DispatchRun{} = queued), do: members([queued])[queued.id]
+  # member/2 is the member who has the work item of `queued`, a waiting run of the queue,
+  # as the pages show them to `reader`; nil for none.
+  @spec member(DispatchRun.t(), User.t() | nil) :: member | nil
+  def member(%DispatchRun{} = queued, reader), do: members([queued], reader)[queued.id]
 
-  # The name of the member who has the work item of each run of `queued`, by the run's id;
-  # a run whose work item no member has is not in the map.
-  defp members(queued) do
+  # The member who has the work item of each run of `queued`, by the run's id; a run whose
+  # work item no member has is not in the map.
+  defp members(queued, reader) do
     work_item_ids = for %{work_item_id: id} when is_binary(id) <- queued, uniq: true, do: id
 
-    names =
+    members =
       from(w in WorkItem.with_member(),
         join: u in assoc(w, :member),
         where: w.id in ^work_item_ids and not is_nil(u.email),
-        select: {w.id, u.email}
+        select: {w.id, u.id, u.email}
       )
       |> Repo.all()
-      |> Map.new(fn {id, email} -> {id, User.short_name(email)} end)
+      |> Map.new(fn {id, user_id, email} ->
+        {id, %{name: User.short_name(email), you: reader != nil and reader.id == user_id}}
+      end)
 
-    for run <- queued, name = names[run.work_item_id], into: %{}, do: {run.id, name}
+    for run <- queued, member = members[run.work_item_id], into: %{}, do: {run.id, member}
   end
 
   # The wait of each run of `queued` that waits for variables, as `variables_wait/3`

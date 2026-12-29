@@ -1,9 +1,9 @@
 defmodule Apiary.Runs.WaitingTest do
-  # Why a queued run waits (`Apiary.Runs.Waiting.reason/2`), the first reason that applies: its
+  # Why a queued run waits (`Apiary.Runs.Waiting.reason/3`), the first reason that applies: its
   # harness walk, no pool ready, no pool for its machine type, another run claimed or handed
   # over that holds its place, its target's environment image, every pool at its limit, runs
   # queued before it, else the pool that has not taken it yet. And the waits on its model
-  # keys that the rows of a list read for many runs at once (`starts_all/2`). Not async: a machine type
+  # keys that the rows of a list read for many runs at once (`starts_all/3`). Not async: a machine type
   # and the instance's pool are the instance's.
   use Apiary.DataCase, async: false
 
@@ -133,12 +133,24 @@ defmodule Apiary.Runs.WaitingTest do
     name = Apiary.Accounts.User.short_name(scope.user.email)
     held = with_member!(work_item, scope.user)
 
-    assert reason(run) == {:member, name}
-    assert Waiting.starts_all([run.id, other.id]) == %{run.id => {:member, name}}
+    assert reason(run) == {:member, %{name: name, you: false}}
+
+    # Whether the member reads it.
+    now = DateTime.utc_now()
+
+    for {reader, you?} <- [
+          {nil, false},
+          {Apiary.AccountsFixtures.user_fixture(), false},
+          {scope.user, true}
+        ] do
+      member = {:member, %{name: name, you: you?}}
+      assert Waiting.reason(Repo.get!(DispatchRun, run.id), now, reader) == member
+      assert Waiting.starts_all([run.id, other.id], now, reader) == %{run.id => member}
+    end
 
     # A work item that ended counts no member, nor does one whose member's account is gone.
     Repo.update!(Ecto.Changeset.change(held, state: :undone))
-    refute match?({:member, _name}, reason(run))
+    refute match?({:member, _member}, reason(run))
     held |> Repo.reload!() |> Ecto.Changeset.change(state: :exploring) |> Repo.update!()
     Repo.update!(Ecto.Changeset.change(held, member_id: nil))
     assert reason(run) == {:pool, pool.name}
@@ -492,7 +504,7 @@ defmodule Apiary.Runs.WaitingTest do
     end
   end
 
-  describe "starts_all/2" do
+  describe "starts_all/3" do
     # The queued run waits on the providers `ids`.
     defp waits_on!(run, ids) do
       {1, _rows} =

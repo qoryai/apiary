@@ -41,21 +41,24 @@ defmodule ApiaryWeb.MemberComponents do
   @spec of(Scope.t(), WorkItem.t() | nil) :: t | nil
   def of(%Scope{} = scope, %WorkItem{} = work_item) do
     if WorkItem.with_member?(work_item) do
-      id = work_item.member_id
-      you? = scope.user != nil and scope.user.id == id
+      member = person(scope, work_item.member_id)
 
-      %{
-        id: id,
+      Map.merge(member, %{
+        id: work_item.member_id,
         number: work_item.number,
-        name: name(id),
-        you: you?,
         since: work_item.member_since,
-        leave: you? or Access.can?(scope, :"work_item.take_in", scope.workspace)
-      }
+        leave: member.you or Access.can?(scope, :"work_item.take_in", scope.workspace)
+      })
     end
   end
 
   def of(_scope, nil), do: nil
+
+  # person/2 is the member with the account `id`, who has or had a run, for the reader of
+  # `scope`: the name (`name/1`), and whether that is the reader.
+  @spec person(Scope.t(), Ecto.UUID.t() | nil) :: Apiary.Runs.Waiting.member()
+  def person(%Scope{user: user}, id),
+    do: %{name: name(id), you: user != nil and user.id == id}
 
   # name/1 is the name of the member with the account `id`, who has or had a run; "Former
   # member" for nil, a deleted account.

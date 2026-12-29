@@ -1018,7 +1018,7 @@ version in force is exported; another version's path sends on to it.
   Queued with a hollow dot, its work item, its workflow and who started it, Started its
   queue time and Duration n/a. While the run waits on its model keys, the badge has when
   it starts after Queued and a "·", in the word's font, in plain text with no link
-  (`Apiary.Runs.Waiting.starts_all/2`): "Queued · Starts at 14:00", or "Starts when Team
+  (`Apiary.Runs.Waiting.starts_all/3`): "Queued · Starts at 14:00", or "Starts when Team
   sign-ins is valid." or "Starts after Night runs has a new value."; a long
   sentence wraps, so the State column stays narrow. The row reads only these waits, not
   the harness, the pools or the machine type, so the run's page may give another reason.
@@ -1084,7 +1084,8 @@ version in force is exported; another version's path sends on to it.
   dana" ("Explore" there is the name of the run's stage; the two take in texts only for
   the run a take in queued, at the start of the first stage),
   "The workspace's process" (any other run the stage runner placed), "With sam" in its
-  place for a run that a member has or had in a program on their computer, "Queued again after a missing image", "qory run on a machine" (a run of no
+  place for a run that a member has or had in a program on their computer, or "With you"
+  for that member, "Queued again after a missing image", "qory run on a machine" (a run of no
   queue), each person by the short form of their address, "Former member" for one no
   longer there, else "n/a". Target (Repository in a software workspace) shows only where
   a run of the page has a target, from its start's labels, else from its work item in this
@@ -1167,8 +1168,8 @@ version in force is exported; another version's path sends on to it.
   the first row until the reader chooses one), with the
   last lines of its log as plain text for a reader who may read the log (`run.read_log`;
   without it, no line is read and the preview has no terminal). The preview of a run that a
-  member has or had has the facts of its page: "With sam", the runtime, Started, Duration,
-  Process and Run id, with no terminal. The `RunList` hook tells
+  member has or had has the facts of its page: "With sam", or "With you" for that member,
+  the runtime, Started, Duration, Process and Run id, with no terminal. The `RunList` hook tells
   the page the width, turns a row's click into a choice there, and moves it with ↑ and ↓;
   Enter or a second click opens the run. Below 1920 px a row is a link to its page.
 - **Nothing to show** is an empty state with no table and no pages, in words and without
@@ -2359,7 +2360,7 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   step in The Run list, the key's name a link. The stage's label on its card and in the
   page's head reads the same in plain text, "Queued · Starts at 14:00" ("Build · Queued ·
   Starts at 14:00" in the head). The Work items list keeps "Queued". These rows read only
-  the waits on model keys (`Apiary.Runs.Waiting.starts_all/2`), not the harness, the pools
+  the waits on model keys (`Apiary.Runs.Waiting.starts_all/3`), not the harness, the pools
   or the machine type, so a row and the run's page may give different reasons. For a run
   that a failed step of its preparation stopped, the "How it ended" line states what
   happened at that step, with no advice, such as "Start the wall failed with exit code
@@ -2400,7 +2401,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   becomes that tab's.
 - **The run of a member** (`Apiary.Runs.Run.member?/1`), one that a member has or had in a
   program on their computer, shows nothing of a machine, as it has none. The meta line has
-  "With sam" in place of the target and the host, and there is no ⋯ menu. While the run is
+  "With sam", or "With you" for sam, in place of the target and the host, and there is no
+  ⋯ menu. While the run is
   live, **Free work item**, or **Hand back** for sam, stands in place of Cancel run, with
   its dialog (A work item that a member has). Details has
   State, With, Started, Duration, Runtime, Process and Run id. Steps is the only tab, and
@@ -4370,7 +4372,8 @@ the card stays as it is: others may still approve and answer. The member's run h
 Cancel Build and no Cancel run. A stop of it never pauses the stage
 (`Apiary.Stages.StopCause`): the page offers what it offers after any other stop.
 
-A run that then waits is the member's, so no line speaks of a machine: the stage's tab
+A run that then waits is the member's, so no line speaks of a machine: its state reads
+"Queued · With sam", or "Queued · With you" for that member, and the stage's tab
 keeps "Build is queued." with the line of a running one, and a dialog such as Approve's
 does not say what starts.
 
