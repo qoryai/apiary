@@ -545,6 +545,7 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
       documents = documents(claim)
 
       assert %{"step" => "workflow", "workflow" => ^first, "access" => "read"} = documents
+      refute Map.has_key?(documents, "unfinished_held")
       valid!(documents)
     end
   end

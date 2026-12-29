@@ -162,10 +162,10 @@ defmodule Apiary.Dispatches.Handover do
   # out of time or crashed, `register/2` returns `{:wait, provider_ids}` with the run's
   # `model_provider_ids` as they were, and the run waits again too. After `run_settings`,
   # its documents have the members about its first session (`session_members/3`):
-  # `time_limit_minutes`, its workflow's time limit, `shared_run` and `base_held` where
-  # true, `session_access` where the run's entry in a shared stage sets `access`, and
-  # `type_settings`, the type settings of the workspace's domain, where the domain has
-  # type settings. For a run of a stage with `shared_run: true`, the claim keeps the settings
+  # `time_limit_minutes`, its workflow's time limit, `shared_run`, `base_held` and
+  # `unfinished_held` where true, `session_access` where the run's entry in a shared stage
+  # sets `access`, and `type_settings`, the type settings of the workspace's domain, where
+  # the domain has type settings. For a run of a stage with `shared_run: true`, the claim keeps the settings
   # of each entry of the stage on the run it registers and writes the run's first session
   # (`Apiary.Stages.claim_sessions!/5`), which each later session reads; for a run of any
   # other stage whose documents have `shared_run` true, as its work item has a change
@@ -1190,9 +1190,10 @@ defmodule Apiary.Dispatches.Handover do
   # The members of an explore run's documents about its first session, after
   # `run_settings`: `time_limit_minutes`, the time limit of the run's workflow as
   # `RunSettings.hold/1` read it, where the run has a workflow and run settings; then
-  # `shared_run` and `base_held`, only where each is true, `session_access`, only where the
-  # run's entry in a shared stage sets `access`, and `type_settings`, only where
-  # the workspace's domain has type settings, for the run's access level `level`
+  # `shared_run`, `base_held` and `unfinished_held`, only where each is true,
+  # `session_access`, only where the run's entry in a shared stage sets `access`, and
+  # `type_settings`, only where the workspace's domain has type settings, for the run's
+  # access level `level`
   # (`Apiary.Stages.session_flags/2`). `{name, value}` members, in order.
   defp session_members(dispatch_run, held, level) do
     flags = Apiary.Stages.session_flags(dispatch_run, level)
@@ -1201,6 +1202,7 @@ defmodule Apiary.Dispatches.Handover do
       {"time_limit_minutes", held && held.time_limit},
       {"shared_run", flags.shared_run || nil},
       {"base_held", flags.base_held || nil},
+      {"unfinished_held", flags.unfinished_held || nil},
       {"session_access", flags.session_access},
       {"type_settings", flags.type_settings}
     ]

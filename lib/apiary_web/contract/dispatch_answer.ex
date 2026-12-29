@@ -33,8 +33,8 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
   # `process` and its `write_place` (`process/1`, `write_place/1`), its
   # `run_settings` (a `Jason.OrderedObject`; every run of the step workflow has them,
   # `Apiary.Dispatches.RunSettings`), the members about its first session,
-  # `time_limit_minutes`, `shared_run`, `base_held`, `session_access` and `type_settings`,
-  # each where present (`:session`, `{name, value}` members), its `workflow`,
+  # `time_limit_minutes`, `shared_run`, `base_held`, `unfinished_held`, `session_access` and
+  # `type_settings`, each where present (`:session`, `{name, value}` members), its `workflow`,
   # `harness_hidden` and `harness` (`harness/1`), its `change_requests`
   # (`change_requests/1`), its `deliver` (`deliver/1`), the `build` of a run that builds its
   # target's environment image (`:build`, a `Jason.OrderedObject`, none for any other

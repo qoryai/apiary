@@ -1661,6 +1661,15 @@ defmodule Apiary.Stages do
     end
   end
 
+  # The flags of a run with no stage or entry (`session_flags/2`).
+  @no_session_flags %{
+    shared_run: false,
+    base_held: false,
+    unfinished_held: false,
+    session_access: nil,
+    type_settings: nil
+  }
+
   # session_flags/2 is what the documents of `run`, a run of the queue of a stage, have of
   # its stage and its entry (`Apiary.Dispatches.Handover`), for the access level the claim
   # computed for it (`level`, `Apiary.Runs.RunCredentials.run_access/1`): `shared_run`,
@@ -1675,6 +1684,8 @@ defmodule Apiary.Stages do
   # with an `event` start that starts on a red base, for a member's note
   # (`Apiary.Facts.Base`); and for every run with access `write` whose base is red, whatever
   # started it (`red_write?/3`);
+  # `unfinished_held`, whether qory pushes no unfinished work of the run
+  # (`unfinished_held?/1`);
   # `session_access`, the level that qory holds the run's first session to
   # (`session_access/2`);
   # and `type_settings`, the type settings of the workspace's domain for the run's entry
@@ -1684,6 +1695,7 @@ defmodule Apiary.Stages do
   @spec session_flags(DispatchRun.t(), :read | :write_no_push | :write) :: %{
           shared_run: boolean,
           base_held: boolean,
+          unfinished_held: boolean,
           session_access: String.t() | nil,
           type_settings: map | nil
         }
@@ -1693,6 +1705,7 @@ defmodule Apiary.Stages do
     %{
       shared_run: true,
       base_held: start_run?(run) or (Base.red?(run) and (level == :write or Base.event?(run))),
+      unfinished_held: unfinished_held?(run),
       session_access: nil,
       type_settings: type_settings(workspace, %{"workflow" => run.workflow}, nil, level)
     }
@@ -1706,7 +1719,7 @@ defmodule Apiary.Stages do
       when is_binary(stage_id) and is_binary(version_id) and is_integer(entry) do
     case Processes.run_stage(Processes.get_version!(version_id), stage_id) do
       nil ->
-        %{shared_run: false, base_held: false, session_access: nil, type_settings: nil}
+        @no_session_flags
 
       stage ->
         workspace = Repo.get!(Workspace, run.workspace_id)
@@ -1715,6 +1728,7 @@ defmodule Apiary.Stages do
         %{
           shared_run: shared? or level == :write,
           base_held: (shared? and continues_stage_session?(run)) or red_write?(run, level),
+          unfinished_held: unfinished_held?(run),
           session_access: session_access(run, run_entry(stage, entry, run.loop_entry)),
           type_settings:
             run_type_settings(
@@ -1728,8 +1742,19 @@ defmodule Apiary.Stages do
     end
   end
 
-  def session_flags(%DispatchRun{}, _level),
-    do: %{shared_run: false, base_held: false, session_access: nil, type_settings: nil}
+  def session_flags(%DispatchRun{}, _level), do: @no_session_flags
+
+  # unfinished_held?/1 is whether the process of `run` (`run_process/1`) starts besides at
+  # take in, on an event or feedback, in the run's process version: qory then pushes no
+  # unfinished work of a run that stops, whoever started it.
+  defp unfinished_held?(%DispatchRun{process_version_id: version_id} = run)
+       when is_binary(version_id) do
+    entries = version_id |> Processes.get_version!() |> Processes.start_entries()
+    process = run_process(run)
+    Enum.any?(entries || [], &(&1["id"] == process and is_map_key(&1, "when")))
+  end
+
+  defp unfinished_held?(%DispatchRun{}), do: false
 
   # session_access/2: the level that qory holds the session of `run` at the workflow entry
   # `entry` to, `session_access` of the run contract: the entry's `access`, `read` or

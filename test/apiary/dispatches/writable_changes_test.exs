@@ -214,6 +214,11 @@ defmodule Apiary.Dispatches.WritableChangesTest do
 
       {_run, documents} = documents!(ctx, run)
       assert documents["trigger"] == "member"
+
+      # The process of Fix failed checks starts on an event too.
+      assert documents["unfinished_held"] == true
+      assert DocumentsCheck.check(documents) == :ok
+      assert {:ok, _} = JSV.validate(documents, validator())
     end
 
     test "is absent where no member started it", ctx do

@@ -2042,6 +2042,13 @@ stage that goes on ends at its next request. A run that names a change request m
 nothing. A start by a `then`, a join and a move each count toward `chain_limit`; past
 it, Continue makes the start or the move, its count from 0.
 
+The documents of each run of a process that starts on an `event` or on `feedback` have
+`unfinished_held` true, whatever started the run: an event, a note, a member, an answer,
+another process's `then`, or a pause that the run continues. When such a run stops
+halfway, qory pushes none of its unfinished work. The documents of any other run have no
+`unfinished_held`: a run of the taken-in process, or of a process that only a member
+starts. `must_understand` does not list it.
+
 In a run that continues one that paused in a session of the stage, the request with
 `session` 0 gets that session again. The run's documents have `base_held` true, so qory
 merges no base before that session; the answer has no `base_held`, so qory merges after
