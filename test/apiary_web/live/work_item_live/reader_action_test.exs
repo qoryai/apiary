@@ -97,14 +97,14 @@ defmodule ApiaryWeb.WorkItemLive.ReaderActionTest do
 
   # What `conn`'s reader reads: the work item's point, and the run page's cause of its
   # failed step and How it ended. Explore's tab shows the point while the stage waits.
-  defp pages(conn, scope, work_item, run) do
+  defp pages(conn, scope, work_item, run, point \\ "#work-item-needs-point-1") do
     base = ~p"/#{scope.organisation}/#{scope.workspace}"
     {:ok, explore, _html} = live(conn, base <> "/work/#{work_item.number}/explore")
     {:ok, page, _html} = live(conn, base <> "/runs/#{run.number}")
     render_async(page)
 
     %{
-      point: text(explore, "#work-item-needs-point-1"),
+      point: text(explore, point),
       run_page: page |> render() |> LazyHTML.from_fragment()
     }
   end
@@ -160,28 +160,26 @@ defmodule ApiaryWeb.WorkItemLive.ReaderActionTest do
     end
   end
 
-  test "a failed call to Qory Apiary: the line as it is, then each reader's action, on every page",
+  test "a failed call to Qory Apiary: the work item is paused, and the run page has each reader's action",
        ctx do
     {work_item, run} = stopped!(ctx.scope, "run_api_failed", "clone")
     ws = ctx.scope.workspace.name
-    line = "Explore stopped, because Qory had a fault."
 
     for {reader, action} <- [
           member:
             "If it fails again, ask an admin of #{ws} to see the cause on the page of run ##{run.number}.",
           owner: "If it fails again, see the cause on the page of run ##{run.number}."
         ] do
-      seen = pages(conn_of(reader, ctx), ctx.scope, work_item, run)
+      seen = pages(conn_of(reader, ctx), ctx.scope, work_item, run, "#work-item-needs-paused")
 
-      # Both lines, in that order, in the block on Explore's tab.
-      assert seen.point == line <> " " <> action, "#{reader}"
+      assert seen.point == "Paused: a problem in Qory, not in this work item.", "#{reader}"
       assert run_page_text(seen.run_page, "#run-why-action") == action, "#{reader}"
     end
   end
 
-  test "a failed call to Qory Apiary whose point has a fix: the fix, then each reader's action",
+  test "a runtime that could not be installed whose point has a fix: the fix, then each reader's action",
        ctx do
-    {work_item, run} = stopped!(ctx.scope, "run_api_failed", "clone")
+    {work_item, run} = stopped!(ctx.scope, "runtime_install_failed", "clone")
     ws = ctx.scope.workspace.name
 
     escalation =

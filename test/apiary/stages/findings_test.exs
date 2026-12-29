@@ -773,7 +773,7 @@ defmodule Apiary.Stages.FindingsTest do
       assert [%{text: "The total is wrong."}] = returned(work_item)
     end
 
-    test "a paused stage lists none, and its accept accepts none", %{scope: scope} do
+    test "a paused stage lists none, and refuses an accept", %{scope: scope} do
       process!(scope)
 
       work_item =
@@ -785,7 +785,7 @@ defmodule Apiary.Stages.FindingsTest do
 
       assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
       assert %{paused: true, returned: []} = Stages.status(work_item).escalation
-      assert {:ok, _work_item} = accept(scope, work_item, shown(work_item))
+      assert {:error, :paused} = accept(scope, work_item, shown(work_item))
       assert %Finding{state: "open"} = finding(work_item, 1)
     end
 

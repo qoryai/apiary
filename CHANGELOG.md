@@ -3250,6 +3250,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   ended with an error or stopped reporting, and an escalate or open questions followed by a
   fault in Qory pause the stage too. Qory's harness is also the Qory harness chosen on the
   set-up step Harness, at any version.
+- More stops with a cause in Qory pause a work item: the run's settings could not be read,
+  its work was sent without permission or without a record, the next session could not
+  start, or a machine of a pool shared with every workspace did not start the agent or
+  stopped responding. A paused work item has only the button that runs the work again, and
+  **Close work item**. Its questions come back after that run, with the answers you typed.
+  Work that has already stopped shows this too.
 - When a run's end names the harness module that stopped it (`fault` on
   `dev.qory.run.exited`), that module decides the card: a module of Qory's pauses the
   stage, even in a target's harness file, and the workspace's module asks for its fix,
@@ -4756,12 +4762,18 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   stage keeps its gate or its question. While the cause is open and no run of the stage
   works, the work item's page shows why the process stopped in place of them, or "Paused: a
   problem in Qory, not in this work item.", with the button that runs the process again.
-  Before, the stage could lose its gate for good, or wait with no word of why.
+  With the second text, the Work items list reads Paused too, and no other act but closing
+  the work item goes on. Before, the stage could lose its gate for good, or wait with no
+  word of why.
+- **Start a run** on a comment of a linked change request starts its process again after a
+  run of it that died or was refused.
 - "Resolve conflicts again" starts Resolve conflicts where it had stopped before. New failed
   checks or a new conflict start a stopped process again too, until it stopped as many times
   as its `round_limit`; then only the button does. Before, nothing started.
 - A process beside a stage whose run ends with no result, as on a lost machine, stops and
-  shows it. Before, it read as running and never ended.
+  shows it. Before, it read as running and never ended. A run that ends before its agent
+  starts shows it too, also one that your request for changes, your comment or the “…” menu
+  started, and the next run reads your note. Before, nothing showed.
 <!-- /feature -->
 <!-- feature: factory -->
 - A run you started with a comment on a linked pull request, and that is queued again

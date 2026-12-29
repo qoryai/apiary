@@ -407,6 +407,197 @@ defmodule Apiary.Stages.StoppedByTest do
       refute StopCause.paused?(nil)
     end
 
+    # The walk of the run took the Qory harness, shared with every workspace.
+    defp shared_harness!(dispatch_run) do
+      {1, _rows} =
+        Repo.update_all(
+          from(h in Apiary.Harnesses.RunHarness, where: h.dispatch_run_id == ^dispatch_run.id),
+          set: [origin: :setting, stack_id: nil, document: %{"extends" => %{"stack" => "core"}}]
+        )
+
+      dispatch_run
+    end
+
+    # Whether the escalation of the stopped run pauses its stage, as each read says it.
+    defp pauses?(dispatch_run, cause \\ :run_stopped, points \\ []) do
+      escalation = %Apiary.Stages.Escalation{cause: cause, points: points}
+      paused = StopCause.paused_stage?(escalation, dispatch_run)
+      run = Repo.one(from r in Run, where: r.dispatch_run_id == ^dispatch_run.id)
+
+      assert paused ==
+               (StopCause.paused_stages([{escalation, run, dispatch_run}]) ==
+                  MapSet.new([dispatch_run.id]))
+
+      if cause == :run_stopped and points == [],
+        do: assert(StopCause.in_qory?(dispatch_run) == paused)
+
+      paused
+    end
+
+    test "an end code pauses the stage where its cause is in Qory", ctx do
+      no_session = &stopped!(ctx, &1, [{"join", "start the agent", "failed"}], no_session())
+
+      image =
+        &stopped!(ctx, &1, [], %{
+          state: "failed",
+          exit_state: "failed",
+          exit_reason: "image_access_denied"
+        })
+
+      lost =
+        &stopped!(ctx, &1, [], %{
+          state: "lost",
+          exit_state: "lost",
+          exit_reason: "session_lost"
+        })
+
+      silent =
+        &stopped!(ctx, &1, [], %{state: "lost", silenced_at: DateTime.utc_now()}, :lost)
+
+      # On each pool, with the workspace's harness: `{stop, shared pool, workspace's pool}`.
+      codes =
+        for {code, shared, workspace} <- [
+              {"run_documents_invalid", true, true},
+              {"run_api_failed", true, true},
+              {"next_session_failed", true, true},
+              {"push_credential_missing", true, true},
+              {"push_not_recorded", true, true},
+              {"machine_setup_invalid", true, false},
+              {"runtime_install_failed", true, false},
+              {"step_out_of_disk", true, false},
+              {"forge_unreachable", true, false},
+              {"harness_invalid", false, false},
+              {"target_fetch_failed", false, false},
+              {"repository_check_failed", false, false},
+              {"push_refused", false, false},
+              {"push_head_changed", false, false},
+              {"push_key_found", false, false},
+              {"push_scope_refused", false, false},
+              {"history_rewritten", false, false},
+              {"model_key_unauthorized", false, false},
+              {"timeout", false, false}
+            ],
+            do: {code, &ended!(ctx, &1, code), shared, workspace}
+
+      for {name, stop, shared, workspace} <-
+            [
+              {"no agent", no_session, true, false},
+              {"no image", image, true, false},
+              {"machine lost", lost, true, false},
+              {"machine silent", silent, true, false}
+            ] ++ codes,
+          {place, paused} <- [instance: shared, workspace: workspace] do
+        {run, dispatch_run, _work_item} = stop.(place)
+        assert {name, place, pauses?(dispatch_run)} == {name, place, paused}
+
+        # A run that a member cancelled stopped because they did.
+        run |> Ecto.Changeset.change(cancel_requested_at: DateTime.utc_now()) |> Repo.update!()
+        refute pauses?(dispatch_run)
+      end
+    end
+
+    test "on the harness shared with every workspace alone, more stops pause the stage", ctx do
+      no_verdict = Apiary.Stages.Points.no_verdict()
+
+      error = fn ->
+        {_run, dispatch_run, _work_item} = ended!(ctx, :workspace, "exit_code")
+        dispatch_run |> Ecto.Changeset.change(result_outcome: :error) |> Repo.update!()
+      end
+
+      ended = fn code, cause ->
+        {_run, dispatch_run, _work_item} =
+          stopped!(ctx, :workspace, [], %{state: "failed", exit_reason: code}, cause)
+
+        dispatch_run
+      end
+
+      for {name, stop, cause, points} <- [
+            {"error", error, :run_stopped, []},
+            {"stopped reporting", fn -> ended.(nil, :lost) end, :run_stopped, []},
+            {"no verdict", fn -> ended.(nil, :run_ended) end, :run_stopped, no_verdict},
+            {"no output", fn -> ended.(nil, :run_ended) end, :check_failed, []},
+            {"harness", fn -> ctx |> ended!(:workspace, "harness_invalid") |> elem(1) end,
+             :run_stopped, []}
+          ] do
+        dispatch_run = stop.()
+        assert {name, pauses?(dispatch_run, cause, points)} == {name, false}
+        shared_harness!(dispatch_run)
+        assert {name, pauses?(dispatch_run, cause, points)} == {name, true}
+      end
+    end
+
+    test "a run that did not start pauses the stage where its line has no fix of a person's",
+         ctx do
+      person = fn cause, detail ->
+        {_run, dispatch_run, work_item} = stopped!(ctx, :instance, [], %{})
+
+        # Only a fault before the start that Qory Apiary found has an outcome.
+        no_outcome = ~w(released closed undone collection_ended superseded prebuilt)a
+        outcome = if cause not in [:run_refused | no_outcome], do: :error
+
+        dispatch_run =
+          dispatch_run
+          |> Ecto.Changeset.change(end_cause: cause, end_detail: detail, result_outcome: outcome)
+          |> Repo.update!()
+
+        {dispatch_run, StopCause.text(dispatch_run, work_item)}
+      end
+
+      for {detail, paused} <- [
+            {"internal", true},
+            {"engine_unreachable", true},
+            {"some_new_code", true},
+            {nil, true},
+            {"model_key_missing", false},
+            {"wall_required", false},
+            {"credential_conflict", false},
+            {"run_configuration_invalid", false},
+            {"tool_unknown", false},
+            {"image_unknown", false},
+            {"image_not_allowed", false},
+            {"image_user_root", false},
+            {"variable_reserved", false},
+            {"placeholder_conflict", false},
+            {"mount_mode_conflict", false},
+            {"mount_contains_forager_files", false}
+          ] do
+        {dispatch_run, _text} = person.(:run_refused, detail)
+        assert {detail, pauses?(dispatch_run)} == {detail, paused}
+      end
+
+      # Each other end before the start: one with no text of its own, and one that writes
+      # with no work item to write for.
+      for cause <- Ecto.Enum.values(DispatchRun, :end_cause) -- [:run_ended, :lost, :run_refused] do
+        {dispatch_run, text} = person.(cause, nil)
+        paused = text =~ "cannot describe" or cause == :write_without_work_item
+        assert {cause, pauses?(dispatch_run)} == {cause, paused}
+      end
+    end
+
+    test "escalate of a process beside the stage pauses by its points, on the shared harness",
+         ctx do
+      again = %{"text" => "It did not work.", "action" => "run_again"}
+      answer = %{"text" => "Which side wins?", "action" => "answer"}
+      variables = Map.put(again, "variables", ["SHOP_URL"])
+      fix = Map.put(again, "fix", "Undo those changes.")
+      {_run, dispatch_run, _work_item} = ended!(ctx, :workspace, "exit_code")
+
+      beside? = fn points ->
+        StopCause.paused_beside?(
+          %Apiary.Stages.Escalation{cause: :escalate, points: points},
+          dispatch_run
+        )
+      end
+
+      refute beside?.([again])
+      shared_harness!(dispatch_run)
+      assert beside?.([again, again])
+      for point <- [answer, variables, fix], do: refute(beside?.([again, point]))
+
+      # The stage's verdict `escalate` is a person's decision.
+      refute pauses?(dispatch_run, :escalate, [again])
+    end
+
     test "paused_condition/0 agrees with paused?/1 on each kind of run", ctx do
       harness = fn dispatch_run, set ->
         {1, _rows} =

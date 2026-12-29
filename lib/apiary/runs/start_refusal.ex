@@ -24,6 +24,15 @@ defmodule Apiary.Runs.StartRefusal do
 
   @refused "dev.qory.run.refused"
 
+  # The codes of a check of the run's settings on the machine.
+  @settings_checks ~w(run_configuration_invalid tool_unknown image_unknown image_not_allowed
+                      image_user_root variable_reserved placeholder_conflict
+                      mount_mode_conflict mount_contains_forager_files)
+
+  # The codes whose cause a person fixes: a setting, a key, a pool with a wall, or two
+  # credentials for one host, also where the lines cannot name the two.
+  @person_fixes ["model_key_missing", "wall_required", "credential_conflict" | @settings_checks]
+
   @typedoc """
   A credential of a conflict: `{:secret, name}`, `{:model_key, name}` or
   `{:integration, title}`.
@@ -35,6 +44,19 @@ defmodule Apiary.Runs.StartRefusal do
           | :internal
           | {:credential_conflict, credential, credential}
           | nil
+
+  @doc """
+  settings_checks/0 is the refusal codes of a check of the run's settings on the machine.
+  """
+  @spec settings_checks() :: [String.t()]
+  def settings_checks, do: @settings_checks
+
+  @doc """
+  person_fixes?/1 is whether a person fixes what the refusal `code` is about. Any other
+  code, nil too, is a fault in Qory.
+  """
+  @spec person_fixes?(String.t() | nil) :: boolean
+  def person_fixes?(code), do: code in @person_fixes
 
   @doc """
   of/1 is the refusal of `dispatch_run` that its lines name: `:wall_required`,
