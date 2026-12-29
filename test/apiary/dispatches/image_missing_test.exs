@@ -354,6 +354,46 @@ defmodule Apiary.Dispatches.ImageMissingTest do
       assert {next.image_requeue, next.list_entry_id} == {true, conflict.list_entry_id}
     end
 
+    test "a stage's run is not queued again while its stage waits for a person", ctx do
+      %{dispatch_run: dispatch_run, run: run} = staged!(ctx)
+      StagesFixtures.conflict_run_fixture(dispatch_run, :ended)
+      StagesFixtures.place_row!(dispatch_run.work_item_id, stage_state: :escalated)
+      exit!(run, @missing)
+
+      assert runs_of(dispatch_run.work_item_id) == [
+               {1, :ended, :run_ended},
+               {2, :ended, :superseded}
+             ]
+    end
+
+    for {name, place} <- [
+          {"while the stage waits for a person", [stage_state: :escalated]},
+          {"after the work item left its stage", [stage_id: "st_0000000000"]}
+        ] do
+      test "that run is queued again #{name}", ctx do
+        stage_run = StagesFixtures.newest_run(StagesFixtures.taken_in_fixture(ctx.scope))
+        conflict = StagesFixtures.conflict_run_fixture(stage_run)
+        StagesFixtures.place_row!(stage_run.work_item_id, unquote(place))
+
+        ended = conflict |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+
+        assert {:ok, %DispatchRun{attempt: 3, image_requeue: true} = next} =
+                 Repo.transact(fn -> Dispatches.requeue_for_image(Repo.update!(ended)) end)
+
+        assert next.list_entry_id == conflict.list_entry_id
+      end
+    end
+
+    test "the take in's run, queued again after that run, is the take in's still", ctx do
+      %{dispatch_run: dispatch_run, run: run} = staged!(ctx)
+      conflict = StagesFixtures.conflict_run_fixture(dispatch_run, :ended)
+      exit!(run, @missing)
+
+      next = run_of(dispatch_run.work_item_id, 3)
+      assert Dispatches.take_in_run?(%{next | explore: true})
+      refute Dispatches.take_in_run?(%{conflict | explore: true})
+    end
+
     test "a run with a newer run at its place is not queued again", ctx do
       %{dispatch_run: dispatch_run, run: run} = staged!(ctx)
       newer = StagesFixtures.newer_run_fixture(dispatch_run)
