@@ -23,7 +23,7 @@ defmodule Apiary.Kinds.RuntimeTest do
 
   test "a runtime's sources are read, and a runtime without them stops the compile" do
     assert Runtime.read!(vendored("claude")).sources == ["output", "hooks"]
-    assert Runtime.read!(vendored("codex")).sources == ["output"]
+    assert Runtime.read!(vendored("codex")).sources == ["output", "hooks"]
 
     claude = vendored("claude")
     assert %Runtime{} = Runtime.read!(Map.put(claude, "must_understand", ["/sources/0"]))

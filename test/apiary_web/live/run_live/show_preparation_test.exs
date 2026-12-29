@@ -1752,7 +1752,8 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
         |> project!([
           {1, "run.started", started_data(%{"wall" => "docker"})},
           {2, "session.started", session_started_data()},
-          {3, "run.exited", %{"state" => "succeeded", "exit_code" => 0, "duration_ms" => 1000}}
+          {3, "session.exited", %{"session" => 1, "state" => "succeeded", "exit_code" => 0}},
+          {4, "run.exited", %{"state" => "succeeded", "exit_code" => 0, "duration_ms" => 1000}}
         ])
 
       lv = open(ctx.conn, ctx.scope, run)
@@ -1893,8 +1894,8 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert note_count(lv) == 2
     end
 
-    # A Codex session has no hooks: its session events are the ones its output carries,
-    # `runtime.started`, `runtime.turn_finished` and `runtime.turn_failed`.
+    # A Codex session whose hooks sent nothing: its start and its turn's end, which its
+    # output sends, and its result, which Forager writes.
     defp codex_run(scope, opts) do
       events = [
         {1, "run.started",
@@ -1905,10 +1906,13 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
            "runtime_version" => "0.167.2",
            "command" => "codex"
          })},
-        {3, "runtime.started", %{"session" => 1, "session_id" => "t1", "source" => "startup"}},
-        {4, "runtime.turn_finished", %{"session" => 1, "session_id" => "t1"}},
-        {5, "session.exited", %{"session" => 1, "state" => "succeeded", "exit_code" => 0}},
-        {6, "run.exited", %{"state" => "succeeded", "exit_code" => 0, "duration_ms" => 1000}}
+        {3, "runtime.started",
+         %{"session" => 1, "session_id" => "t1", "source" => "startup", "line" => 1}},
+        {4, "runtime.turn_finished", %{"session" => 1, "session_id" => "t1", "line" => 9}},
+        {5, "runtime.result",
+         %{"session" => 1, "session_id" => "t1", "outcome" => "success", "is_error" => false}},
+        {6, "session.exited", %{"session" => 1, "state" => "succeeded", "exit_code" => 0}},
+        {7, "run.exited", %{"state" => "succeeded", "exit_code" => 0, "duration_ms" => 1000}}
       ]
 
       scope |> run_fixture() |> project!(events)
@@ -1924,13 +1928,154 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert has_element?(lv, "#timeline [id^=e-]", "Turn finished")
     end
 
-    test "a Codex session behind a wall has no wall note: its events come from its output",
+    test "a Codex session behind a wall whose hooks sent nothing has no wall note: its output sent its start and its turn's end",
          ctx do
       lv = open(ctx.conn, ctx.scope, codex_run(ctx.scope, wall: "docker"))
 
       assert note_count(lv) == 0
       refute render(lv) =~ "could not be recorded"
       assert has_element?(lv, "#timeline [id^=e-]", "Turn finished")
+    end
+
+    # A walled run with a failed session on `runtime` that sent `events`.
+    defp failed_run(scope, runtime, events) do
+      started =
+        for {n, _type, _data} = event <- agent_session(10, 1, runtime, false), n < 16, do: event
+
+      scope
+      |> run_fixture()
+      |> project!(
+        [{1, "run.started", started_data(%{"wall" => "docker"})}] ++
+          started ++
+          events ++
+          [
+            {18, "session.exited", %{"session" => 1, "state" => "failed", "exit_code" => 1}},
+            {19, "run.exited", %{"state" => "failed", "exit_code" => 1, "duration_ms" => 1000}}
+          ]
+      )
+    end
+
+    test "a walled session that failed with no runtime event has no wall note, on any runtime",
+         ctx do
+      for runtime <- ["claude", "codex"] do
+        lv = open(ctx.conn, ctx.scope, failed_run(ctx.scope, runtime, []))
+
+        assert note_count(lv) == 0, runtime
+        assert has_element?(lv, "#run-state", "Failed"), runtime
+        assert has_element?(lv, "#prepare-machine-session-agent[data-state=failed]"), runtime
+      end
+    end
+
+    test "with no session event, a session that failed, was cancelled or has no end has no note, behind a wall or not",
+         ctx do
+      ago = DateTime.add(DateTime.utc_now(), -120, :second)
+
+      for wall <- [%{}, %{"wall" => "docker"}], state <- ["failed", "cancelled", nil] do
+        ended =
+          if state,
+            do: [
+              {18, "session.exited", %{"session" => 1, "state" => state, "exit_code" => -1}},
+              {19, "run.exited", %{"state" => state, "exit_code" => -1, "duration_ms" => 1000}}
+            ],
+            else: []
+
+        started =
+          for {n, _, _} = event <- agent_session(10, 1, "claude", false), n < 16, do: event
+
+        run =
+          ctx.scope
+          |> run_fixture()
+          |> project!([{1, "run.started", started_data(wall)}] ++ started ++ ended)
+
+        # A run is asked for its events a minute after it registered.
+        Apiary.Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^run.id),
+          set: [inserted_at: ago]
+        )
+
+        lv = open(ctx.conn, ctx.scope, run)
+        assert has_element?(lv, "#prepare-machine-session-agent"), inspect({wall, state})
+        assert note_count(lv) == 0, inspect({wall, state})
+      end
+    end
+
+    test "two walled sessions with no session event: the one that succeeded has the wall note, the one that failed has none",
+         ctx do
+      second = for {n, _, _} = event <- agent_session(20, 2, "claude", false), n < 26, do: event
+
+      run =
+        ctx.scope
+        |> run_fixture()
+        |> project!(
+          [{1, "run.started", started_data(%{"wall" => "docker"})}] ++
+            agent_session(10, 1, "claude", false) ++
+            second ++
+            [
+              {26, "session.exited", %{"session" => 2, "state" => "failed", "exit_code" => 1}},
+              {27, "run.exited", %{"state" => "failed", "exit_code" => 1, "duration_ms" => 1000}}
+            ]
+        )
+
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert note_text(lv, "#prepare-machine-session-agent .q-limits") == @wall_note
+      assert has_element?(lv, "#prepare-machine-session-2-agent[data-state=failed]")
+      assert note_count(lv) == 1
+    end
+
+    test "a walled Claude Code session that failed after a text and its result keeps the wall note",
+         ctx do
+      events = [
+        {16, "runtime.text", %{"session" => 1, "text" => "Hello", "kind" => "text", "line" => 2}},
+        {17, "runtime.result",
+         %{"session" => 1, "outcome" => "error_during_execution", "line" => 3}}
+      ]
+
+      lv = open(ctx.conn, ctx.scope, failed_run(ctx.scope, "claude", events))
+
+      assert note_text(lv, "#prepare-machine-session-agent .q-limits") == @wall_note
+    end
+
+    test "a Codex session behind a wall shows its tool calls, as a Claude Code session does",
+         ctx do
+      call = fn id, command ->
+        %{
+          "session" => 1,
+          "session_id" => "t1",
+          "tool" => "Bash",
+          "tool_use_id" => id,
+          "input" => %{"command" => command},
+          "summary" => command
+        }
+      end
+
+      run =
+        ctx.scope
+        |> run_fixture()
+        |> project!([
+          {1, "run.started", started_data(%{"wall" => "docker"})},
+          {2, "session.started",
+           session_started_data(%{"runtime" => "codex", "command" => "codex"})},
+          {3, "runtime.started",
+           %{"session" => 1, "session_id" => "t1", "source" => "startup", "line" => 1}},
+          {4, "runtime.tool_started", call.("call_1", "mix test")},
+          {5, "runtime.tool_finished", Map.put(call.("call_1", "mix test"), "response", "ok")},
+          {6, "runtime.tool_started", call.("call_2", "git push")},
+          {7, "runtime.turn_finished", %{"session" => 1, "session_id" => "t1", "line" => 9}},
+          {8, "session.exited", %{"session" => 1, "state" => "succeeded", "exit_code" => 0}},
+          {9, "run.exited", %{"state" => "succeeded", "exit_code" => 0, "duration_ms" => 1000}}
+        ])
+
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert note_count(lv) == 0
+      assert has_element?(lv, "#timeline #e-6", "git push")
+
+      # A call that finished is in the Terminal's Transcript alone, as for any runtime.
+      {:ok, terminal, _html} =
+        live(ctx.conn, workspace_path(ctx.scope, "/runs/#{run.number}/terminal"))
+
+      assert has_element?(terminal, "#transcript", "mix test")
+      assert has_element?(terminal, "#transcript", "git push")
     end
 
     test "a Codex run shows its runtime and the version its session started with", ctx do
@@ -1940,36 +2085,12 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert has_element?(lv, "dd span.font-mono", "0.167.2")
     end
 
-    test "sessions on claude and codex behind a wall: the wall note is in the Claude Code session only",
+    test "sessions on a runtime without hooks and claude behind a wall: the first has no wall note",
          ctx do
-      run = sessions_run(ctx.scope, ["claude", "codex"], wall: "docker", hooks: false)
-      lv = open(ctx.conn, ctx.scope, run)
+      {:ok, claude} = Runtimes.fetch("claude")
+      :ok = Runtimes.put_test_list([claude, %{claude | name: "printing", sources: ["output"]}])
 
-      assert note_text(lv, "#prepare-machine-session-agent .q-limits") == @wall_note
-      refute has_element?(lv, "#prepare-machine-session-2-agent .q-limits")
-      assert note_count(lv) == 1
-    end
-
-    test "sessions on codex and claude behind a wall: the Codex session wrote no event and has no wall note",
-         ctx do
-      run = sessions_run(ctx.scope, ["codex", "claude"], wall: "docker", hooks: false)
-      lv = open(ctx.conn, ctx.scope, run)
-
-      refute has_element?(lv, "#prepare-machine-session-agent .q-limits")
-      assert note_text(lv, "#prepare-machine-session-2-agent .q-limits") == @wall_note
-      assert note_count(lv) == 1
-    end
-
-    test "a Codex session's output events do not count as hook events: the walled Claude Code session keeps its wall note",
-         ctx do
-      codex_events = [
-        {15, "runtime.started", %{"session" => 1, "session_id" => "t1", "source" => "startup"}},
-        {17, "runtime.turn_finished", %{"session" => 1, "session_id" => "t1"}}
-      ]
-
-      base = sessions_run(ctx.scope, ["codex", "claude"], wall: "docker", hooks: false)
-      events_fixture(base, codex_events)
-      {:ok, run} = Projector.project(base)
+      run = sessions_run(ctx.scope, ["printing", "claude"], wall: "docker", hooks: false)
       lv = open(ctx.conn, ctx.scope, run)
 
       refute has_element?(lv, "#prepare-machine-session-agent .q-limits")
@@ -1981,7 +2102,9 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
          ctx do
       {:ok, claude} = Runtimes.fetch("claude")
       {:ok, codex} = Runtimes.fetch("codex")
-      :ok = Runtimes.put_test_list([%{claude | name: "hooked"}, codex])
+
+      :ok =
+        Runtimes.put_test_list([%{claude | name: "hooked"}, %{codex | sources: ["output"]}])
 
       run = sessions_run(ctx.scope, ["hooked", "codex"], wall: "docker", hooks: false)
       lv = open(ctx.conn, ctx.scope, run)

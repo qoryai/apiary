@@ -1259,12 +1259,20 @@ defmodule Mix.Tasks.Apiary.Demo.History do
   end
 
   defp work(acc, %{runtime: "codex"} = spec, mode, ends) do
+    session = Ecto.UUID.generate()
+
     acc
     |> log(
       600,
       spec,
       "OpenAI Codex v#{runtime_version(spec)}\n--------\nworkdir: /work/#{workdir(spec)}\n--------\n#{bold("user")}\n#{spec.prompt}\n\n"
     )
+    |> put(800, "runtime.started", %{
+      "session" => 1,
+      "session_id" => session,
+      "source" => "startup",
+      "line" => 1
+    })
     |> egress(900, spec, mode, "api.llm.example", 443)
     |> steps(spec, mode, ends, :codex)
     |> long_output(ends - 2_000, spec)
@@ -1278,6 +1286,17 @@ defmodule Mix.Tasks.Apiary.Demo.History do
             "#{bold("codex")}\nDone: the change is on the branch and the tests pass.\n"
           ),
         else: &1
+      )
+    )
+    |> then(
+      &if(spec.outcome in [:lost, :alive, :cancelled],
+        do: &1,
+        else:
+          put(&1, ends - 1_400, "runtime.turn_finished", %{
+            "session" => 1,
+            "session_id" => session,
+            "line" => 9
+          })
       )
     )
   end
@@ -1538,7 +1557,7 @@ defmodule Mix.Tasks.Apiary.Demo.History do
   end
 
   # One tool call: its start, what it does to the terminal and the network meanwhile, and
-  # its end, failed or finished. Codex has no session hooks: only the terminal shows it.
+  # its end, failed or finished. A Codex run's calls are in its terminal only.
   defp tool(acc, spec, at, how, agent, name, input, effect, ok) do
     took = if name == "Bash", do: between(1_500, 40_000), else: between(80, 2_500)
     line = "#{cyan("●")} #{name}(#{describe(name, input)})\n"

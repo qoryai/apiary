@@ -697,6 +697,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   with, and no note that it sends none. The note “Only Claude Code and Codex send session
   events.” stays for a program that is no runtime of the catalogue, and names the runtimes
   of the catalogue.
+- A Codex run's page shows its steps: prompts, commands and other tool calls, and subagents.
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - A key of an **OpenAI subscription** is made with a device sign-in. Each key form

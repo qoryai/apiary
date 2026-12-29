@@ -235,20 +235,21 @@ defmodule Apiary.Runs.Record.TimelineTest do
       assert [%{seq: 1, end_type: :denied}, %{seq: 2}] = index.items
     end
 
-    test "the output events of a runtime without hooks are not hook events, by the session that wrote them" do
+    test "a Codex session's start and turn ends count as hook events; its texts and result do not" do
       index =
         index([
           event(1, "session.started", %{"session" => 1, "runtime" => "codex"}),
-          event(2, "runtime.started", %{"session" => 1}),
-          event(3, "runtime.turn_finished", %{"session" => 1}),
-          event(4, "session.started", %{"session" => 2, "runtime" => "claude"}),
-          event(5, "runtime.prompt_submitted", %{"session" => 2}),
-          event(6, "runtime.turn_finished", %{"session" => 2})
+          event(2, "runtime.started", %{"session" => 1, "line" => 1}),
+          text(3, "Done.", %{"session" => 1, "line" => 5}),
+          event(4, "runtime.turn_finished", %{"session" => 1, "line" => 9}),
+          event(5, "runtime.result", %{"session" => 1, "outcome" => "success"})
         ])
 
       assert index.hook_events == 2
-      assert Timeline.hooks?("claude") and Timeline.hooks?(nil)
-      refute Timeline.hooks?("codex")
+    end
+
+    test "Claude Code and Codex have hooks, and so has a session that names no runtime" do
+      assert Timeline.hooks?("claude") and Timeline.hooks?("codex") and Timeline.hooks?(nil)
     end
 
     test "a runtime of the catalogue has hooks when its sources list them; another name has none" do
@@ -268,7 +269,7 @@ defmodule Apiary.Runs.Record.TimelineTest do
     test "an event of a session whose start is not in the record takes the runtime of the last start" do
       index =
         index([
-          event(1, "session.started", %{"runtime" => "codex"}),
+          event(1, "session.started", %{"runtime" => "aider"}),
           event(2, "runtime.started", %{})
         ])
 

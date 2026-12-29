@@ -4478,7 +4478,7 @@ defmodule ApiaryWeb.RunLive.Show do
     if PreparationComponents.session_group?(preparation, clean_up) do
       []
     else
-      reason = shown_limit(limit, preparation)
+      reason = shown_limit(limit, preparation, index)
 
       Enum.reject(
         [reason && {reason, run.runtime}, mixed_limit(limit, run, index, preparation)],
@@ -4489,10 +4489,15 @@ defmodule ApiaryWeb.RunLive.Show do
 
   # A run that stopped before an agent session ran has no note, as at a wall that failed:
   # its failed step and How it ended state what happened. A wall's note is for a run whose
-  # agent session started.
-  defp shown_limit(_limit, %{stopped: %{}, session_started_at: nil}), do: nil
-  defp shown_limit(:vm_wall, %{session_started_at: nil}), do: nil
-  defp shown_limit(limit, _preparation), do: limit
+  # agent session started. In a run with no session event, only a session that succeeded has
+  # the note of the wall or the hooks: any other may not have started its program.
+  defp shown_limit(_limit, %{stopped: %{}, session_started_at: nil}, _index), do: nil
+  defp shown_limit(:vm_wall, %{session_started_at: nil}, _index), do: nil
+
+  defp shown_limit(limit, preparation, %{session_items: 0}) when limit in [:vm_wall, :no_hooks],
+    do: if(match?(%{session_end: %{state: "succeeded"}}, preparation), do: limit)
+
+  defp shown_limit(limit, _preparation, _index), do: limit
 
   # The second note of a run whose sessions ran a runtime with hooks and another one, nil
   # for any other run: for a run whose last session ran a runtime without hooks, the note
@@ -4503,19 +4508,17 @@ defmodule ApiaryWeb.RunLive.Show do
   defp mixed_limit(_limit, run, index, %{sessions: sessions} = preparation) do
     if hooks?(run.runtime) do
       with %{runtime: runtime} <- Enum.find(sessions, &other_runtime?(&1.runtime)),
-           :other_runtime <- shown_limit(:other_runtime, preparation) do
+           :other_runtime <- shown_limit(:other_runtime, preparation, index) do
         {:other_runtime, runtime}
       else
         _none -> nil
       end
     else
-      with %{runtime: runtime} <- Enum.find(sessions, &named_hooks?(&1.runtime)),
-           reason when reason != nil <-
-             shown_limit(hooks_limit(run, index, runtime), preparation) do
-        {reason, nil}
-      else
-        _none -> nil
-      end
+      Enum.find_value(sessions, fn %{runtime: runtime, end: ended} ->
+        reason = if named_hooks?(runtime), do: hooks_limit(run, index, runtime)
+        reason = shown_limit(reason, %{preparation | session_end: ended}, index)
+        reason && {reason, nil}
+      end)
     end
   end
 
@@ -4526,11 +4529,13 @@ defmodule ApiaryWeb.RunLive.Show do
   # has that note as `limit`, read again when it settles (`limit_reason/2`).
   defp session_notes(limit, run, index, %{sessions: sessions}, sequence) do
     case Enum.find(sessions, &(&1.sequence == sequence)) do
-      %{runtime: runtime} ->
+      %{runtime: runtime, end: ended} ->
+        reason = if hooks?(run.runtime), do: limit, else: hooks_limit(run, index, runtime)
+        reason = shown_limit(reason, %{session_end: ended}, index)
+
         cond do
           other_runtime?(runtime) -> [{:other_runtime, runtime}]
-          limit in [:vm_wall, :no_hooks] and hooks?(runtime) -> [{limit, nil}]
-          reason = not hooks?(run.runtime) && hooks_limit(run, index, runtime) -> [{reason, nil}]
+          reason in [:vm_wall, :no_hooks] and hooks?(runtime) -> [{reason, nil}]
           true -> []
         end
 

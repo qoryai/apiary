@@ -173,6 +173,17 @@ defmodule Mix.Tasks.Apiary.Demo.HistoryTest do
     end
 
     assert Enum.any?(runs, &(&1.runtime == "claude"))
+
+    # A Codex run sends its session's start, and its turn's end when it completed.
+    codex = for run <- runs, run.runtime == "codex", run.state == "completed", do: run.id
+    assert codex != []
+
+    for type <- ["dev.qory.runtime.started", "dev.qory.runtime.turn_finished"] do
+      sent =
+        Repo.all(from e in Event, where: e.run_id in ^codex and e.type == ^type, select: e.run_id)
+
+      assert Enum.sort(sent) == Enum.sort(codex), type
+    end
   end
 
   test "the runs say what they are about, as a caller would, on hosts under example.com",
