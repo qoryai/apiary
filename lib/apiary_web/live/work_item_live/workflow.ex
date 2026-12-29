@@ -90,7 +90,32 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   def page(scope, row, opts \\ []) do
     case Stages.status(row, scope) do
       nil -> nil
-      status -> page(scope, row, status, opts)
+      status -> page(scope, row, beside_paused(status, row, scope), opts)
+    end
+  end
+
+  # The status of a stage that a stopped process beside it holds
+  # (`Apiary.Stages.beside_stopped/1`): the page draws that stop (`beside_escalation/3`) in
+  # place of what the stage asks, its gate, its question or its inputs, with one button, which
+  # runs that process again. The row keeps its state, `held_state`, and once the process
+  # passed or its cause is gone, what the stage asks is back.
+  defp beside_paused(%{removed: true} = status, _row, _scope), do: status
+
+  defp beside_paused(status, row, scope) do
+    work_item = Stages.at_row(Repo.get(WorkItem, row.id))
+
+    case Stages.beside_stopped(work_item) do
+      %{row: beside} ->
+        Map.merge(status, %{
+          state: :escalated,
+          held_state: status.state,
+          gaps: nil,
+          gate: %{status.gate | approvable?: false},
+          escalation: Stages.beside_escalation(work_item, beside, scope)
+        })
+
+      nil ->
+        status
     end
   end
 
@@ -259,6 +284,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       proposed_reason: proposal && proposal.reason,
       stage: stage,
       state: state,
+      # The state of the stage while a stopped process beside it holds it, nil otherwise.
+      held_state: get(status, :held_state),
       removed: removed,
       # Only the trial it is in has its stage (`Apiary.Stages.status/3`).
       only_trial: get(status, :only_trial) == true,
@@ -311,7 +338,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
             switch: switch,
             earlier: earlier,
             start: fn -> card_start(row, act) end,
-            again: fn noted -> card_again(row, act, noted) end,
+            again: fn noted -> card_again(row, act, again_act(status), noted) end,
             names: names,
             acts: acts and get(card, :accept_joins) != true,
             can_decide: can_decide,
@@ -977,10 +1004,10 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
     # Read only for a reader who may decide, who sees Run another round, and only where
     # its button names a workflow, not Continue at a chain limit; with a note only where
-    # the card has the note's field, not for a paused stage.
+    # the card has the note's field, not for a paused stage or a process beside it.
     again =
       if Map.get(controls, :can_decide, true) and get(escalation, :chain) != true do
-        paused = get(escalation, :paused) == true
+        paused = get(escalation, :paused) == true or get(escalation, :beside) != nil
         names = Map.get(controls, :names, %{})
         runs = %{false => controls.again.(false)}
         runs = if paused, do: runs, else: Map.put(runs, true, controls.again.(true))
@@ -1000,9 +1027,14 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       # An escalation that a fault in Qory raised: the card shows a pause line and
       # Run <stage> again, with no note (`Apiary.Stages.StopCause.paused_stage?/2`).
       paused: get(escalation, :paused) == true,
+      # The id of the row of the stopped process beside the stage that the card shows, which
+      # Run another round runs again (`again_act/1`); nil for the stage's escalation.
+      beside: get(escalation, :beside),
       # A question of a run of a process that starts besides at take in, alone, which
       # offers no accept.
       side_workflow: get(escalation, :side_workflow) == true,
+      # Whether that process reads a note (`StageComponents.needs_block/1`).
+      side_reads_note: get(escalation, :side_reads_note) == true,
       # A question at a file's chain limit, whose Run <stage> again reads Continue.
       chain: get(escalation, :chain) == true,
       accept: accept,
@@ -1629,6 +1661,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
             expect ++ [start: Keyword.get_lazy(opts, :start, fn -> shown_start(page) end)]
           )
 
+        {:resolve, :another_round, note} ->
+          Stages.resolve_escalation(scope, row, again_act(page), note, expect)
+
         {:resolve, how, note} ->
           Stages.resolve_escalation(scope, row, how, note, expect)
 
@@ -1650,8 +1685,16 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # What Run another round of the card starts, with a note for `noted`, read as the act
   # reads it (`Apiary.Stages.starts_in/4`) in `act`, the version a member's act runs in
   # (`act_version/2`).
-  defp card_again(row, act, noted),
-    do: Stages.in_version(act, fn -> Stages.starts_in(row, :another_round, noted) end)
+  defp card_again(row, act, again, noted),
+    do: Stages.in_version(act, fn -> Stages.starts_in(row, again, noted) end)
+
+  @doc false
+  # again_act/1 is what Run another round of the card of `page` is for
+  # `Apiary.Stages.resolve_escalation/5` and `starts_in/4`: `{:beside, row_id}` where the
+  # card shows a stopped process beside the stage, else `:another_round`.
+  @spec again_act(map | nil) :: Stages.resolution()
+  def again_act(%{escalation: %{beside: id}}) when is_binary(id), do: {:beside, id}
+  def again_act(_page), do: :another_round
 
   defp again_workflow({:run, workflow, _stage}), do: workflow
   defp again_workflow(:none), do: nil

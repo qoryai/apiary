@@ -6,7 +6,9 @@ defmodule Apiary.Facts.Starter do
   # `change.review_commented`. A refusal is no error: the work
   # item ended, a run of it goes on and reads the fact, or it waits for a person. Of a
   # `qory.process/v2` file, only a run of the fact's process reads it: a fact of another
-  # process starts a run whatever other run goes on. A red
+  # process starts a run whatever other run goes on. A fact that opened after a fault
+  # stopped its process lets that process go on; one whose process waits for a person's
+  # answer waits with it. A red
   # base (`Apiary.Facts.Base`) refuses nothing: the run waits in the queue. The records of
   # a change request that a work item only links start none, for any work item that links
   # it: they are facts inside a run that a member named it for alone.
@@ -243,7 +245,7 @@ defmodule Apiary.Facts.Starter do
   # of an adapter's record runs in the target of its change request (`target/2`).
   defp start(facts, work_item) do
     Enum.reduce(facts, :none, fn {fact, target}, started ->
-      opts = [cause: cause(fact), target: target]
+      opts = [cause: cause(fact), target: target, since: since(fact)]
 
       case Stages.queue_fact_run(work_item, fact.entry_id, opts) do
         {:ok, run} when started == :none -> {:ok, run}
@@ -251,6 +253,12 @@ defmodule Apiary.Facts.Starter do
       end
     end)
   end
+
+  # When a fact opened that lets a stopped process go on
+  # (`Apiary.Stages.queue_fact_run/3`): nil for a start by another process's run, which
+  # waits on the row. That run, queued again, would start it again each time it fails.
+  defp since(%{kind: "process.start"}), do: nil
+  defp since(fact), do: fact.opened_at
 
   # The target of the change request of an adapter's record
   # (`Apiary.Stages.change_request_target/2`); for a start by another process's run, the

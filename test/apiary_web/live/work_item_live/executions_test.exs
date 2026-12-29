@@ -1513,8 +1513,10 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
 
       assert label == "Run #{registered.number} · round 1"
 
-      # Once the process ended, its stage keeps its state with no Now.
+      # Once the process ended, its stage keeps its state with no Now. The request after the
+      # session ends the row, before the run's exit.
       :ok = verdict!(start, "passed")
+      row |> Ecto.Changeset.change(ended_at: DateTime.utc_now()) |> Repo.update!()
       :ok = exited!(start, registered)
 
       start
@@ -1522,7 +1524,6 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
       |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
       |> Repo.update!()
 
-      row |> Ecto.Changeset.change(ended_at: DateTime.utc_now()) |> Repo.update!()
       view = executions(conn, scope, work_item.number)
 
       assert [_deliver, %{"stages" => [fix_card]}] = view["processes"]

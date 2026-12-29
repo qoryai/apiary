@@ -3370,6 +3370,21 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   it, every other stop (each has a fix line), and every other escalation, the round limit
   and the return limit included with any failed checks in them, stay as above.
 
+  A process that starts besides at take in, such as Resolve conflicts, stops only its row:
+  the stage keeps its place, its gate or its question. While such a row is stopped, its
+  cause is still open and no run of the stage works (`Apiary.Stages.beside_stopped/1`), the
+  page shows that stop in place of what the stage asks: its gate, its questions, its inputs
+  or its own decision. The block has one button, **Resolve conflicts again**, and no note,
+  criteria or Approve. For a fault in Qory, or the verdict `escalate` with no question, it
+  has the pause line; for every other stop, such as a lost machine or a refused model key,
+  the points that a stage's stop has. For a process that an event starts, the cause is open
+  while the adapter's record of that event is. A run of the stage that waits for the
+  conflict to be resolved does not work. What the stage asks is back, with what the member
+  typed, while the process runs again, once it passed, and once the adapter cleared the
+  record. With two such rows, the block is that of the process which comes first in the
+  process file. A process that waits for answers shows its questions beside the gate, as
+  before. The Work items list reads the stage's row, so it says that the gate waits.
+
   A run that stopped on a fault in Qory is stored `failed` and reads Stopped wherever its
   state shows: on its page "Stopped · harness stopped the run", with no "Continues in
   run", and in every list. It keeps the mark and colours of a failed run, and its page

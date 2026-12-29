@@ -4748,6 +4748,18 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+<!-- feature: factory, workflow_model -->
+- When Resolve conflicts, Fix failed checks or another process beside a stage stops, the
+  stage keeps its gate or its question. While the cause is open and no run of the stage
+  works, the work item's page shows why the process stopped in place of them, or "Paused: a
+  problem in Qory, not in this work item.", with the button that runs the process again.
+  Before, the stage could lose its gate for good, or wait with no word of why.
+- "Resolve conflicts again" starts Resolve conflicts where it had stopped before. New failed
+  checks or a new conflict start a stopped process again too, until it stopped as many times
+  as its `round_limit`; then only the button does. Before, nothing started.
+- A process beside a stage whose run ends with no result, as on a lost machine, stops and
+  shows it. Before, it read as running and never ended.
+<!-- /feature -->
 <!-- feature: factory -->
 - A run you started with a comment on a linked pull request, and that is queued again
   because its environment image is missing, works on that pull request and reads your

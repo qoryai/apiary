@@ -223,7 +223,11 @@ defmodule Apiary.Stages do
 
   @typedoc "A resolution of an escalation."
   @type resolution ::
-          :accept | :another_round | {:move_back, String.t()} | {:switch, String.t()}
+          :accept
+          | :another_round
+          | {:beside, Ecto.UUID.t()}
+          | {:move_back, String.t()}
+          | {:switch, String.t()}
 
   @typedoc "Why a person's action is refused."
   @type refusal ::
@@ -983,6 +987,9 @@ defmodule Apiary.Stages do
             []
         end
 
+      # After a note that starts the next run of the process, and before an event, which
+      # starts one only within the process's rounds.
+      :ok = start_ended!(work_item, run)
       Enum.uniq(told ++ read_named(work_item_id) ++ read_facts(work_item, run))
     else
       _other -> []
@@ -2969,7 +2976,13 @@ defmodule Apiary.Stages do
               |> held_by_base(run)
               |> keep_still_open()
 
-        next = if asks, do: {:ask, asks}, else: Order.next(input)
+        next =
+          cond do
+            asks -> {:ask, asks}
+            row_took_over?(work_item, run) -> :end
+            true -> Order.next(input)
+          end
+
         if is_boolean(input[:red]), do: {:red_read, next, input.red}, else: next
 
       waiting ->
@@ -2979,6 +2992,14 @@ defmodule Apiary.Stages do
         :end
     end
   end
+
+  # Whether the row of the process that `run` was started for is past its start: it waits
+  # for a person, or has a run (`not_running/2`). What is left is the row's, so the run
+  # ends and asks nothing on the taken-in process, whose stage keeps its place and gate.
+  defp row_took_over?(work_item, %DispatchRun{list_entry_id: id}) when is_binary(id),
+    do: not_running([%{"start" => true, "id" => id}], work_item) == []
+
+  defp row_took_over?(_work_item, _run), do: false
 
   # Whether `run` continues a run that paused in a session of the stage, or that asked for
   # variables in one (`Apiary.Dispatches.requeue_for_variables/2`): it starts the stage's
@@ -3186,9 +3207,16 @@ defmodule Apiary.Stages do
       is_nil(ended) and process_run?(run) ->
         start = %{"id" => run.list_entry_id, "workflow" => run.workflow}
 
-        queue_entry!(work_item, version, run.stage_id, start,
-          cause: {run.trigger, run.started_by},
-          target: run.target_id
+        next =
+          queue_entry!(work_item, version, run.stage_id, start,
+            cause: {run.trigger, run.started_by},
+            target: run.target_id
+          )
+
+        # A row that `run` was to run again (`row_again!/5`) goes on with the new run.
+        Repo.update_all(
+          from(p in WorkItemProcess, where: p.start_run_id == ^run.id and is_nil(p.ended_at)),
+          set: [start_run_id: next.id]
         )
 
       true ->
@@ -3264,13 +3292,13 @@ defmodule Apiary.Stages do
   # (`Apiary.Stages.Order`, `counted`): the `:list` sessions in the work item's take in
   # that started since a person's newest act (`acted_at/1`), without those of an
   # earlier run that ended before its next request, as no request says whether the fact
-  # was still open after them.
+  # was still open after them; `run` is nil outside a request.
   defp round_sessions(work_item, run) do
     since = acted_at(work_item)
 
     for {of, %Session{source: :list} = session} <- ended_sessions(work_item),
         started_after?(session.inserted_at, since),
-        of.id == run.id or session.still_open != nil,
+        (run != nil and of.id == run.id) or session.still_open != nil,
         do: Map.take(session, [:id, :list_entry_id, :still_open])
   end
 
@@ -6481,7 +6509,7 @@ defmodule Apiary.Stages do
             {:list, entry} ->
               if not reads_notes?(entry, List.wrap(opts[:answered])) do
                 %DispatchRun{} =
-                  list_run!(work_item, version, stage, [entry["id"]], cause: {:feedback, nil})
+                  list_again!(work_item, version, stage, [entry["id"]], cause: {:feedback, nil})
               end
 
               {:ok, work_item}
@@ -7007,7 +7035,7 @@ defmodule Apiary.Stages do
   defp member_run(work_item, entry_id) do
     cond do
       v2?(work_item) ->
-        case queue_fact_run(work_item, entry_id, cause: {:member, nil}) do
+        case queue_fact_run(work_item, entry_id, cause: {:member, nil}, since: DateTime.utc_now()) do
           {:error, reason} when reason not in [:run_active, :row_active, :no_entry] ->
             {:error, reason}
 
@@ -7143,7 +7171,10 @@ defmodule Apiary.Stages do
   # Away from a gate the stage may not have stepped on a run's end yet: `queue_fact_run/3`
   # then starts nothing.
   defp comment_went(_scope, work_item, _version, _stage, {:list, entry}, _trail, _opts) do
-    case queue_fact_run(work_item, entry["id"], cause: {:feedback, nil}) do
+    case queue_fact_run(work_item, entry["id"],
+           cause: {:feedback, nil},
+           since: DateTime.utc_now()
+         ) do
       {:ok, run} -> {:ok, work_item, run}
       {:error, :run_active} -> {:error, :not_waiting}
       refused -> refused
@@ -7256,6 +7287,9 @@ defmodule Apiary.Stages do
   # (`note_criteria/5`), which the escalation keeps. Another round of a paused escalation,
   # one that a fault in Qory raised (`Apiary.Stages.StopCause.paused_stage?/2`), keeps no
   # note and no criteria, whatever the request sends (`paused_round/4`).
+  # `{:beside, row_id}` is another round of the stopped process beside the stage that the
+  # page showed (`beside_stopped/1`), with no note: the stage stays as it is. It is refused
+  # with `:not_escalated` once that process is stopped no more, or its cause is gone.
   @doc false
   @spec resolve_escalation(Scope.t(), WorkItem.t(), resolution, String.t() | nil, expect) ::
           {:ok, WorkItem.t()} | {:error, refusal}
@@ -7271,6 +7305,18 @@ defmodule Apiary.Stages do
 
   # The body of `resolve_escalation/5`, in its transaction: `{:ok, work_item, run}`, with
   # the run that the resolution queued, nil for none.
+  defp escalation_resolved(scope, work_item, {:beside, row_id}, _note, opts) do
+    with {:ok, work_item, version, stage} <- hold(scope, work_item, opts) do
+      case beside_stopped(work_item) do
+        %{entry: entry, row: %{id: ^row_id} = row} ->
+          beside_again(scope, work_item, {version, stage}, entry, row)
+
+        _another_or_none ->
+          {:error, :not_escalated}
+      end
+    end
+  end
+
   defp escalation_resolved(scope, work_item, resolution, note, opts) do
     with {:ok, note} <- note(note),
          {:ok, work_item, version, stage} <- hold(scope, work_item, opts),
@@ -7297,6 +7343,38 @@ defmodule Apiary.Stages do
       {:ok, work_item, run}
     end
   end
+
+  # Run another round of `row`, a stopped process beside the stage (`beside_stopped/1`): the
+  # stage keeps its place. A question on the stage that a run of that process asked is
+  # answered with it (`list_question/2`); any other question of the stage waits on.
+  defp beside_again(scope, work_item, {version, stage}, entry, row) do
+    escalation = open_escalation(work_item)
+    question = list_question(work_item, escalation)
+
+    {work_item, run} =
+      if question &&
+           match?(%{"id" => id} when id == row.process_id, asked_entry(work_item, question)) do
+        {:ok, work_item, run} =
+          resolve(scope, work_item, version, stage, escalation, :another_round, nil)
+
+        {work_item, run}
+      else
+        {work_item, nil}
+      end
+
+    opts = [cause: {:member, nil}, by: scope]
+
+    run =
+      if Repo.reload!(row).stage_state == :escalated,
+        do: row_again!(work_item, row, {version, stage}, entry, opts),
+        else: run
+
+    with {:ok, _entry} <-
+           audit(scope, work_item, "escalation_another_round", %{"stage_id" => row.stage_id}),
+         do: {:ok, work_item, run}
+  end
+
+  defp asked_entry(work_item, %{entries: entries}), do: list_run_entry(work_item, entries)
 
   @doc false
   # paused_work_items/1 is the ids of the work items of `ids` whose open escalation paused
@@ -7573,7 +7651,7 @@ defmodule Apiary.Stages do
 
       {work_item, run} =
         if question,
-          do: go_on(work_item, version, stage, question),
+          do: go_on(work_item, version, stage, Map.put(question, :by, scope)),
           else: apply_event(work_item, version, stage, event, nil, %{paused: paused}, by)
 
       if resolution == :accept, do: :ok = process_then!(work_item, :passed, nil)
@@ -7677,24 +7755,25 @@ defmodule Apiary.Stages do
   # The work goes on once a person answered a question of a run of a process that starts
   # besides at take in (`list_question/2`): the stage starts the entry it is at, its place
   # in a loop kept; else, at the end of its sequence, the work item is at its gate again,
-  # and a run of a process the question is about starts (`list_run!/4`). A stage with no
+  # and a run of a process the question is about starts (`list_again!/5`). A stage with no
   # workflow has no entry to start: it checks its inputs and its gate as after a wait, and
   # that run starts only at its gate.
   defp go_on(work_item, version, stage, %{entries: entries} = question) do
     position = position(work_item, stage)
     cause = chain_go_on(work_item, question)
+    opts = [cause: cause, by: question[:by]]
 
     cond do
       Runner.people?(stage) ->
         {work_item, run} = apply_event(work_item, version, stage, :resume)
 
         if work_item.stage_id == stage["id"] and work_item.stage_state == :at_gate,
-          do: {work_item, list_run!(work_item, version, stage, entries, cause: cause)},
+          do: {work_item, list_again!(work_item, version, stage, entries, opts)},
           else: {work_item, run}
 
       Runner.at_end?(stage, position) ->
         work_item = place!(work_item, version, stage, :at_gate, position)
-        {work_item, list_run!(work_item, version, stage, entries, cause: cause)}
+        {work_item, list_again!(work_item, version, stage, entries, opts)}
 
       true ->
         resumed = apply_event(work_item, version, stage, :resume)
@@ -7737,13 +7816,17 @@ defmodule Apiary.Stages do
   #     (`Apiary.Dispatches.WritePlace.take/1`);
   #   * `:waits_for_person` - it waits for a person's answer (`waits_for_person?/1`);
   #   * `:row_active` - of a `qory.process/v2` file, the process's row is past its start:
-  #     the start joins that row (`not_running/2`);
+  #     the start joins that row (`not_running/2`). A row that stopped goes on
+  #     instead, with another round (`row_again!/5`), for a start that came, by `since:`,
+  #     after its last run read the starts (`new_since/3`), until the process's rounds are
+  #     used up: then only a person starts it;
   #   * `:no_entry` - no such process in force can run (`list_run_entry/2`).
   @doc false
   @spec queue_fact_run(WorkItem.t(), String.t(),
           named: Ecto.UUID.t(),
           cause: cause,
-          target: Ecto.UUID.t() | nil
+          target: Ecto.UUID.t() | nil,
+          since: DateTime.t()
         ) ::
           {:ok, DispatchRun.t()}
           | {:error,
@@ -7763,7 +7846,15 @@ defmodule Apiary.Stages do
           {:error, :run_active}
 
         v2? and not_running([%{"start" => true, "id" => entry_id}], work_item) == [] ->
-          {:error, :row_active}
+          with %{} = entry <- list_run_entry(work_item, [entry_id]),
+               %WorkItemProcess{} = row <- new_since(work_item, entry, opts[:since]),
+               nil <- list_question(work_item, open_escalation(work_item)),
+               %DispatchRun{} = run <-
+                 row_again!(work_item, row, {version, stage}, entry, opts) do
+            {:ok, run}
+          else
+            _holds -> {:error, :row_active}
+          end
 
         list_question(work_item, open_escalation(work_item)) ->
           {:error, :waits_for_person}
@@ -7781,6 +7872,46 @@ defmodule Apiary.Stages do
       :not_placed -> {:error, :not_placed}
       {:error, :not_live} = refused -> refused
     end
+  end
+
+  # The stopped row of the process `entry` (`stopped_row/2`) that a start of `since` lets go
+  # on: one after its newest run was queued and after the newest session of its runs began,
+  # which read the older ones, while its rounds are not used up (`rounds_used?/3`). So a
+  # process that fails again and again starts no run without end. Nil for none.
+  defp new_since(_work_item, _entry, nil), do: nil
+
+  defp new_since(work_item, %{"id" => entry_id} = entry, since) do
+    with %WorkItemProcess{id: id} = row <- stopped_row(work_item, entry_id),
+         {queued, began} =
+           Repo.one(
+             from r in DispatchRun,
+               left_join: s in Session,
+               on: s.dispatch_run_id == r.id,
+               where: r.work_item_id == ^work_item.id and r.take_in == ^work_item.take_in,
+               where: r.work_item_process_id == ^id or r.list_entry_id == ^entry_id,
+               select: {max(r.queued_at), max(s.inserted_at)}
+           ),
+         false <- Enum.any?([queued, began], &(&1 && not DateTime.after?(since, &1))),
+         false <- rounds_used?(work_item, entry, row) do
+      row
+    else
+      _none -> nil
+    end
+  end
+
+  # Whether the process `entry`, stopped at `row`, used up its `round_limit` since a person's
+  # newest act (`acted_at/1`): by the stops of the row, a run that ended before its session
+  # reported among them, or by the round count of the answer order (`Order.count/2`), which
+  # asks a person on the stage at the limit.
+  defp rounds_used?(work_item, %{"id" => entry_id, "round_limit" => limit}, row) do
+    since = acted_at(work_item)
+
+    stops =
+      from(e in Escalation, where: e.work_item_process_id == ^row.id, select: e.inserted_at)
+      |> Repo.all()
+      |> Enum.count(&started_after?(&1, since))
+
+    stops >= limit or Order.count(round_sessions(work_item, nil), entry_id) >= limit
   end
 
   # The target that a run of `queue_fact_run/3` runs in, by its `opts` (`queue_fact_run/3`).
@@ -7899,6 +8030,279 @@ defmodule Apiary.Stages do
   defp list_run!(work_item, version, stage, ids, opts) do
     if entry = list_run_entry(work_item, ids),
       do: queue_entry!(work_item, version, stage["id"], entry, opts)
+  end
+
+  # `list_run!/5` where the process may have a live row that stopped (`stopped_row/2`):
+  # that row goes on (`row_again!/5`), as it holds each new start of its process
+  # (`not_running/2`).
+  defp list_again!(work_item, version, stage, ids, opts) do
+    entry = list_run_entry(work_item, ids)
+
+    case entry && stopped_row(work_item, entry["id"]) do
+      nil -> list_run!(work_item, version, stage, ids, opts)
+      row -> row_again!(work_item, row, {version, stage}, entry, opts)
+    end
+  end
+
+  # The live row of the process `process_id`, one that starts besides at take in, where it
+  # stopped, in a stage that the file still has, and that a new start lets go on
+  # (`queue_fact_run/3`); nil for none. Its open escalation asks only for another round: its
+  # run stopped or gave no result, or its verdict was `escalate`. A row that waits for a
+  # person is not one: at its gate, with open questions, with a point that asks for an
+  # answer, or at the limit of its rounds, its returns or the starts in a row.
+  defp stopped_row(work_item, process_id) do
+    with %WorkItemProcess{} = row <- escalated_row(work_item, process_id),
+         side = at_row(work_item, row),
+         {:ok, version, stage} = placed(side),
+         %Escalation{cause: cause, points: points}
+         when cause in [:run_stopped, :check_failed, :escalate] <-
+           escalation_now(side, version, stage),
+         false <- Enum.any?(points, &(&1["action"] == "answer" or is_map_key(&1, "chain"))) do
+      row
+    else
+      _none -> nil
+    end
+  end
+
+  defp escalated_row(work_item, process_id) do
+    with %WorkItemProcess{stage_state: :escalated} = row <- live_row(work_item, process_id),
+         side = at_row(work_item, row),
+         true <- side?(side),
+         {:ok, _version, _stage} <- placed(side) do
+      row
+    else
+      _none -> nil
+    end
+  end
+
+  # beside_stopped/1 is the process that starts besides at take in that the work item page
+  # shows in place of the work item's stage, `%{entry:, row:}`: the first, in the order of
+  # the file, whose row stopped and whose cause is still open; nil for none, and while a run
+  # of the stage works (`rests?/1`). The stage keeps its place, its gate or its question:
+  # the page alone shows the stop (`beside_escalation/3`), and Run another round of it runs
+  # the process again (`resolve_escalation/5`, `{:beside, row_id}`).
+  #
+  # The cause, of a process that an event starts, is a record of that event still open on
+  # the work item and not handled (`Apiary.Facts.Reader`), which the adapter clears once the
+  # checks pass or the conflict is gone. Any other start has no such end.
+  @doc false
+  @spec beside_stopped(WorkItem.t()) :: %{entry: map, row: WorkItemProcess.t()} | nil
+  def beside_stopped(%WorkItem{state: :exploring} = work_item) do
+    if not side?(work_item) and stopped_beside?(work_item) and rests?(work_item) do
+      open =
+        for %{handled_on: nil} = fact <- Apiary.Facts.Reader.open(work_item), do: fact.entry_id
+
+      work_item
+      |> ranked_entries()
+      |> Enum.find_value(fn %{"id" => id} = entry ->
+        with true <- not event_start?(entry) or id in open,
+             %WorkItemProcess{} = row <- escalated_row(work_item, id),
+             %{} = entry <- list_run_entry(work_item, [id]) do
+          %{entry: entry, row: row}
+        else
+          _none -> nil
+        end
+      end)
+    end
+  end
+
+  def beside_stopped(%WorkItem{}), do: nil
+
+  # beside_escalation/3 is the stop of `row`, a row of `beside_stopped/1`, as `status/2` has
+  # the open escalation of a stage, with the row's id as `beside`. `paused` is whether a
+  # fault in Qory stopped it (`qory_stopped?/1`): then it has no points.
+  @doc false
+  @spec beside_escalation(WorkItem.t(), WorkItemProcess.t(), Scope.t() | nil) :: map
+  def beside_escalation(%WorkItem{} = work_item, %WorkItemProcess{} = row, scope) do
+    side = at_row(work_item, row)
+    shown = %{beside: row.id, side_workflow: true, side_reads_note: false}
+
+    if qory_stopped?(side) do
+      Map.merge(shown, %{cause: :run_stopped, points: [], paused: true})
+    else
+      {:ok, version, stage} = placed(side)
+      artifacts = Artifacts.list(work_item)
+
+      side
+      |> escalation_now(version, stage)
+      |> escalation_map(side, version, stage, [], artifacts, scope)
+      |> Map.merge(shown)
+    end
+  end
+
+  defp event_start?(entry), do: match?(%{"when" => %{"event" => _kind}}, entry)
+
+  # Whether no run of the stage works: the stage waits, or each run of it waits in the queue
+  # for the process that starts on a conflict (`WritePlace.conflict_held?/2`).
+  defp rests?(%WorkItem{stage_state: :running} = work_item) do
+    runs =
+      for %{work_item_process_id: nil, list_entry_id: nil} = run <- active_runs(work_item),
+          do: run
+
+    runs != [] and Enum.all?(runs, &(&1.state == :waiting and WritePlace.conflict_held?(&1)))
+  end
+
+  defp rests?(%WorkItem{}), do: true
+
+  # Whether a live row beside the taken-in one is escalated: the usual work item has none,
+  # and nothing more is read.
+  defp stopped_beside?(%WorkItem{id: id}) do
+    Repo.exists?(
+      from p in WorkItemProcess,
+        where: p.work_item_id == ^id and is_nil(p.ended_at) and p.stage_state == :escalated
+    )
+  end
+
+  # Whether a fault in Qory stopped the row that `side` carries: its run gave up with the
+  # verdict `escalate`, asking for no variable, or its stop is one
+  # (`Apiary.Stages.StopCause.paused_stage?/2`). Another stop has a fix that a person makes.
+  defp qory_stopped?(side) do
+    case open_escalation(side) do
+      %Escalation{cause: :escalate, points: points} ->
+        not Enum.any?(points, &is_map_key(&1, "variables"))
+
+      %Escalation{} = escalation ->
+        paused_escalation?(escalation)
+
+      nil ->
+        false
+    end
+  end
+
+  # row_again!/5: another round of `row`, a live row of the process `entry` that stopped
+  # (`stopped_row/2`), in the target of the row, as Run another round on the row runs it: a
+  # person's button, with the person's scope as `by:`, and a new event of the process's start
+  # both call it: only a person's resolves the row's escalation as another round, which
+  # starts the round count again (`acted_at/1`); an event's closes it. Where that round
+  # runs the process from its start, its run is one of the start, queued at the stage
+  # `stage` of the work item's taken-in process, as the first was: it runs the process only
+  # while something is left for it, and steps the row (`process_step/5`, `start_ended!/2`).
+  # The run queued; nil for none.
+  defp row_again!(work_item, row, {version, stage}, entry, opts) do
+    %{side: side, version: at, stage: row_stage, event: event} = round = row_round(work_item, row)
+    by = opts[:by]
+    resolution = if by, do: :another_round, else: :close
+    if round.escalation, do: :ok = resolve!(round.escalation, resolution, by, nil)
+
+    if from_start?(round) and not queued_run?(row) do
+      target_id = opts[:target] || row_target(side)
+      if by && not event_start?(entry), do: :ok = person_starts!(work_item, entry, by)
+      _side = place!(side, at, row_stage, round.outcome.state, round.outcome.position)
+      run = queue_entry!(work_item, version, stage["id"], entry, [{:target, target_id} | opts])
+
+      {1, _rows} =
+        Repo.update_all(from(p in WorkItemProcess, where: p.id == ^row.id),
+          set: [start_run_id: run.id]
+        )
+
+      run
+    else
+      {_side, run} = apply_event(side, at, row_stage, event, nil, round.more)
+      run
+    end
+  end
+
+  # A member's start of the process `entry`, which its run reads: the session that stopped
+  # closed the start that queued it (`MemberStart.session_ended/4`), and no event opens one.
+  defp person_starts!(work_item, entry, scope) do
+    case MemberStart.open(work_item, entry["id"], scope.user.id, DateTime.utc_now()) do
+      :ok -> :ok
+      {:error, :already_started} -> :ok
+    end
+  end
+
+  # Whether a run of the row was ever queued: such a row holds each start of its process
+  # (`not_running/2`), so its next run is one of the row too.
+  defp queued_run?(%WorkItemProcess{id: id}),
+    do: Repo.exists?(from r in DispatchRun, where: r.work_item_process_id == ^id)
+
+  # What another round of `row` (`row_again!/5`) steps, with nothing written: the work item
+  # at the row (`side`), the row's version and stage, the event, the open escalation it
+  # resolves, the facts of the event (`more`) and the step's outcome.
+  defp row_round(work_item, row) do
+    side = at_row(work_item, row)
+    {:ok, version, stage} = placed(side)
+    {event, escalation} = next_event(side)
+    more = %{paused: escalation != nil and paused_escalation?(escalation)}
+    outcome = step(side, stage, event, side |> facts(version, stage) |> Map.merge(more))
+
+    %{
+      side: side,
+      version: version,
+      stage: stage,
+      event: event,
+      escalation: escalation,
+      more: more,
+      outcome: outcome
+    }
+  end
+
+  # Whether the round `round` (`row_round/2`) runs the row's process from its start.
+  defp from_start?(%{version: version, stage: %{"id" => id} = stage, outcome: outcome}) do
+    match?([%{"id" => ^id} | _rest], process_stages(version, stage)) and
+      Enum.any?(outcome.actions, fn
+        {:queue, spec} -> {spec.entry, spec.loop_entry} == Place.start(stage)
+        _action -> false
+      end)
+  end
+
+  # start_ended!/2: the end of `run`, a run of a process's start, that left the process's row
+  # as it was: running, with no run that steps it. A run that died in its session, as on a
+  # lost machine, or before it stops the row, as the end of a stage's run stops the stage; a
+  # run that an event started and that died before the process had a row makes one, but not
+  # one that a member named a change request for. A comment that no session read starts the
+  # next run (`read_comment/2`), and a member who started a run sees that it stopped. With the end as the answer to the run's first request, nothing was
+  # left to do, and the row ends, so that a new start makes a new one. So does the row of a
+  # start that no event made, once a member cancelled its run: the cancel closes that start.
+  # A newer run of the start goes on for the row.
+  defp start_ended!(work_item, %DispatchRun{list_entry_id: id, work_item_process_id: nil} = run)
+       when is_binary(id) do
+    with false <- run.end_cause in @ignored_ends or run.held_by_base,
+         # Its end is read again once its outcome is stored.
+         false <- run.end_cause == :run_ended and is_nil(run.result_outcome),
+         true <- run.take_in == work_item.take_in,
+         false <- Enum.any?(active_runs(work_item), &start_run_of?(&1, id)),
+         answer = first_answer(run),
+         %WorkItemProcess{stage_state: :running} = row <- started_row(work_item, run, answer),
+         false <- queued_run?(row),
+         side = at_row(work_item, row),
+         {:ok, version, stage} <- placed(side) do
+      entry =
+        Enum.find(newest_entries(Repo.get!(Workspace, work_item.workspace_id)), &(&1["id"] == id))
+
+      cond do
+        answer && answer.response["next"] == "end" ->
+          end_row!(side, version, stage)
+
+        not event_start?(entry) and Cancel.dispatch_run_cancelled?(run) ->
+          end_row!(side, version, stage)
+
+        true ->
+          result = {:stopped, stopped_points(run, side)}
+          apply_event(side, version, stage, {:run, result}, run.id)
+      end
+
+      :ok
+    else
+      _none -> :ok
+    end
+  end
+
+  defp start_ended!(_work_item, _run), do: :ok
+
+  defp start_run_of?(run, id),
+    do: run.list_entry_id == id and is_nil(run.work_item_process_id)
+
+  defp started_row(work_item, %{list_entry_id: id} = run, answer) do
+    with nil <- answer,
+         nil <- run.named_change_request_id,
+         nil <- live_row(work_item, id),
+         true <- stopped?(run),
+         %{} = entry <- list_run_entry(work_item, [id]),
+         true <- event_start?(entry),
+         do: :ok = process_started!(work_item, entry, start_run_id: run.id)
+
+    live_row(work_item, id)
   end
 
   # A run of the process `entry`, queued at the stage
@@ -8257,6 +8661,8 @@ defmodule Apiary.Stages do
   #     no note, Request changes fails and starts nothing;
   #   * `:accept`, `:another_round` - the open escalation resolved so
   #     (`resolve_escalation/5`);
+  #   * `{:beside, row_id}` - the stopped process beside the stage run again
+  #     (`resolve_escalation/5`);
   #   * `{:move, stage_id}` - that stage of the version entered (`move/5`);
   #   * `{:move_back, stage_id}` - that earlier stage, or the escalated stage at its first
   #     entry, entered by the Move back of the open escalation (`resolve_escalation/5`);
@@ -8420,6 +8826,13 @@ defmodule Apiary.Stages do
   defp would_start(work_item, version, stage, :another_round),
     do: resolved_starts(work_item, version, stage, :another_round, & &1)
 
+  defp would_start(work_item, _version, stage, {:beside, row_id}) do
+    case beside_stopped(work_item) do
+      %{row: %{id: ^row_id} = row} -> row_starts(row_round(work_item, row), stage)
+      _another_or_none -> :none
+    end
+  end
+
   defp would_start(work_item, version, stage, {kind, _id} = act)
        when kind in [:move, :move_back, :switch],
        do: moved_starts(work_item, version, stage, act, [])
@@ -8530,12 +8943,22 @@ defmodule Apiary.Stages do
       end
 
     entry = if gate?, do: list_run_entry(work_item, entries)
+    row = entry && stopped_row(work_item, entry["id"])
 
     cond do
+      row -> row_starts(row_round(work_item, row), stage)
       entry -> {:run, entry["workflow"], stage["name"]}
       gate? -> :none
       true -> stepped(work_item, version, stage, :resume, adjust)
     end
+  end
+
+  # The run that another round of a row starts (`row_again!/5`).
+  defp row_starts(%{outcome: %{actions: actions}}, stage) do
+    Enum.find_value(actions, :none, fn
+      {:queue, %{workflow: workflow}} -> {:run, workflow, stage["name"]}
+      _action -> nil
+    end)
   end
 
   # What a move, the Move back of the open escalation and a switch start, with `read`
@@ -10476,6 +10899,16 @@ defmodule Apiary.Stages do
       )
       |> Repo.all()
       |> Dispatches.end_waiting(DateTime.utc_now())
+
+    # A row that such a run was to run again (`row_again!/5`) has nothing left to do.
+    for %WorkItemProcess{} = row <-
+          Repo.all(
+            from p in WorkItemProcess,
+              where: p.start_run_id in ^ended and is_nil(p.ended_at) and p.stage_state == :running
+          ),
+        side = at_row(Repo.get!(WorkItem, id), row),
+        {:ok, version, stage} <- [placed(side)],
+        do: end_row!(side, version, stage)
 
     if ended != [], do: read_named(id)
     ended != []
@@ -12969,8 +13402,15 @@ defmodule Apiary.Stages do
 
   # The point of why `run` stopped, with its fix where it has one
   # (`Apiary.Stages.StopCause.parts/2`, `Apiary.Stages.Points.stopped/1`).
+  # A run of a process's start is queued at the stage of the taken-in process: on the row of
+  # its process, the words have the row's stage.
   defp stopped_points(run, work_item),
-    do: run |> StopCause.parts(work_item) |> Points.stopped()
+    do: run |> in_row(work_item) |> StopCause.parts(work_item) |> Points.stopped()
+
+  defp in_row(%DispatchRun{list_entry_id: id} = run, work_item) when is_binary(id),
+    do: if(side?(work_item), do: %{run | stage_id: work_item.stage_id}, else: run)
+
+  defp in_row(run, _work_item), do: run
 
   # The questions of a `questions` version that wait for an answer, as the questions a
   # stage waits on show them: the text of each, one after the other.
@@ -13379,7 +13819,7 @@ defmodule Apiary.Stages do
     run = escalation.run_id && Repo.get(DispatchRun, escalation.run_id)
     # A run whose record keeps no answer reads whether it is a run of Explore as
     # `explore_run?/1` does, with nothing written.
-    run = run && %{run | explore: explore_run?(run)}
+    run = run && in_row(%{run | explore: explore_run?(run)}, work_item)
     stopped = run_stopped?(run, artifacts)
 
     %{
@@ -13400,11 +13840,22 @@ defmodule Apiary.Stages do
       return_to: return_to(escalation, work_item, stage),
       # Whether it is a question of runs of processes that start besides at take in alone.
       side_workflow: Points.side_workflow?(escalation.points || []),
+      # Whether a process that such a question is about reads feedback, so its note.
+      side_reads_note: side_reads_note?(escalation, work_item),
       # Whether it asks at a file's chain limit (`Apiary.Stages.Points.chain_limit/4`).
       chain: Enum.any?(escalation.points || [], &match?(%{"chain" => _}, &1)),
       unknown_kind: escalated_kind(escalation, run),
       inserted_at: escalation.inserted_at
     }
+  end
+
+  defp side_reads_note?(%Escalation{points: points}, work_item) do
+    ids = for %{"side_workflow" => id} when is_binary(id) <- points || [], do: id
+
+    ids != [] and
+      Repo.get!(Workspace, work_item.workspace_id)
+      |> newest_entries()
+      |> Enum.any?(&(&1["id"] in ids and match?(%{"feedback" => _new}, &1["when"])))
   end
 
   # The kind of the verdict that escalated, where Qory Apiary does not know it

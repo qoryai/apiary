@@ -1942,7 +1942,9 @@ level is neither the level of the entry's workflow nor that level lowered by the
 
 Qory Apiary asks a person, and the answer is the end, where:
 
-- `base` is `conflicted` and no entry can run for it;
+- `base` is `conflicted` and no entry can run for it, but not after a session of a run of a
+  process that starts besides at take in whose process waits for a person or has a further
+  run: that run ends and asks nothing on the stage, which keeps its place and its gate;
 - an entry's sessions in a row left its fact open as many times as its `round_limit`, 2
   by default. Every run of the work item's take in counts, from the newest act of a
   person: a decision at a gate, an answer, a note, Run another round, or a start of an
@@ -1968,7 +1970,12 @@ request that no run opened starts none. At a run's end, an event starts none whe
 for its entry already started while the event was open, or where a member cancelled the
 run that ended; a run that a red base kept from an event does not count. When a
 `change.base_failed` event clears, each work item with an open change request in its
-collection and no run going on starts one for such an event. An entry with no workflow
+collection and no run going on starts one for such an event. A process that stopped goes
+on with a new run for an event that opened after its last session started, until it stopped
+as many times as its `round_limit` since the newest act of a person: then the event stays
+open, asks nothing on the stage, and only a person starts the process again. A process that
+waits for a person's answer goes on waiting. A run of a process that ends with no result, as
+on a lost machine, stops the process. An entry with no workflow
 starts the run of the `change.conflicted` entry. Such a run waits to start while the base
 is red. It holds no gate: an approval, a move forward, or a request for changes that no
 process reads ends it, and the event stays open for the next stage. If a member requests
