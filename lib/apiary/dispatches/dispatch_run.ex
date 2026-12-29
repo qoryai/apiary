@@ -235,14 +235,17 @@ defmodule Apiary.Dispatches.DispatchRun do
     field :held_by_base, :boolean, default: false
     # The stage the run returned its work item to, at the end of a run of an entry with a
     # return key that asked for changes, or, in a loop, asked to go back
-    # (`Apiary.Stages.Runner`); nil for every other run.
+    # (`Apiary.Stages.Runner`), or the stage that the `then` of its process moved the work
+    # item to; nil for every other run.
     # No changeset casts it.
     field :returned_to, :string
     # The sequence position of the workflow entry whose run asked for changes and returned
     # the work item, written with `returned_to`; nil for every other run. A session of a
     # shared run returns at its entry, which is not the run's `stage_entry`. For a return
     # from a loop's body it is the loop's position. The stage
-    # runner counts an entry's returns by it. No changeset casts it.
+    # runner counts an entry's returns by it. For a `then`, it is set only where the run's
+    # verdict has a `go_back` point, which the stage's runs then read, and counts as no
+    # return. No changeset casts it.
     field :returned_entry, :integer
     # When the run returned its work item, written with `returned_to` and never again.
     field :returned_at, :utc_datetime_usec

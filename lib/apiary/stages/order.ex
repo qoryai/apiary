@@ -36,9 +36,10 @@ defmodule Apiary.Stages.Order do
   #
   #   * A fact record is handled once a session of its entry ended on a version with a result
   #     that handles it: for a `feedback` entry, `passed` or `changes-requested`; for an
-  #     `event` entry, `passed` only. An `event` entry's `changes-requested` leaves the fact
-  #     open and not handled, so the entry runs again under the round count. Order does not
-  #     read this from the sessions: the caller sets `handled_on` by this rule, on the records
+  #     `event` entry, `passed`, and `changes-requested` where its process has a `then` for
+  #     it, which hands on what is left. Any other `changes-requested` of an `event` entry
+  #     leaves the fact open and not handled, so the entry runs again under the round count.
+  #     Order does not read this from the sessions: the caller sets `handled_on` by this rule, on the records
   #     that were open when the session started. Only a new key (a new record) or a reopened
   #     record (its `handled_on` cleared) is not handled. Order never compares `handled_on`
   #     with the current draft version, so a base merge never makes a handled fact due again.

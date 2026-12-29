@@ -348,9 +348,11 @@ defmodule Apiary.Integrations.FetchTest do
     end
 
     test "a 404 writes no log line; other failures do, with the URL" do
-      assert capture_log(fn ->
-               request(:get, @url, &Plug.Conn.send_resp(&1, 404, ""))
-             end) == ""
+      # The log holds the lines of the tests that run beside this one too, so the request has
+      # a URL that no other test uses.
+      absent = "https://github.com/qoryai/writes-no-log-line/info/refs"
+      log = capture_log(fn -> request(:get, absent, &Plug.Conn.send_resp(&1, 404, "")) end)
+      refute log =~ absent
 
       log = capture_log(fn -> request(:get, @url, &Plug.Conn.send_resp(&1, 500, "")) end)
       assert log =~ "a public git request failed"

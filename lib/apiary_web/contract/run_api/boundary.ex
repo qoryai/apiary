@@ -65,6 +65,12 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
   def push_stage_id(%DispatchRun{} = run, %WorkItem{} = work_item),
     do: Apiary.Stages.run_stage_id(run, work_item)
 
+  # verdict_stages/1 is the stage of the process of each run of a process's start among the
+  # runs of the queue `ids` (`Apiary.Stages.start_run_stages/1`).
+  @spec verdict_stages([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => String.t() | nil}
+  def verdict_stages([]), do: %{}
+  def verdict_stages(ids), do: Apiary.Stages.start_run_stages(ids)
+
   @spec round(DispatchRun.t()) :: pos_integer | nil
   def round(%DispatchRun{} = run) do
     case Apiary.Stages.newest_stage_session(run) do
