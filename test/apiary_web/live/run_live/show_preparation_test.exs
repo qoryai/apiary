@@ -1752,7 +1752,8 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
         |> project!([
           {1, "run.started", started_data(%{"wall" => "docker"})},
           {2, "session.started", session_started_data()},
-          {3, "run.exited", %{"state" => "succeeded", "exit_code" => 0, "duration_ms" => 1000}}
+          {3, "session.exited", %{"session" => 1, "state" => "succeeded", "exit_code" => 0}},
+          {4, "run.exited", %{"state" => "succeeded", "exit_code" => 0, "duration_ms" => 1000}}
         ])
 
       lv = open(ctx.conn, ctx.scope, run)
@@ -1963,6 +1964,62 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
         assert has_element?(lv, "#run-state", "Failed"), runtime
         assert has_element?(lv, "#prepare-machine-session-agent[data-state=failed]"), runtime
       end
+    end
+
+    test "with no session event, a session that failed, was cancelled or has no end has no note, behind a wall or not",
+         ctx do
+      ago = DateTime.add(DateTime.utc_now(), -120, :second)
+
+      for wall <- [%{}, %{"wall" => "docker"}], state <- ["failed", "cancelled", nil] do
+        ended =
+          if state,
+            do: [
+              {18, "session.exited", %{"session" => 1, "state" => state, "exit_code" => -1}},
+              {19, "run.exited", %{"state" => state, "exit_code" => -1, "duration_ms" => 1000}}
+            ],
+            else: []
+
+        started =
+          for {n, _, _} = event <- agent_session(10, 1, "claude", false), n < 16, do: event
+
+        run =
+          ctx.scope
+          |> run_fixture()
+          |> project!([{1, "run.started", started_data(wall)}] ++ started ++ ended)
+
+        # A run is asked for its events a minute after it registered.
+        Apiary.Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^run.id),
+          set: [inserted_at: ago]
+        )
+
+        lv = open(ctx.conn, ctx.scope, run)
+        assert has_element?(lv, "#prepare-machine-session-agent"), inspect({wall, state})
+        assert note_count(lv) == 0, inspect({wall, state})
+      end
+    end
+
+    test "two walled sessions with no session event: the one that succeeded has the wall note, the one that failed has none",
+         ctx do
+      second = for {n, _, _} = event <- agent_session(20, 2, "claude", false), n < 26, do: event
+
+      run =
+        ctx.scope
+        |> run_fixture()
+        |> project!(
+          [{1, "run.started", started_data(%{"wall" => "docker"})}] ++
+            agent_session(10, 1, "claude", false) ++
+            second ++
+            [
+              {26, "session.exited", %{"session" => 2, "state" => "failed", "exit_code" => 1}},
+              {27, "run.exited", %{"state" => "failed", "exit_code" => 1, "duration_ms" => 1000}}
+            ]
+        )
+
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert note_text(lv, "#prepare-machine-session-agent .q-limits") == @wall_note
+      assert has_element?(lv, "#prepare-machine-session-2-agent[data-state=failed]")
+      assert note_count(lv) == 1
     end
 
     test "a walled Claude Code session that failed after a text and its result keeps the wall note",

@@ -4489,11 +4489,14 @@ defmodule ApiaryWeb.RunLive.Show do
 
   # A run that stopped before an agent session ran has no note, as at a wall that failed:
   # its failed step and How it ended state what happened. A wall's note is for a run whose
-  # agent session started. A session that failed in a run with no session event never got
-  # its program going, so the wall is not why there is none.
+  # agent session started. In a run with no session event, only a session that succeeded has
+  # the note of the wall or the hooks: any other may not have started its program.
   defp shown_limit(_limit, %{stopped: %{}, session_started_at: nil}, _index), do: nil
   defp shown_limit(:vm_wall, %{session_started_at: nil}, _index), do: nil
-  defp shown_limit(:vm_wall, %{session_end: %{state: "failed"}}, %{session_items: 0}), do: nil
+
+  defp shown_limit(limit, preparation, %{session_items: 0}) when limit in [:vm_wall, :no_hooks],
+    do: if(match?(%{session_end: %{state: "succeeded"}}, preparation), do: limit)
+
   defp shown_limit(limit, _preparation, _index), do: limit
 
   # The second note of a run whose sessions ran a runtime with hooks and another one, nil
@@ -4511,13 +4514,11 @@ defmodule ApiaryWeb.RunLive.Show do
         _none -> nil
       end
     else
-      with %{runtime: runtime} <- Enum.find(sessions, &named_hooks?(&1.runtime)),
-           reason when reason != nil <-
-             shown_limit(hooks_limit(run, index, runtime), preparation, index) do
-        {reason, nil}
-      else
-        _none -> nil
-      end
+      Enum.find_value(sessions, fn %{runtime: runtime, end: ended} ->
+        reason = if named_hooks?(runtime), do: hooks_limit(run, index, runtime)
+        reason = shown_limit(reason, %{preparation | session_end: ended}, index)
+        reason && {reason, nil}
+      end)
     end
   end
 
@@ -4529,12 +4530,12 @@ defmodule ApiaryWeb.RunLive.Show do
   defp session_notes(limit, run, index, %{sessions: sessions}, sequence) do
     case Enum.find(sessions, &(&1.sequence == sequence)) do
       %{runtime: runtime, end: ended} ->
-        limit = shown_limit(limit, %{session_end: ended}, index)
+        reason = if hooks?(run.runtime), do: limit, else: hooks_limit(run, index, runtime)
+        reason = shown_limit(reason, %{session_end: ended}, index)
 
         cond do
           other_runtime?(runtime) -> [{:other_runtime, runtime}]
-          limit in [:vm_wall, :no_hooks] and hooks?(runtime) -> [{limit, nil}]
-          reason = not hooks?(run.runtime) && hooks_limit(run, index, runtime) -> [{reason, nil}]
+          reason in [:vm_wall, :no_hooks] and hooks?(runtime) -> [{reason, nil}]
           true -> []
         end
 

@@ -1525,7 +1525,8 @@ defmodule ApiaryWeb.RunLive.ShowTest do
         projected(scope, [
           {1, "run.started", started_data()},
           {2, "session.started", session_started_data()},
-          {3, "run.exited", %{"state" => "succeeded", "exit_code" => 0, "duration_ms" => 1000}}
+          {3, "session.exited", %{"session" => 1, "state" => "succeeded", "exit_code" => 0}},
+          {4, "run.exited", %{"state" => "succeeded", "exit_code" => 0, "duration_ms" => 1000}}
         ])
 
       {:ok, _lv, html} =
@@ -1534,7 +1535,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert html =~ "No session events arrived."
     end
 
-    test "a running run with no session events, heard of over a minute ago: the hooks sentence",
+    test "a running run with no session events, heard of over a minute ago: no hooks sentence before its session ends",
          %{conn: conn, scope: scope} do
       ago = DateTime.add(DateTime.utc_now(), -120, :second)
 
@@ -1550,7 +1551,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
         live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
 
       assert has_element?(lv, "#run-meta #run-state", "Running")
-      assert html =~ "No session events arrived."
+      refute html =~ "No session events arrived."
       assert has_element?(lv, "#run-meta #run-duration-line")
     end
 
@@ -1764,14 +1765,16 @@ defmodule ApiaryWeb.RunLive.ShowTest do
         projected(scope, [
           {1, "run.started", started_data(%{"wall" => "docker"})},
           {2, "session.started", session_started_data(%{"image" => "registry.example/agent:1"})},
-          {3, "run.exited", %{"state" => "succeeded", "exit_code" => 0, "duration_ms" => 1000}}
+          {3, "session.exited", %{"session" => 1, "state" => "succeeded", "exit_code" => 0}},
+          {4, "run.exited", %{"state" => "succeeded", "exit_code" => 0, "duration_ms" => 1000}}
         ])
 
       no_hooks =
         projected(scope, [
           {1, "run.started", started_data()},
           {2, "session.started", session_started_data()},
-          {3, "run.exited", %{"state" => "succeeded", "exit_code" => 0, "duration_ms" => 1000}}
+          {3, "session.exited", %{"session" => 1, "state" => "succeeded", "exit_code" => 0}},
+          {4, "run.exited", %{"state" => "succeeded", "exit_code" => 0, "duration_ms" => 1000}}
         ])
 
       sentences = [
