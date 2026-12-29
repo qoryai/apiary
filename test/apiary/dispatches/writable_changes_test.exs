@@ -150,9 +150,9 @@ defmodule Apiary.Dispatches.WritableChangesTest do
   end
 
   # A run of Fix failed checks for the work item, that names `row` (nil for none), with its walk
-  # resolved at `level`.
-  defp queued!(ctx, row, level \\ :write) do
-    opts = if row, do: [named: row.id], else: []
+  # resolved at `level`. `opts` are those of `Stages.queue_fact_run/3`.
+  defp queued!(ctx, row, level \\ :write, opts \\ []) do
+    opts = if row, do: [named: row.id] ++ opts, else: opts
 
     {:ok, run} =
       Repo.transact(fn ->
@@ -793,7 +793,9 @@ defmodule Apiary.Dispatches.WritableChangesTest do
       source!(ctx, seen!(ctx))
       set!(Collection, ctx.shop.id, default_ref: "fix-total")
       refused!(ctx, queued!(ctx, nil))
-      {_run, documents} = documents!(ctx, queued!(ctx, nil, :read))
+      # The refused run stopped its process, which goes on for a start that came later.
+      again = queued!(ctx, nil, :read, since: DateTime.utc_now())
+      {_run, documents} = documents!(ctx, again)
       assert [%{"write_path" => "fix-total", "why" => "source"}] = documents["change_requests"]
     end
 

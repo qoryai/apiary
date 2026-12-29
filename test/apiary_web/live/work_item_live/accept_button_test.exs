@@ -432,7 +432,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       refute render(view) =~ "The agent reads your note the next time it works on this work item."
     end
 
-    test "another process's question: Run another round, with its note, and Close in the header",
+    test "another process's question: Run another round, with no note, and Close in the header",
          %{conn: conn, scope: scope} do
       work_item = case_one!(scope)
       # The same work item with a stage's question has the card's other buttons.
@@ -458,7 +458,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
              ]
 
       assert filled(view) == ["work-item-stage-escalation-another"]
-      assert has_element?(view, "#work-item-needs #work-item-stage-escalation-note")
+      refute has_element?(view, "#work-item-needs #work-item-stage-escalation-note")
       # The row has only Run another round.
       assert view
              |> element(".q-xp-needs-acts")
@@ -534,7 +534,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
              ]
 
       view
-      |> form("#work-item-stage-escalation-form", %{"note" => ""})
+      |> form("#work-item-stage-escalation-form")
       |> render_submit(%{"how" => "another_round"})
 
       refute has_element?(view, "#spend-dialog")

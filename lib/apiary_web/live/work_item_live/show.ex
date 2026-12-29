@@ -2266,7 +2266,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp again_run(socket, noted) do
     case socket.assigns.flow do
       %{escalation: %{again: %{runs: %{^noted => run}}}} -> run
-      _flow -> Stages.starts_in(socket.assigns.row, :another_round, noted)
+      flow -> Stages.starts_in(socket.assigns.row, Workflow.again_act(flow), noted)
     end
   end
 
@@ -2770,6 +2770,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp stage_key(%{stage: %{id: id}}), do: id
   defp stage_key(_flow), do: nil
 
+  defp state_of(%{held_state: state}) when state != nil, do: state
   defp state_of(%{state: state}), do: state
   defp state_of(_flow), do: nil
 
@@ -3750,7 +3751,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       # the stage stays escalated or at its gate, or keeps waiting for inputs: a change of
       # the stage or of its state ends them, so a later escalation or wait opens on the
       # nearest stage, or the return stage, with an empty note. Move back's form at the gate
-      # closes with them.
+      # closes with them. A process beside the stage that holds it changes nothing of them.
       socket =
         if stage_key(socket.assigns[:flow]) == stage_key(flow) and
              state_of(socket.assigns[:flow]) == state_of(flow) and
@@ -4271,9 +4272,14 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
     is_nil(start) and
       (can.beside or
-         (waits? and
+         (waits? and not held?(flow) and
             (offer or (not can.send and (answering?(can, item) or changeable?(assigns))))))
   end
+
+  # Whether the page shows a stopped process beside the stage in place of what the stage asks
+  # (`held_state` of `Workflow.page/3`).
+  defp held?(%{held_state: state}) when state != nil, do: true
+  defp held?(_flow), do: false
 
   # Whether a run of the stage whose outputs wait decided a question that the reader may
   # change.
@@ -5680,7 +5686,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           Access.can?(scope, action, row),
       # A question of another process, whatever the stage waits for.
       beside:
-        live? and flow != nil and flow.state != :running and
+        live? and flow != nil and state_of(flow) != :running and
           Access.can?(scope, :"work_item.answer", row) and Stages.asks_beside?(row)
     }
   end
@@ -6154,6 +6160,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   defp foot(_flow, _item, _earlier_runs), do: nil
+
+  defp escalated?(%{held_state: state}, _status) when state != nil, do: true
 
   defp escalated?(%{state: :escalated, escalation: %{}}, status)
        when status in [:no_result, :lost, :time_limit, :cancelled, :used_up, :confirm],

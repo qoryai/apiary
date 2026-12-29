@@ -947,6 +947,25 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert hint(view, id) == @from_build
     end
 
+    test "a question of a run of a process that starts besides has no note and no criteria",
+         %{conn: conn, scope: scope} do
+      work_item = escalated!(scope)
+
+      Repo.update_all(
+        from(e in Apiary.Stages.Escalation, where: e.work_item_id == ^work_item.id),
+        set: [
+          points: [
+            %{"text" => "It is so still.", "action" => "run_again", "side_workflow" => true}
+          ]
+        ]
+      )
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert has_element?(view, "#work-item-stage-escalation-another")
+      refute has_element?(view, "#work-item-stage-escalation-note")
+      refute has_element?(view, "#work-item-stage-escalation-criteria")
+    end
+
     # The escalation's note goes to the escalated stage's run, whichever stage Move back's
     # list picks. Only the hint follows the pick: Explore's run changes any criterion.
     test "a stage picked in Move back's list leaves the boxes as they are",

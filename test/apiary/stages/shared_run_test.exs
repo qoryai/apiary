@@ -6363,7 +6363,7 @@ defmodule Apiary.Stages.SharedRunTest do
     test "a run that fails does not start again for a fact that was open when it started", %{
       scope: scope
     } do
-      ctx = at_adapter!(scope, [@checks])
+      ctx = at_adapter!(scope, [Map.put(@checks, "round_limit", 3)])
       run = starts!(ctx, "change.checks_failed")
       ran!(scope, run, @failed)
       assert newest_run(ctx.work_item).id == run.id
@@ -9236,6 +9236,15 @@ defmodule Apiary.Stages.SharedRunTest do
       assert %{stage_id: @two_review, target_id: ^web} = newest_run(work_item)
     end
 
+    # The stopped row `id` waits for a person at its round limit in place of its stop.
+    defp at_round_limit!(id) do
+      {1, _rows} =
+        Repo.update_all(
+          from(e in Escalation, where: e.work_item_process_id == ^id and is_nil(e.resolved_at)),
+          set: [cause: :round_limit]
+        )
+    end
+
     test "a start of a process whose row goes on waits, and runs once an approval ends the row",
          %{scope: scope} do
       ctx = two_stages_started!(scope)
@@ -9253,6 +9262,8 @@ defmodule Apiary.Stages.SharedRunTest do
                Enum.sort([{@build, taken_in}, {@two_fix, row}])
 
       assert %WorkItem{stage_id: @build, stage_state: :escalated} = reload(work_item)
+
+      at_round_limit!(row)
 
       # A new failed check starts nothing while the row goes on.
       checks_failed!(ctx, "1b2c3d4e5f6a")
@@ -9286,7 +9297,11 @@ defmodule Apiary.Stages.SharedRunTest do
       %{work_item: work_item, side: side} = ctx
       assert report(side, 1, "failed") == :end
       exited!(side, Repo.reload!(ctx.side_registered))
-      assert [%{stage_id: @two_fix, stage_state: :escalated}] = process_rows(work_item, @two)
+
+      assert [%{id: row, stage_id: @two_fix, stage_state: :escalated}] =
+               process_rows(work_item, @two)
+
+      at_round_limit!(row)
 
       # A new failed check starts nothing while the row waits for the person.
       checks_failed!(ctx, "1b2c3d4e5f6a")
@@ -10108,6 +10123,695 @@ defmodule Apiary.Stages.SharedRunTest do
 
       assert Enum.sort(waiting_rows(work_item)) ==
                Enum.sort([{@fix_a_stage, a}, {@fix_b_stage, b}])
+    end
+
+    # A record of `kind` with the key `key` on the change request of `ctx`, opened as an
+    # adapter's event opens it.
+    defp opened!(ctx, kind, key) do
+      fact = fact!(ctx.change_request, kind, key)
+
+      Repo.transact(fn ->
+        {:ok,
+         Apiary.Facts.Starter.opened(
+           ctx.work_item.id,
+           ctx.change_request.id,
+           {fact.kind, fact.key}
+         )}
+      end)
+
+      fact
+    end
+
+    # A work item at the gate of Verify, the last stage of Deliver, whose three entries
+    # passed, with the processes `more` besides.
+    defp at_verify_gate!(scope, more) do
+      entries = ~w(verify-a-ticket review-changes implement-changes)
+      verify = stage(@verify, "Verify", workflows(entries), %{"shared_run" => true})
+      ctx = at_build_v2!(scope, more, %{}, verify)
+      assert {:session, _build} = before_first(ctx.run)
+      :ok = verdict!(ctx.run, "passed")
+      assert report(ctx.run, 1) == :end
+      exited!(ctx.run, Repo.reload!(ctx.registered))
+      approve!(scope, ctx, @build)
+
+      run = newest_run(ctx.work_item)
+      registered = claim_listing!(scope, run)
+      assert {:session, %{workflow: "verify-a-ticket"}} = before_first(run)
+
+      for n <- 1..3 do
+        :ok = verdict!(run, "passed")
+        report(run, n)
+      end
+
+      exited!(run, Repo.reload!(registered))
+      ctx = %{ctx | run: run, registered: registered}
+      assert_at_gate!(ctx)
+      ctx
+    end
+
+    defp approve!(scope, ctx, stage_id) do
+      assert {:ok, work_item} =
+               Stages.approve(scope, reload(ctx.work_item), nil, expect_stage: stage_id)
+
+      work_item
+    end
+
+    # Verify is at its gate, with its three entries done, and asks nothing.
+    defp assert_at_gate!(%{work_item: work_item}) do
+      assert %WorkItem{stage_id: @verify, stage_state: :at_gate, stage_round: 1, stage_entry: 3} =
+               reload(work_item)
+
+      assert for({@verify, _row} = open <- open_escalations(work_item), do: open) == []
+    end
+
+    defp conflicts_beside,
+      do:
+        side(@fix_b, @fix_b_stage, "Resolve conflicts", "resolve-conflicts", %{
+          "event" => "change.conflicted"
+        })
+
+    defp checks_beside,
+      do:
+        side(@fix_a, @fix_a_stage, "Fix failed checks", "fix-checks", %{
+          "event" => "change.checks_failed"
+        })
+
+    # The start of a process beside Verify: a record of `kind`, or a member's start for nil.
+    defp start_beside!(scope, ctx, nil) do
+      {:ok, _work_item} =
+        Stages.member_start(scope, reload(ctx.work_item), @fix_a, expect_stage: @verify)
+    end
+
+    defp start_beside!(_scope, ctx, kind), do: opened!(ctx, kind, "1a")
+
+    # The newest run, of the process with `workflow`, fails in its first session, whose next
+    # request has `more`, and ends.
+    defp fails!(scope, ctx, workflow, more) do
+      {run, registered} = side_run!(scope, ctx)
+      assert {:session, %{workflow: ^workflow}} = before_first(run, more)
+      escalate!(run, ["It did not work."])
+      ended = Map.merge(%{session: 1, state: "succeeded"}, more)
+      assert Stages.next_session(run, ended) == :end
+      exited!(run, Repo.reload!(registered))
+      run
+    end
+
+    # Verify of `ctx` asks a person `points`, of the run `run_id`, as a run of a process that
+    # starts besides at take in asks.
+    defp ask_at_verify!(scope, %{work_item: work_item}, points, run_id \\ nil) do
+      Repo.insert!(%Escalation{
+        public_id: Apiary.PublicId.generate("es"),
+        organisation_id: work_item.organisation_id,
+        workspace_id: work_item.workspace_id,
+        work_item_id: work_item.id,
+        work_item_process_id: reload(work_item).taken_in_work_item_process_id,
+        stage_id: @verify,
+        process_version_id: Processes.current(scope.workspace).id,
+        round: 1,
+        cause: :round_limit,
+        points: points,
+        run_id: run_id,
+        inserted_at: DateTime.utc_now()
+      })
+
+      Apiary.StagesFixtures.place_row!(work_item.id, stage_state: :escalated)
+    end
+
+    # The rows of a work item whose Verify was asked about a conflict that a stopped run of
+    # Resolve conflicts left: Verify escalated at the end of its sequence, the row of
+    # Resolve conflicts and an older one of Fix failed checks stopped.
+    defp asked_at_verify!(scope) do
+      ctx = at_verify_gate!(scope, [checks_beside(), conflicts_beside()])
+      opened!(ctx, "change.checks_failed", "1a")
+      fails!(scope, ctx, "fix-checks", %{})
+      conflict = opened!(ctx, "change.conflicted", "2b")
+      resolve = fails!(scope, ctx, "resolve-conflicts", %{})
+      %{work_item: work_item} = ctx
+
+      points = Apiary.Stages.Points.list_question(nil, [%{kind: "change.conflicted"}], 0, %{})
+      ask_at_verify!(scope, ctx, points, resolve.id)
+
+      assert %WorkItem{stage_state: :escalated, stage_round: 1, stage_entry: 3} =
+               reload(work_item)
+
+      for id <- [@fix_a, @fix_b] do
+        assert [%{stage_state: :escalated, stage_entry: 0, ended_at: nil}] =
+                 process_rows(work_item, id)
+      end
+
+      Map.merge(ctx, %{resolve: resolve, conflict: conflict})
+    end
+
+    # "Resolve conflicts again" at Verify: Verify is at its gate at once, and the row of
+    # Resolve conflicts goes on with a run, claimed.
+    defp resolve_again!(scope, ctx) do
+      [%{id: row}] = process_rows(ctx.work_item, @fix_b)
+
+      assert Stages.starts_in(reload(ctx.work_item), :another_round) ==
+               {:run, "resolve-conflicts", "Verify"}
+
+      run_again!(scope, ctx)
+      assert_at_gate!(ctx)
+      assert [%{id: ^row, stage_state: :running}] = process_rows(ctx.work_item, @fix_b)
+      assert open_escalations(ctx.work_item) |> Enum.map(&elem(&1, 0)) == [@fix_a_stage]
+      {run, registered} = side_run!(scope, ctx)
+      assert run.list_entry_id == @fix_b and run.id != ctx.resolve.id
+      {run, registered}
+    end
+
+    for {what, process, kind, workflow, base} <- [
+          {"Resolve conflicts, whose conflict stands", :conflicts, "change.conflicted",
+           "resolve-conflicts", %{base: "conflicted"}},
+          {"Fix failed checks, whose merge stops on a conflict that no process takes", :checks,
+           "change.checks_failed", "fix-checks", %{base: "conflicted"}},
+          {"a process of a workspace with no repository", :orders, nil, "triage-review", %{}}
+        ] do
+      test "a failed run of #{what}, stops its row alone: Verify keeps its gate", %{scope: scope} do
+        process =
+          case unquote(process) do
+            :conflicts ->
+              conflicts_beside()
+
+            :checks ->
+              checks_beside()
+
+            :orders ->
+              side(@fix_a, @fix_a_stage, "Check orders", "triage-review", %{"member" => true})
+          end
+
+        ctx = at_verify_gate!(scope, [process])
+
+        start_beside!(scope, ctx, unquote(kind))
+
+        # The merge of the base is clean at the first request of a run that no conflict
+        # started, and stops at the next one.
+        {run, registered} = side_run!(scope, ctx)
+        first = if unquote(process) == :conflicts, do: unquote(Macro.escape(base)), else: %{}
+        assert {:session, %{workflow: unquote(workflow)}} = before_first(run, first)
+        escalate!(run, ["It did not work."])
+        ended = Map.merge(%{session: 1, state: "succeeded"}, unquote(Macro.escape(base)))
+        assert Stages.next_session(run, ended) == :end
+        assert_at_gate!(ctx)
+
+        exited!(run, Repo.reload!(registered))
+        assert_at_gate!(ctx)
+
+        assert [%{stage_state: :escalated, ended_at: nil}] =
+                 process_rows(ctx.work_item, process["id"])
+
+        assert newest_run(ctx.work_item).id == run.id
+        assert %WorkItem{state: :closed} = approve!(scope, ctx, @verify)
+      end
+    end
+
+    test "Resolve conflicts again once the conflict is gone runs no agent, Verify keeps its " <>
+           "gate, and a second conflict starts a run",
+         %{scope: scope} do
+      ctx = asked_at_verify!(scope)
+      ctx.conflict |> Ecto.Changeset.change(state: :cleared) |> Repo.update!()
+      {run, registered} = resolve_again!(scope, ctx)
+
+      assert before_first(run, %{base: "merged"}) == :end
+      exited!(run, Repo.reload!(registered))
+      assert_at_gate!(ctx)
+      assert [%{ended_at: %DateTime{}}] = process_rows(ctx.work_item, @fix_b)
+      assert newest_run(ctx.work_item).id == run.id
+
+      opened!(ctx, "change.conflicted", "3c")
+
+      assert %DispatchRun{state: :waiting, list_entry_id: @fix_b} =
+               next = newest_run(ctx.work_item)
+
+      assert next.id != run.id
+    end
+
+    test "Resolve conflicts again once the conflict is gone leaves Approve on once its run ended",
+         %{scope: scope} do
+      ctx = asked_at_verify!(scope)
+      ctx.conflict |> Ecto.Changeset.change(state: :cleared) |> Repo.update!()
+      {run, registered} = resolve_again!(scope, ctx)
+      assert before_first(run, %{base: "current"}) == :end
+      exited!(run, Repo.reload!(registered))
+      assert %WorkItem{state: :closed} = approve!(scope, ctx, @verify)
+    end
+
+    test "Resolve conflicts again while the conflict stands starts the agent on the stopped " <>
+           "row: a pass ends the row, and a second conflict starts a run",
+         %{scope: scope} do
+      ctx = asked_at_verify!(scope)
+      {run, registered} = resolve_again!(scope, ctx)
+      conflicted = %{base: "conflicted"}
+      assert {:session, %{workflow: "resolve-conflicts"}} = before_first(run, conflicted)
+      :ok = verdict!(run, "passed")
+      assert report(run, 1) == :end
+      exited!(run, Repo.reload!(registered))
+
+      assert_at_gate!(ctx)
+      assert [%{ended_at: %DateTime{}}] = process_rows(ctx.work_item, @fix_b)
+      assert Repo.reload!(ctx.conflict).handled_at != nil
+
+      opened!(ctx, "change.conflicted", "3c")
+
+      assert %DispatchRun{state: :waiting, list_entry_id: @fix_b} =
+               next = newest_run(ctx.work_item)
+
+      assert next.id != run.id
+    end
+
+    for {how, fails} <- [{"fails", :session}, {"stops before a session", :machine}] do
+      test "Resolve conflicts again that #{how} stops its row alone", %{scope: scope} do
+        ctx = asked_at_verify!(scope)
+        {run, registered} = resolve_again!(scope, ctx)
+        ends_failed!(run, registered, unquote(fails))
+
+        assert_at_gate!(ctx)
+        assert [%{stage_state: :escalated, ended_at: nil}] = process_rows(ctx.work_item, @fix_b)
+        assert Enum.any?(open_escalations(ctx.work_item), &match?({@fix_b_stage, _row}, &1))
+        assert newest_run(ctx.work_item).id == run.id
+        assert %WorkItem{state: :closed} = approve!(scope, ctx, @verify)
+      end
+    end
+
+    defp ends_failed!(run, registered, :session) do
+      conflicted = %{base: "conflicted"}
+      assert {:session, %{workflow: "resolve-conflicts"}} = before_first(run, conflicted)
+      escalate!(run, ["It did not work."])
+      ended = Map.merge(%{session: 1, state: "succeeded"}, conflicted)
+      assert Stages.next_session(run, ended) == :end
+      exited!(run, Repo.reload!(registered))
+    end
+
+    defp ends_failed!(run, registered, :machine) do
+      lost = %{state: "lost", exit_state: "lost", exit_reason: "session_lost"}
+      exited!(run, Repo.reload!(registered), Map.put(lost, :outcome_state, "failed"))
+    end
+
+    test "Run another round on a row past its process's start goes on where the row is", %{
+      scope: scope
+    } do
+      ctx = at_verify_gate!(scope, [two_stages()])
+      opened!(ctx, "change.checks_failed", "1a")
+      {fix, registered} = side_run!(scope, ctx)
+      assert {:session, %{workflow: "fix-checks"}} = before_first(fix)
+      :ok = verdict!(fix, "passed")
+      assert report(fix, 1) == :end
+      exited!(fix, Repo.reload!(registered))
+      review = newest_run(ctx.work_item)
+      registered = claim_listing!(scope, review)
+      assert {:session, %{workflow: "review-changes"}} = before_first(review)
+      escalate!(review, ["It did not work."])
+      assert report(review, 1) == :end
+      exited!(review, Repo.reload!(registered))
+      assert [%{id: row, stage_state: :escalated}] = process_rows(ctx.work_item, @two)
+
+      point = %{"text" => "It is so still.", "action" => "run_again", "side_workflow" => @two}
+      ask_at_verify!(scope, ctx, [point])
+
+      assert Stages.starts_in(reload(ctx.work_item), :another_round) ==
+               {:run, "review-changes", "Verify"}
+
+      run_again!(scope, ctx)
+      assert_at_gate!(ctx)
+      assert waiting_rows(ctx.work_item) == [{@two_review, row}]
+    end
+
+    test "a question of Resolve conflicts shows beside Verify's gate, and its answer starts " <>
+           "the run",
+         %{scope: scope} do
+      ctx = at_verify_gate!(scope, [conflicts_beside()])
+      opened!(ctx, "change.conflicted", "1a")
+      {run, registered} = side_run!(scope, ctx)
+      conflicted = %{base: "conflicted"}
+      assert {:session, %{workflow: "resolve-conflicts"}} = before_first(run, conflicted)
+      push_output!(run, Repo.reload!(registered), questions_result(["Which side wins?"]))
+      ended = Map.merge(%{session: 1, state: "succeeded"}, conflicted)
+      assert Stages.next_session(run, ended) == :end
+      exited!(run, Repo.reload!(registered))
+      assert_at_gate!(ctx)
+      assert [%{id: row, stage_state: :waiting_answers}] = process_rows(ctx.work_item, @fix_b)
+
+      view = on_tab!(scope, ctx.work_item)
+      assert Phoenix.LiveViewTest.render(view) =~ "Which side wins?"
+      send_on_card!(scope, ctx.work_item, %{"Which side wins?" => "The new total."})
+      assert_at_gate!(ctx)
+      assert waiting_rows(ctx.work_item) == [{@fix_b_stage, row}]
+    end
+
+    # The page of the work item shows Verify's gate card, and no pause line.
+    defp assert_gate_card!(view) do
+      assert Phoenix.LiveViewTest.has_element?(view, "#work-item-stage-gate")
+      refute Phoenix.LiveViewTest.has_element?(view, "#work-item-needs-paused")
+    end
+
+    # The page shows the pause line and the button `label` in place of Verify's gate card.
+    defp assert_paused!(view, label) do
+      assert Phoenix.LiveViewTest.has_element?(view, "#work-item-needs-paused")
+      button = view |> Phoenix.LiveViewTest.element("#work-item-stage-escalation-another")
+      assert Phoenix.LiveViewTest.render(button) =~ label
+
+      for id <- ~w(#work-item-stage-gate #work-item-stage-gate-approve
+            #work-item-stage-escalation-note #work-item-stage-escalation-criteria
+            #work-item-stage-escalation-accept #work-item-stage-escalation-move),
+          do: refute(Phoenix.LiveViewTest.has_element?(view, id))
+    end
+
+    test "a process beside the stage that a fault stopped shows the pause line in place of " <>
+           "the gate, until its run passed",
+         %{scope: scope} do
+      ctx = at_verify_gate!(scope, [conflicts_beside()])
+      assert_gate_card!(on_tab!(scope, ctx.work_item))
+      opened!(ctx, "change.conflicted", "1a")
+      fails!(scope, ctx, "resolve-conflicts", %{base: "conflicted"})
+      view = on_tab!(scope, ctx.work_item)
+      assert_paused!(view, "resolve-conflicts again")
+
+      view
+      |> Phoenix.LiveViewTest.form("#work-item-stage-escalation-form")
+      |> Phoenix.LiveViewTest.render_submit(%{"how" => "another_round"})
+
+      ApiaryWeb.ConnCase.confirm_spend(view)
+      assert_at_gate!(ctx)
+      assert_gate_card!(on_tab!(scope, ctx.work_item))
+
+      {run, registered} = side_run!(scope, ctx)
+      assert {:session, _resolve} = before_first(run, %{base: "conflicted"})
+      :ok = verdict!(run, "passed")
+      assert report(run, 1) == :end
+      exited!(run, Repo.reload!(registered))
+      assert [%{ended_at: %DateTime{}}] = process_rows(ctx.work_item, @fix_b)
+      assert_gate_card!(on_tab!(scope, ctx.work_item))
+    end
+
+    test "the gate is back once the cause of the stopped process is gone, and an old stopped " <>
+           "process whose checks passed holds none",
+         %{scope: scope} do
+      ctx = at_verify_gate!(scope, [checks_beside(), conflicts_beside()])
+      checks = opened!(ctx, "change.checks_failed", "1a")
+      fails!(scope, ctx, "fix-checks", %{})
+      conflict = opened!(ctx, "change.conflicted", "2b")
+      fails!(scope, ctx, "resolve-conflicts", %{base: "conflicted"})
+
+      # Both causes are open: one block, of the first process of the file.
+      assert_paused!(on_tab!(scope, ctx.work_item), "fix-checks again")
+
+      checks |> Ecto.Changeset.change(state: :cleared) |> Repo.update!()
+      view = on_tab!(scope, ctx.work_item)
+      assert_paused!(view, "resolve-conflicts again")
+
+      # The open page is told, as an adapter's `cleared` event tells it.
+      conflict |> Ecto.Changeset.change(state: :cleared) |> Repo.update!()
+      Apiary.ChangeRequests.broadcast(ctx.change_request)
+      assert_gate_card!(view)
+
+      assert length(open_escalations(ctx.work_item)) == 2
+    end
+
+    test "a new event lets a stopped process go on, once for each event", %{scope: scope} do
+      ctx = at_verify_gate!(scope, [checks_beside()])
+      first = opened!(ctx, "change.checks_failed", "1a")
+      failed = fails!(scope, ctx, "fix-checks", %{})
+      assert newest_run(ctx.work_item).id == failed.id
+      assert [%{id: row, stage_state: :escalated}] = process_rows(ctx.work_item, @fix_a)
+
+      first |> Ecto.Changeset.change(state: :cleared) |> Repo.update!()
+      opened!(ctx, "change.checks_failed", "2b")
+      assert [%{id: ^row, stage_state: :running}] = process_rows(ctx.work_item, @fix_a)
+      assert open_escalations(ctx.work_item) == []
+      assert_at_gate!(ctx)
+
+      again = fails!(scope, ctx, "fix-checks", %{})
+      assert again.id != failed.id
+      assert newest_run(ctx.work_item).id == again.id
+      assert [%{id: ^row, stage_state: :escalated}] = process_rows(ctx.work_item, @fix_a)
+    end
+
+    # The button of the block of the stopped process `process_id`, as the page sends it.
+    defp press_beside!(scope, %{work_item: work_item}, process_id) do
+      [%{id: row, stage_state: :escalated}] = process_rows(work_item, process_id)
+      stage_id = reload(work_item).stage_id
+
+      assert {:run, _workflow, _stage} = Stages.starts_in(reload(work_item), {:beside, row})
+
+      assert {:ok, _work_item} =
+               Stages.resolve_escalation(scope, reload(work_item), {:beside, row}, nil,
+                 expect_stage: stage_id
+               )
+
+      row
+    end
+
+    for {how, fails} <- [{"fails", :session}, {"loses its machine", :machine}] do
+      test "a process whose run #{how} at each new event starts none past its round limit, " <>
+             "until a person starts it",
+           %{scope: scope} do
+        ctx = at_verify_gate!(scope, [conflicts_beside()])
+
+        for key <- ~w(1a 2b) do
+          opened!(ctx, "change.conflicted", key)
+          {run, registered} = side_run!(scope, ctx)
+          ends_failed!(run, registered, unquote(fails))
+          assert [%{stage_state: :escalated}] = process_rows(ctx.work_item, @fix_b)
+        end
+
+        last = newest_run(ctx.work_item)
+        opened!(ctx, "change.conflicted", "3c")
+        opened!(ctx, "change.conflicted", "4d")
+        assert newest_run(ctx.work_item).id == last.id
+        assert length(started(ctx.work_item, @fix_b)) == 2
+        assert_at_gate!(ctx)
+        refute has?(on_tab!(scope, ctx.work_item), "#work-item-stage-gate")
+
+        row = press_beside!(scope, ctx, @fix_b)
+        {run, registered} = side_run!(scope, ctx)
+        ends_failed!(run, registered, unquote(fails))
+        assert [%{id: ^row, stage_state: :escalated}] = process_rows(ctx.work_item, @fix_b)
+        opened!(ctx, "change.conflicted", "5e")
+        assert %DispatchRun{state: :waiting} = newest_run(ctx.work_item)
+        assert_at_gate!(ctx)
+      end
+    end
+
+    defp has?(view, id), do: Phoenix.LiveViewTest.has_element?(view, id)
+
+    test "the button of a process that no event starts runs its agent, and a pass ends it", %{
+      scope: scope
+    } do
+      then = %{"then" => %{"passed" => %{"process" => @fix_b, "stage" => @fix_b_stage}}}
+      member = %{"member" => true}
+      orders = side(@fix_a, @fix_a_stage, "Check orders", "triage-review", member, then)
+      report = side(@fix_b, @fix_b_stage, "Report orders", "review-changes", member)
+      ctx = at_verify_gate!(scope, [orders, report])
+      start_beside!(scope, ctx, nil)
+
+      for {id, workflow} <- [{@fix_a, "triage-review"}, {@fix_b, "review-changes"}] do
+        fails!(scope, ctx, workflow, %{})
+        assert has?(on_tab!(scope, ctx.work_item), "#work-item-stage-escalation-another")
+        press_beside!(scope, ctx, id)
+        assert_at_gate!(ctx)
+        {run, registered} = side_run!(scope, ctx)
+        assert {:session, %{workflow: ^workflow}} = before_first(run)
+        :ok = verdict!(run, "passed")
+        assert report(run, 1) == :end
+        exited!(run, Repo.reload!(registered))
+        assert [%{ended_at: %DateTime{}}] = process_rows(ctx.work_item, id)
+      end
+
+      assert_gate_card!(on_tab!(scope, ctx.work_item))
+    end
+
+    for ending <- ~w(lost failed cancelled) do
+      test "a run that ended #{ending} in its session stops its process, whose block has " <>
+             "today's words for it in place of the gate",
+           %{scope: scope} do
+        ctx = at_verify_gate!(scope, [conflicts_beside()])
+        opened!(ctx, "change.conflicted", "1a")
+        {run, registered} = side_run!(scope, ctx)
+        assert {:session, _resolve} = before_first(run, %{base: "conflicted"})
+
+        case unquote(ending) do
+          "lost" -> ends_failed!(run, registered, :machine)
+          "failed" -> end_as!(run, registered, "agent_exited")
+          "cancelled" -> end_as!(run, registered, "cancelled")
+        end
+
+        assert_at_gate!(ctx)
+        assert [%{stage_state: :escalated}] = process_rows(ctx.work_item, @fix_b)
+        view = on_tab!(scope, ctx.work_item)
+        refute has?(view, "#work-item-stage-gate-approve")
+        refute has?(view, "#work-item-needs-paused")
+        points = view |> Phoenix.LiveViewTest.element("#work-item-needs-points")
+        refute Phoenix.LiveViewTest.render(points) =~ "Verify"
+        button = view |> Phoenix.LiveViewTest.element("#work-item-stage-escalation-another")
+        assert Phoenix.LiveViewTest.render(button) =~ "resolve-conflicts again"
+        press_beside!(scope, ctx, @fix_b)
+        assert_gate_card!(on_tab!(scope, ctx.work_item))
+      end
+    end
+
+    test "while a stage's run waits for a conflict that Resolve conflicts did not solve, the " <>
+           "page shows its block, and its pass lets the stage's run go",
+         %{scope: scope} do
+      conflicted = %{base: "conflicted"}
+      ctx = at_build_v2!(scope, [conflicts_beside()])
+      assert before_first(ctx.run, conflicted) == :end
+      exited!(ctx.run, Repo.reload!(ctx.registered))
+
+      {resolve, registered} = claimed!(scope, ctx, @fix_b)
+      ends_failed!(resolve, registered, :session)
+      refute has?(on_tab!(scope, ctx.work_item), "#work-item-needs")
+
+      # Build's next run stops on the same conflict, and the one after it waits.
+      {build, registered} = claimed!(scope, ctx, nil)
+      refute has?(on_tab!(scope, ctx.work_item), "#work-item-needs")
+      assert before_first(build, conflicted) == :end
+      exited!(build, Repo.reload!(registered))
+      assert %WorkItem{stage_id: @build, stage_state: :running} = reload(ctx.work_item)
+      assert %DispatchRun{state: :waiting, list_entry_id: nil} = newest_run(ctx.work_item)
+      assert_paused!(on_tab!(scope, ctx.work_item), "resolve-conflicts again")
+
+      press_beside!(scope, ctx, @fix_b)
+      refute has?(on_tab!(scope, ctx.work_item), "#work-item-needs")
+      {resolve, registered} = claimed!(scope, ctx, @fix_b)
+      assert {:session, %{workflow: "resolve-conflicts"}} = before_first(resolve, conflicted)
+      :ok = verdict!(resolve, "passed")
+      assert report(resolve, 1) == :end
+      exited!(resolve, Repo.reload!(registered))
+      assert [%{ended_at: %DateTime{}}] = process_rows(ctx.work_item, @fix_b)
+      assert {_build, _registered} = claimed!(scope, ctx, nil)
+    end
+
+    # The waiting run of the start of the process `process_id`, nil for the stage's, claimed.
+    defp claimed!(scope, %{work_item: work_item}, process_id) do
+      assert [run] =
+               for(
+                 %DispatchRun{state: :waiting, list_entry_id: ^process_id} = run <-
+                   runs(work_item),
+                 do: run
+               )
+
+      {run, claim_listing!(scope, run)}
+    end
+
+    test "a stopped process hides what the stage asks, which is back with what the member " <>
+           "typed",
+         %{scope: scope} do
+      ctx = at_build_v2!(scope, [checks_beside()])
+      assert {:session, %{workflow: "implement-changes"}} = before_first(ctx.run)
+      push_output!(ctx.run, ctx.registered, questions_result(["Which basket?"]))
+      assert report(ctx.run, 1) == :end
+      exited!(ctx.run, Repo.reload!(ctx.registered))
+      assert %WorkItem{stage_state: :waiting_answers} = reload(ctx.work_item)
+
+      view = on_tab!(scope, ctx.work_item, "questions")
+      form = "#work-item-questions-open-form"
+      typed = %{"answers" => %{"q1" => %{"note" => "The main one."}}}
+      view |> Phoenix.LiveViewTest.element(form) |> Phoenix.LiveViewTest.render_change(typed)
+
+      checks = opened!(ctx, "change.checks_failed", "1a")
+      fails!(scope, ctx, "fix-checks", %{})
+      Apiary.ChangeRequests.broadcast(ctx.change_request)
+      refute has?(view, form)
+      refute has?(view, "#work-item-feedback-send")
+      assert_paused!(view, "fix-checks again")
+
+      checks |> Ecto.Changeset.change(state: :cleared) |> Repo.update!()
+      Apiary.ChangeRequests.broadcast(ctx.change_request)
+
+      assert view |> Phoenix.LiveViewTest.element(form) |> Phoenix.LiveViewTest.render() =~
+               "The main one."
+
+      assert %WorkItem{stage_state: :waiting_answers} = reload(ctx.work_item)
+    end
+
+    test "a stopped process hides the stage's own decision, whose note is back after it", %{
+      scope: scope
+    } do
+      ctx = at_build_v2!(scope, [checks_beside()])
+      assert {:session, %{workflow: "implement-changes"}} = before_first(ctx.run)
+      escalate!(ctx.run, ["The totals differ."])
+      assert report(ctx.run, 1) == :end
+      exited!(ctx.run, Repo.reload!(ctx.registered))
+      assert %WorkItem{stage_state: :escalated} = reload(ctx.work_item)
+      checks = opened!(ctx, "change.checks_failed", "1a")
+      view = on_tab!(scope, ctx.work_item)
+      assert Phoenix.LiveViewTest.render(view) =~ "The totals differ."
+
+      view
+      |> Phoenix.LiveViewTest.form("#work-item-stage-escalation-form")
+      |> Phoenix.LiveViewTest.render_change(%{"note" => "Round up."})
+
+      fails!(scope, ctx, "fix-checks", %{})
+      Apiary.ChangeRequests.broadcast(ctx.change_request)
+      assert_paused!(view, "fix-checks again")
+      refute Phoenix.LiveViewTest.render(view) =~ "The totals differ."
+
+      # A member who acts on the stage's decision from an older page acts on that alone.
+      assert Stages.starts_in(reload(ctx.work_item), :another_round) ==
+               {:run, "implement-changes", "Build"}
+
+      checks |> Ecto.Changeset.change(state: :cleared) |> Repo.update!()
+      Apiary.ChangeRequests.broadcast(ctx.change_request)
+      assert Phoenix.LiveViewTest.render(view) =~ "The totals differ."
+
+      note = Phoenix.LiveViewTest.element(view, "#work-item-stage-escalation-note")
+      assert Phoenix.LiveViewTest.render(note) =~ "Round up."
+
+      [%{id: row}] = process_rows(ctx.work_item, @fix_a)
+
+      assert Stages.resolve_escalation(scope, reload(ctx.work_item), {:beside, row}, nil,
+               expect_stage: @build
+             ) == {:error, :not_escalated}
+    end
+
+    test "a process that waits for a person's answer goes on waiting at a new event", %{
+      scope: scope
+    } do
+      ctx = at_verify_gate!(scope, [checks_beside()])
+      opened!(ctx, "change.checks_failed", "1a")
+      asks!(scope, ctx, "fix-checks", ["Which check failed?"])
+      run = newest_run(ctx.work_item)
+      opened!(ctx, "change.checks_failed", "2b")
+      assert newest_run(ctx.work_item).id == run.id
+      assert [%{stage_state: :waiting_answers}] = process_rows(ctx.work_item, @fix_a)
+      assert_gate_card!(on_tab!(scope, ctx.work_item))
+    end
+
+    test "the run that a new event queued for a stopped process ends with the event, and the " <>
+           "process ends",
+         %{scope: scope} do
+      ctx = at_verify_gate!(scope, [checks_beside()])
+      opened!(ctx, "change.checks_failed", "1a")
+      fails!(scope, ctx, "fix-checks", %{})
+      opened!(ctx, "change.checks_failed", "2b")
+      run = newest_run(ctx.work_item)
+      assert run.state == :waiting
+
+      Repo.update_all(from(f in Apiary.Facts.Fact, where: f.kind == "change.checks_failed"),
+        set: [state: :cleared]
+      )
+
+      Repo.transact(fn -> {:ok, Apiary.Facts.Starter.cleared(ctx.change_request)} end)
+      assert %DispatchRun{state: :ended, end_cause: :superseded} = Repo.reload!(run)
+      assert [%{ended_at: %DateTime{}}] = process_rows(ctx.work_item, @fix_a)
+      assert_at_gate!(ctx)
+    end
+
+    test "the block of a question of a process that starts besides has a note only where that " <>
+           "process reads feedback",
+         %{scope: scope} do
+      note = "#work-item-stage-escalation-note"
+      ctx = asked_at_verify!(scope)
+      view = on_tab!(scope, ctx.work_item)
+      assert Phoenix.LiveViewTest.has_element?(view, "#work-item-stage-escalation-form")
+      refute Phoenix.LiveViewTest.has_element?(view, note)
+
+      sort = side(@fix_a, @fix_a_stage, "Sort feedback", "triage-review", %{"feedback" => "new"})
+      ctx = at_verify_gate!(scope, [sort])
+
+      point = %{"text" => "It is so still.", "action" => "run_again", "side_workflow" => @fix_a}
+      ask_at_verify!(scope, ctx, [point])
+      view = on_tab!(scope, ctx.work_item)
+      assert Phoenix.LiveViewTest.has_element?(view, note)
     end
 
     # A work item whose Build waits for answers to "Which basket?" and "Which sale?", beside

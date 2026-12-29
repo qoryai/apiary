@@ -1195,8 +1195,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # sends them: Run <stage> again, a switch to each track the page offers (`page.switch`),
   # the accept (`accept_shown?/1`: none beside a switch) and Move back. A button that sends
   # no note is not under it: a paused stage's Run <stage> again is above the note, and
-  # where that is the only button there is no note. The notice is in the row, above the
-  # buttons, so it stays in sight with them.
+  # where that is the only button there is no note. A question of a run of a process that
+  # starts besides at take in (`side_workflow`) has the note only where that process reads
+  # feedback (`side_reads_note`), and never the criteria. The notice is in the row, above
+  # the buttons, so it stays in sight with them.
   #
   # Move back is one control: with one option (`Workflow.back_options/1`), the escalated
   # stage of a first stage, a button "Restart <stage>", which sends the hidden `stage`;
@@ -1215,6 +1217,14 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         accept: accept_shown?(assigns.page),
         back: Workflow.back_options(assigns.page),
         move_to: move_to
+      )
+
+    side? = assigns.page.escalation[:side_workflow] == true
+
+    assigns =
+      assign(assigns,
+        note?: not side? or assigns.page.escalation[:side_reads_note] == true,
+        note_criteria: if(side?, do: [], else: assigns.note_criteria)
       )
 
     assigns =
@@ -1239,7 +1249,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         <.again_button id={@id} page={@page} plain={@plain} />
       </div>
       <%= if @row do %>
-        <div class="q-xp-needs-form flex flex-col gap-2">
+        <div :if={@note?} class="q-xp-needs-form flex flex-col gap-2">
           <.note id={"#{@id}-note"} value={@note_draft.note} />
           <.note_criteria
             id={"#{@id}-criteria"}
@@ -1254,7 +1264,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
             :if={not @paused}
             id={@id}
             page={@page}
-            note={@note_draft.note}
+            note={if @note?, do: @note_draft.note}
             plain={@plain}
           />
           <.button

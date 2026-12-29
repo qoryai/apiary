@@ -176,6 +176,16 @@ defmodule Apiary.Stages.Order do
   def still_open?(input, entry_id),
     do: Enum.any?(open_facts(input, run_facts(input)), &(&1.entry_id == entry_id))
 
+  @doc "The round count of the entry `entry_id` in `counted` (see the round count)."
+  @spec count([counted()], String.t()) :: non_neg_integer()
+  def count(counted, entry_id) do
+    counted
+    |> Enum.filter(&(&1.list_entry_id == entry_id))
+    |> Enum.reverse()
+    |> Enum.take_while(&(&1.still_open == true))
+    |> length()
+  end
+
   # Step 1: the first entry, in the order of `entries`, that runs and has an open fact not
   # handled.
   defp list_step(input, run_facts) do
@@ -204,12 +214,7 @@ defmodule Apiary.Stages.Order do
   # The entry's session, or the round-limit question once its row of sessions reached
   # `round_limit`.
   defp session_or_ask(entry, facts, input) do
-    count =
-      input.counted
-      |> Enum.filter(&(&1.list_entry_id == entry["id"]))
-      |> Enum.reverse()
-      |> Enum.take_while(&(&1.still_open == true))
-      |> length()
+    count = count(input.counted, entry["id"])
 
     if count >= entry["round_limit"],
       do: {:ask, %{entry: entry, facts: facts, count: count}},
