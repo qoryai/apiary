@@ -195,6 +195,14 @@ answers.
   answered. qory does not ask again at the end of the session.
 - `must_understand` of the run documents and of the answer accepts `/base_held`.
 
+## Unfinished work of a run
+
+When a run ends in a `state` other than `succeeded`, or with a `fault`, qory may push what the
+agent left and the commits since its last tested push. With `unfinished_held` `true` in the
+run documents, qory pushes neither. `false` and absent mean the same: qory does not hold them
+back. Qory Apiary chooses which runs have it, for example a run that an event started. A
+next-session answer has no `unfinished_held`.
+
 ## Change requests of a run
 
 The run documents may have `change_requests`: the change requests that the run checks out,

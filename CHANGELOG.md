@@ -2814,6 +2814,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Changed
 
 <!-- feature: workflow_model -->
+- A run of a process that an event or feedback starts, such as Resolve conflicts, pushes no
+  unfinished work when it stops halfway, also where a member started it. This needs a qory
+  version that supports `unfinished_held`.
 - A run may change a locked acceptance criterion also where your note asks for it, without
   a tick. A comment on the change request does not count.
 - A stage that waits for your decision has every button that takes your note in one row

@@ -339,7 +339,10 @@ defmodule Apiary.Dispatches.WireTest do
   # - The README: the settings of an adapter that runs as a server.
   # At de838bf9 (#170), for the run contract only:
   # - outcome.schema.json: the end codes runtime_install_failed and step_out_of_disk.
-  @integrations_ref "de838bf9eff9c33d4a6db39e8611400f6d3ff75d"
+  # At 97b64446 (#171 to #173), for the run contract only:
+  # - documents.schema.json: unfinished_held, optional. qory pushes no unfinished work of a
+  #   run that has it true.
+  @integrations_ref "97b644461579ec806d7ed2018df241f2169b4392"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},
@@ -375,7 +378,7 @@ defmodule Apiary.Dispatches.WireTest do
     count = &(fixtures |> Path.join(&1) |> Path.wildcard() |> length())
 
     counts = %{
-      "documents" => 63,
+      "documents" => 64,
       "next-session-request" => 16,
       "next-session-answer" => 13,
       "next-session-refusal" => 9,
@@ -384,7 +387,7 @@ defmodule Apiary.Dispatches.WireTest do
       "findings-post" => 12,
       "findings-post-answer" => 2,
       "findings-refusal" => 5,
-      "invalid" => 355,
+      "invalid" => 356,
       "closed" => 55,
       "check" => 16
     }
@@ -420,7 +423,7 @@ defmodule Apiary.Dispatches.WireTest do
 
     assert :crypto.hash(:sha256, File.read!(Path.join(lib, "documents.schema.json")))
            |> Base.encode16(case: :lower) ==
-             "1b744998b75207764f49c5bf0be9aec9177266659641d5d09689e11a9f2269f4"
+             "1d9644c8514c88e57004d57b7c0dc4a037ef7e34998b035aa4fee9eef06fb7b5"
   end
 
   @tag :contract

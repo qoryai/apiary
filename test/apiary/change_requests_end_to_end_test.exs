@@ -318,6 +318,9 @@ defmodule Apiary.ChangeRequestsEndToEndTest do
     documents = documents(run)
     assert documents["base_held"] == true
 
+    # The run is one of Analyze feedback, which a note starts.
+    assert documents["unfinished_held"] == true
+
     assert [
              %{
                "collection" => @collection,

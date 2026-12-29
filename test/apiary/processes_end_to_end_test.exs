@@ -44,6 +44,10 @@ defmodule Apiary.ProcessesEndToEndTest do
   #      before its first session: it starts at Build's commit, pushes the merge, and holds
   #      the branch until it ends. On a conflict it runs no session, and Verify starts
   #      again after a run of Resolve conflicts.
+  #   8. The documents of each run of a process that an event or a note starts have
+  #      `unfinished_held` true, however the run started: an event, a note, a member, an
+  #      answer or a continuation. The runs of Deliver, one that Analyze feedback sent the
+  #      work item back to included, and of a process that only a member starts, have none.
   #
   # The harness walk is not under test: each run's walk is written resolved, as its job
   # writes it after reading the target's harness file (`@walk`). The type `pull-request`
@@ -685,6 +689,117 @@ defmodule Apiary.ProcessesEndToEndTest do
       assert run.dispatch_run_id == again
       assert %{"workflow" => "verify-implementation"} = next!(ctx, run, merge("merged"))
       assert_place(reload(ctx.work_item), @verify, :running, 1)
+    end
+  end
+
+  describe "8. unfinished_held is in the documents of a run" do
+    test "of a process that an event starts, in its second round and continued too", ctx do
+      ctx = at_release!(ctx)
+      event!(ctx, "change.conflicted", "open")
+      run = claim!(ctx, @walk)
+      assert %{"process" => %{"id" => @conflicts}, "trigger" => "event"} = documents(run)
+      assert_held(run)
+
+      # Its session asks a person, whose answer starts a run of the process's row, which
+      # has no `list_entry_id`.
+      assert %{"session" => 1} = next!(ctx, run, merge("conflicted"))
+      points = [%{"text" => "Which total is right?", "action" => "run_again"}]
+      verdict!(ctx, run, %{"verdict" => "escalate", "points" => points})
+      assert next!(ctx, run, ended(1)) == %{"next" => "end"}
+      end_run!(ctx, run)
+
+      {:ok, _work_item} =
+        Stages.resolve_escalation(ctx.scope, reload(ctx.work_item), :another_round, nil,
+          expect_stage: "st_7j81k6kkdz"
+        )
+
+      assert %DispatchRun{list_entry_id: nil, work_item_process_id: row} = waiting(ctx)
+      assert is_binary(row)
+      second = claim!(ctx, @walk)
+      assert_held(second)
+
+      # That run pauses: the run that continues it.
+      assert {:ok, %DispatchRun{id: id}} =
+               Repo.transact(fn ->
+                 DispatchRun
+                 |> Repo.get!(second.dispatch_run_id)
+                 |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+                 |> Repo.update!()
+                 |> Dispatches.requeue_for_pause(nil, nil)
+               end)
+
+      continued = claim!(ctx, @walk)
+      assert continued.dispatch_run_id == id
+      assert_held(continued)
+    end
+
+    test "of a process with no workflow", ctx do
+      {_ctx, run} = out_of_date!(ctx)
+      assert_held(run)
+    end
+
+    test "of a process that a note starts, not of the Build that its then goes back to", ctx do
+      ctx = at_verify!(ctx)
+      for id <- runs_of_deliver(ctx), do: refute_held(%{id: id})
+
+      {:ok, _work_item} = note!(ctx, @verify, "Show both gift cards on the receipt.")
+      run = claim!(ctx, @walk)
+      assert %{"process" => %{"id" => @feedback}, "trigger" => "feedback"} = documents(run)
+      assert_held(run)
+
+      first_session!(ctx, run)
+      verdict!(ctx, run, %{"verdict" => "changes-requested"})
+      assert next!(ctx, run, ended(1)) == %{"next" => "end"}
+      end_run!(ctx, run)
+
+      build = claim!(ctx, @walk)
+      assert %{"process" => %{"id" => @deliver, "stage" => @build}} = documents(build)
+      refute_held(build)
+    end
+
+    test "that a member starts, only where an event or a note starts its process too", ctx do
+      by_member = "pr_0000000c00"
+
+      process = %{
+        "id" => by_member,
+        "name" => "Tidy up",
+        "start" => %{"member" => true},
+        "stages" => [stage("st_0000000c01", "Tidy up", ["tidy-up"], %{"kind" => "none"})]
+      }
+
+      document = update_in(document(), ["processes"], &(&1 ++ [process]))
+      ctx = at_verify!(Map.put(ctx, :document, document))
+      walk = put_in(@walk, [:workflow_levels, "tidy-up"], :write)
+
+      for {id, assert_documents} <- [{@checks, &assert_held/1}, {by_member, &refute_held/1}] do
+        assert {:ok, _work_item} =
+                 Stages.member_start(ctx.scope, reload(ctx.work_item), id, expect_stage: @verify)
+
+        run = claim!(ctx, walk)
+        assert %{"process" => %{"id" => ^id}, "trigger" => "member"} = documents(run)
+        assert_documents.(run)
+        first_session!(ctx, run)
+        verdict!(ctx, run, %{"verdict" => "passed"})
+        assert next!(ctx, run, ended(1)) == %{"next" => "end"}
+        end_run!(ctx, run)
+      end
+    end
+
+    # A qory that does not know the member runs the run all the same.
+    defp assert_held(run) do
+      documents = documents(run)
+      assert documents["unfinished_held"] == true
+      refute "/unfinished_held" in Map.get(documents, "must_understand", [])
+    end
+
+    defp refute_held(run), do: refute(Map.has_key?(documents(run), "unfinished_held"))
+
+    # The registered runs of Build and Verify.
+    defp runs_of_deliver(ctx) do
+      queued = stage_runs(ctx.work_item, @build) ++ stage_runs(ctx.work_item, @verify)
+      ids = Repo.all(from r in Apiary.Runs.Run, where: r.dispatch_run_id in ^queued, select: r.id)
+      assert length(ids) == 2
+      ids
     end
   end
 
