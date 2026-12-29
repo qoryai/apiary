@@ -8,7 +8,7 @@ method of their Go type refuses, because the schema cannot express the rule they
 
 | Schema | Document |
 |---|---|
-| `documents.schema.json` | the run's documents, which the machine receives with the run key |
+| `documents.schema.json` | the run's documents, which the machine receives with the run key, or a member's qory with the work item |
 | `next-session-request.schema.json` | the request that qory sends before the first session and after a session ends |
 | `next-session-answer.schema.json` | the next session of the run, or the end of the run |
 | `next-session-refusal.schema.json` | Qory Apiary's coded refusal of the request |
@@ -77,17 +77,23 @@ that changes the target and a session that only checks the change can be in one 
 
 ## The change request and the base in the request
 
-The request can say what the merge of the base into the change request did, the merge that
-qory made before session 1 or after the session. This section and its three members are
-about the working folder `.`. For the other folders, see
+The request can say what the merge of the base into the change request did. qory makes a
+merge before session 1 or after a session, and can push it after a later session. This
+section and its three members are about the working folder `.`. For the other folders, see
 [Change requests in other folders](#change-requests-in-other-folders).
 
 - `draft_version` is the version of the change request that the session worked on. For a
-  repository, it is the head commit at the end of the session, before the merge. It is for
-  a session that ended, so a request with `session` 0 has none.
+  repository, it is the head commit at the end of the session, before the merge. While a
+  merge is not pushed, it is the pushed head commit. It is for a session that ended, so a
+  request with `session` 0 has none.
 - `base` is the result of the merge: `current` when the change request already has the base,
-  `merged` when qory merged the base into the change request, and `conflicted` when the merge
-  stopped on a conflict and qory leaves it in progress.
+  `merged` when qory merged the base into the change request and pushed the merge, and
+  `conflicted` when the merge stopped on a conflict and qory leaves it in progress.
+- While a merge with no conflict is not pushed, because its tests failed or no session has
+  committed yet, qory leaves out `base` and `base_version`: Qory Apiary would else store a
+  base that is on no branch. After the push, the first request without `conflicted` has
+  `base` `merged`, with the `base_version` of the pushed merge, also when it is the request
+  of a later session or a newer merge is not pushed yet.
 - `base_version` is the version of the base that qory merged, or tried to merge. When
   `base` is `merged`, Qory Apiary replaces the stored base of the findings with it (the
   entry of `bases` that has no `name`), so checks of scope and freeze measure from the new
@@ -100,7 +106,8 @@ about the working folder `.`. For the other folders, see
 - When the request has `session` 0 and the run documents have `base_held` `true`, or when the
   answer that started the session that ended has `base_held` `true`, qory made no merge, in
   any folder, and leaves out `base` and `base_version` of the request and of each entry of
-  `change_requests`. `draft_version` stays for a session that ended. See
+  `change_requests`, except where it pushed an earlier merge.
+  `draft_version` stays for a session that ended. See
   [Holding the base merge](#holding-the-base-merge).
 
 ## Change requests in other folders
@@ -119,10 +126,9 @@ folder.
   run's inputs: 1 to 64 characters, lower-case letters, digits and `-`, not starting with
   `-`. Qory Apiary reads no meaning into it beyond telling the folders apart.
 - `draft_version`, `base` and `base_version` of an entry have the limits and the left-out
-  cases of the members of the request with the same names, for that folder. An entry leaves
-  out `base` and `base_version` when qory made no merge in the folder, and when `base_held`
-  holds the merge, as the request does. An entry of a request with `session` 0 has no
-  `draft_version`. For a target that is not a repository, an entry has none of the three.
+  cases of the members of the request with the same names, for that folder. An entry of a
+  request with `session` 0 has no `draft_version`. For a target that is not a repository, an
+  entry has none of the three.
 - No two entries have the same `name`. The schema cannot check that: a reader refuses a
   request that breaks it.
 - qory lists `/change_requests` in `must_understand` whenever it sends `change_requests`,
@@ -188,8 +194,9 @@ answers.
   To hold the merge before session 1 and after it, the run documents and the answer to the
   session-0 request both set `base_held`.
 - When qory makes no merge, it sends the next-session request without `base` and
-  `base_version`, and each entry of `change_requests` without `base` and `base_version`. The
-  request and each entry have `draft_version` for a session that ended.
+  `base_version`, and each entry of `change_requests` without `base` and `base_version`,
+  except where it pushed an earlier merge: there `base` is `merged`. The request and each
+  entry have `draft_version` for a session that ended.
 - Each answer sets `base_held` anew: an answer without `base_held` means qory merges after
   its session, whatever the earlier answers set. `base_held` is the fact when Qory Apiary
   answered. qory does not ask again at the end of the session.
@@ -359,6 +366,79 @@ Apiary is outside them, because the gateway always signs its requests and sends 
 reported. It also covers a request with `session` 0 after the run reported a session,
 unless that request repeats a session-0 request that was answered. Then it gets the answer
 that was stored.
+
+## A run that a member has
+
+A member can work on a stage in a program on the member's computer, such as Claude Code. qory
+then gets the run and its documents from `POST /v1/work-items/take` of the
+[member contract](../../member/v1/README.md), not with a run code. The run has no machine, no
+gateway and no time limit. The rules of this contract hold for it, except where this section
+says otherwise.
+
+qory sends the calls of the run to Qory Apiary, signed with the member key as take is, at the
+addresses and with the bodies of a run on a machine, except `commits` of `pushed-commits`:
+
+- `GET /v1/runs/<run_id>/work-item`, `artifacts`,
+  `artifacts/<version_id>/files/<filename>` and `findings`;
+- `POST /v1/runs/<run_id>/artifacts`, `verdict`, `pushed-commits`, `findings` and
+  `next-session`. `pushed-commits` is for a target whose changes are commits, such as a
+  repository.
+
+No other call of a run applies.
+
+- **Query.** Every call has the query `session=<n>`, the number of the session, which the
+  gateway adds for a run on a machine. The first session has the `session` of the answer to
+  take, and qory adds 1 for each later session. A call before the first session of the run has
+  `session=0`. A `POST` also has `time=<seconds>`, the Unix time in whole seconds, because
+  these bodies have no `time`: `?session=3&time=1798452000`. The signature covers the query.
+  The same request sent again gets `401`, so a repeat needs a new `time`. A `time` more than
+  300 seconds from Qory Apiary's clock, either way, gets an unsigned `401`. A `POST` with no
+  `time` gets `400` `invalid_request`.
+- **`commits`.** An entry of the body of `pushed-commits` may have `commits`: the newest
+  commits of this push to that place, 1 to 20, in git's order, a parent before its child, so
+  `time` does not always rise. The last one is `commit` of the entry, which stays required.
+  Commits that came in with the base branch are left out, and the merge commit that brought
+  them in is there. A run on a machine does not send `commits`. Each item has:
+  - `commit`, in the form of `commit` of the entry;
+  - `subject`, the first line of the commit's message, 0 to 200 characters on one line, cut by
+    qory and with keys masked. It is untrusted text from the repository: show it as data;
+  - `time`, the commit's committer time, RFC 3339 in UTC with whole seconds.
+- **A lost answer.** qory may send `next-session` and `pushed-commits` again, with a new
+  `time`, and a repeat changes nothing. While the run is live, a repeat of `pushed-commits`
+  gets the same answer, and so does a repeat of `next-session` for the newest session of the
+  run. Otherwise the answer is `409`: `run_ended`, or for `next-session` also
+  `session_mismatch`. qory sends `artifacts`, `verdict` and `findings` once.
+- **`401` `unauthorized`,** unsigned: also for a member key that no log-in from the terminal
+  made.
+- **`404` `not_found`:** also for a run on a machine, a run of another member, and a run of a
+  workspace that the member may no longer work in. A gateway's access key gets it on every
+  call but the end for a run that a member has.
+- **`409` `run_ended`:** only for a `POST`: the run ended, also when another member freed the
+  work item. As on a machine, `POST findings` gets `404` `not_found` in its place.
+- **Absent members.** A next-session answer has no `time_limit_minutes`, `model_choice` or
+  `model_provider_credential_name`: the session runs on the member's program and model. A
+  refusal has no `from`. For a run on a machine, `time_limit_minutes` and `from` are required,
+  which the schemas cannot check.
+
+### The end of the run
+
+qory sends `POST /v1/runs/<run_id>/end`, with the same query, whose `session` is the number of
+the last session, and `outcome.schema.json` as the body. The call takes the place of
+`dev.qory.run.exited`, and the stage steps as after that event. qory sends it also after a
+next-session answer with `next` `end`. qory leaves out `exit_code`, because it does not start
+the program, and sends none of Forager's reserved reasons.
+
+The body is `{}` in one case: `next_session` of the answer to take has `next` `end`, and the
+computer has no state of the run, because the member went on at another computer. Qory Apiary
+then uses the `state` and `reason` of the run's last next-session request, and `succeeded`
+when that request had `session` 0. When the run's last next-session answer was not `end`, `{}`
+gets `400` `invalid_request` and changes nothing.
+
+- `204`: the run has ended. The same end again, with the same `state`, `reason` and
+  `exit_code`, gets `204` too. So does a repeat of `{}`, when the run ended with the `state`
+  and `reason` that Qory Apiary used for it.
+- `409` `run_ended`: the run ended in another way before.
+- `401` and `404`, as for the other calls. Any key but a member key gets `401`.
 
 ## Findings
 

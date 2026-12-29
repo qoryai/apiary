@@ -129,7 +129,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # it (`Apiary.Stages.workflow_name/2`), and, once that run ended with no stage picked,
   # why (`points`, `Apiary.Stages.start_points/1`) and the stages the reader may start the
   # work at (`picks`, `%{id:, name:}`, `Apiary.Stages.start_stages/1`; [] for a reader who
-  # may not take a work item in).
+  # may not take a work item in), and the id of the `first` of them in the process
+  # (`Apiary.Stages.first_start_stage/1`).
   @spec start(Scope.t(), struct) :: map | nil
   def start(scope, %WorkItem{source_change_request_id: source, stage_id: nil} = row)
       when is_binary(source) do
@@ -163,7 +164,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       workflow: workflow,
       name: workflow && Stages.workflow_name(workflow_names(scope), workflow),
       points: points,
-      picks: picks
+      picks: picks,
+      first: Stages.first_start_stage(version)
     }
   end
 
@@ -522,9 +524,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   defp gate_approver_line(_scope, _stage, _state, _gate_kind, _can_decide, _changes), do: nil
 
-  # The sentence of who decides on `stage`. The page reads the members only for a stage
-  # that lists approvers.
-  defp who_decides(scope, stage) do
+  @doc false
+  # who_decides/2 is the sentence of who decides on `stage`. It reads the members only for a
+  # stage that lists approvers.
+  @spec who_decides(Scope.t(), map) :: String.t()
+  def who_decides(scope, stage) do
     approvers = approvers(stage)
 
     members =
@@ -1770,15 +1774,19 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # while it waits for one (`Apiary.Stages.check_workflows/2`), for a reader who may act
   # on the stage (`gate.approve`, `Apiary.Access`), checked again with the scope read from
   # the database: `{:ok, work_item}` once the stage started, `{:error, :still_missing}`,
-  # or another `{:error, reason}`.
-  @spec check(Scope.t(), struct) :: {:ok, struct} | {:error, term}
-  def check(scope, row) do
-    with :ok <- Access.authorize(scope, :"gate.approve", row) do
-      case Application.get_env(:apiary, __MODULE__, [])[:harness_read] do
-        nil -> Stages.check_workflows(scope, row)
-        read -> Stages.check_workflows(scope, row, read)
-      end
-    end
+  # or another `{:error, reason}`. `read` reads the harness.
+  @spec check(Scope.t(), struct, (Scope.t(), struct -> term)) :: {:ok, struct} | {:error, term}
+  def check(scope, row, read \\ harness_read()) do
+    with :ok <- Access.authorize(scope, :"gate.approve", row),
+         do: Stages.check_workflows(scope, row, read)
+  end
+
+  @doc false
+  # harness_read/0 is the read of the workflows that a workspace's harness lists.
+  @spec harness_read() :: (Scope.t(), struct -> term)
+  def harness_read do
+    Application.get_env(:apiary, __MODULE__, [])[:harness_read] ||
+      (&Apiary.Stacks.Sources.chosen_declared/2)
   end
 
   ## The board

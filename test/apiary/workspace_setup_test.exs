@@ -390,6 +390,14 @@ defmodule Apiary.WorkspaceSetupTest do
       end
     end
 
+    test "waits for no machine while a member has its work item", ctx do
+      {:ok, item} = WorkItems.take_in_test(ctx.scope, "Hi! Where are you running?")
+      Apiary.MemberRunsFixtures.with_member!(item, ctx.scope.user)
+      later = DateTime.add(DateTime.utc_now(), 301, :second)
+
+      assert %{state: :waiting} = WorkspaceSetup.test_run(ctx.workspace, later)
+    end
+
     test "passed: ended by its exit, its run completed", ctx do
       {:ok, item} = WorkItems.take_in_test(ctx.scope, "Hi! Where are you running?")
       refute Edition.test_run_passed?(ctx.workspace)

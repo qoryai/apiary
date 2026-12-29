@@ -26,7 +26,7 @@ defmodule ApiaryWeb.Contract.MemberVariablesControllerTest do
 
   setup do
     %{scope: owner} = sign_up_fixture()
-    %{access_key: key, secret: seed} = member_key_fixture(owner)
+    %{access_key: key, secret: seed} = login_key_fixture(owner)
 
     site =
       Apiary.NodesFixtures.target_fixture(%{
@@ -513,7 +513,7 @@ defmodule ApiaryWeb.Contract.MemberVariablesControllerTest do
 
     test "a member whose role may not write is forbidden", %{owner: owner} do
       %{scope: admin, membership: membership} = member_fixture(owner, :admin)
-      %{access_key: key, secret: seed} = member_key_fixture(admin)
+      %{access_key: key, secret: seed} = login_key_fixture(admin)
       ctx = %{key: key, seed: seed}
 
       done!(set(ctx, "REGION", scope_of(owner), false, "eu"))

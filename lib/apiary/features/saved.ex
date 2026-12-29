@@ -215,9 +215,17 @@ defmodule Apiary.Features.Saved do
     end
   end
 
-  @doc "running_runs/0 is how many runs are running now, in every workspace."
+  @doc """
+  running_runs/0 is how many runs are running now, in every workspace.
+  """
+  # Without the runs that members have on their computers, which can stay open for days.
   @spec running_runs() :: non_neg_integer
-  def running_runs, do: Repo.aggregate(from(r in Run, where: r.state == "running"), :count)
+  def running_runs do
+    Repo.aggregate(
+      from(r in Run, where: r.state == "running" and is_nil(r.member_since)),
+      :count
+    )
+  end
 
   @doc """
   save/3 saves the features listed in `wanted`, atoms or their names, for the instance admin
@@ -449,7 +457,7 @@ defmodule Apiary.Features.Saved do
   # Every feature of the release is seen by the variable's list, the config features too:
   # the list has the ones the config turns on (`Apiary.Features.boot!/0`).
   defp keep_env_list do
-    names = names(Features.boot!() -- Features.unreleased())
+    names = names(Features.boot!())
 
     Repo.transact(fn ->
       row = lock_row()
@@ -542,11 +550,9 @@ defmodule Apiary.Features.Saved do
 
   # The names `row` has seen, with `features` added after them. `registry` is not added
   # while `QORY_REGISTRY` is not set, which locks it off: it takes its default once the
-  # variable is set, which turns it on. Nor is a feature that is not released
-  # (`Apiary.Features.unreleased/0`): the release that builds it finds it not seen.
+  # variable is set, which turns it on.
   defp seen(row, features) do
     features = if registry_set?(), do: features, else: features -- [:registry]
-    features = features -- Features.unreleased()
     Enum.uniq(row.features_seen ++ names(features))
   end
 

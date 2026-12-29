@@ -3,7 +3,10 @@ defmodule Apiary.DiagnosticsSchema do
   The run diagnostics contract's schemas (`priv/contract/diagnostics/v1/`): the document,
   the run list and its refusal, the variable list, a variable's set and unset and their
   refusal, each built for validation, with the integration and provisioner definitions it
-  refers to, vendored under `test/fixtures/contract/`. Nothing is fetched. Test support.
+  refers to, vendored under `test/fixtures/contract/`. The document refers to Forager's
+  definitions too, through the member contract, from Forager's contract directory
+  (`Apiary.ContractFixtures.contract_dir/0`), so a test that builds `root/0` is tagged
+  `:contract`. Nothing is fetched. Test support.
   """
 
   @behaviour JSV.Resolver
@@ -40,9 +43,17 @@ defmodule Apiary.DiagnosticsSchema do
 
   defp build(file) do
     JSV.build!(%{"$ref" => @base <> "diagnostics/v1/" <> file},
-      resolver: {__MODULE__, @roots},
+      resolver: {__MODULE__, @roots ++ forager()},
       formats: true
     )
+  end
+
+  # The directory of Forager's contracts, when its contract directory is there.
+  defp forager do
+    case Apiary.ContractFixtures.contract_dir() do
+      nil -> []
+      dir -> [Path.expand("../..", dir)]
+    end
   end
 
   @doc "`:ok`, or `{:error, error}` with what the schema refuses in `document`, decoded."

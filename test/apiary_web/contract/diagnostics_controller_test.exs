@@ -237,6 +237,8 @@ defmodule ApiaryWeb.Contract.DiagnosticsControllerTest do
       %{key: key, seed: seed, run: run}
     end
 
+    # The document's schema refers to Forager's (`Apiary.DiagnosticsSchema`).
+    @tag :contract
     test "answers any run of the instance, signed, with its log and machine logs, and records the use",
          %{key: key, seed: seed, run: run} do
       assert is_nil(key.last_used_at)
@@ -390,7 +392,10 @@ defmodule ApiaryWeb.Contract.DiagnosticsControllerTest do
             {verb, path} not in [
               {:get, "/v1/runs/:run_id/diagnostics"},
               {:get, "/v1/runs"},
-              {:get, "/v1/variables"}
+              {:get, "/v1/variables"},
+              # The log-in from the terminal takes no signature.
+              {:post, "/v1/login"},
+              {:post, "/v1/login/code"}
             ],
             do: {verb, path, plug}
 

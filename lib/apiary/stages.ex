@@ -403,6 +403,18 @@ defmodule Apiary.Stages do
     end
   end
 
+  # first_start_stage/1 is the one of `start_stages/1` that comes first in the process, as
+  # the first of them can be the process's default, a later stage; nil for none. A start at
+  # a stage passes over the stages before it, so the program of a member starts at no other
+  # one: by a decision (`ApiaryWeb.WorkItemLive.Decision`) or by the verdict of a start run
+  # (`start_pick/3`).
+  @doc false
+  @spec first_start_stage(Processes.Version.t()) :: String.t() | nil
+  def first_start_stage(%Processes.Version{} = version) do
+    ids = start_stages(version)
+    Enum.find_value(Processes.stages(version), &(&1["id"] in ids && &1["id"]))
+  end
+
   # start_at/4 starts take in `take_in` of the work item `id`, locked by the caller's
   # transaction, at the stage `stage_id` of `version`, one of `start_stages/1`, as Take in
   # does where no process is set for a start run (`start_run/3`): the work
@@ -1012,8 +1024,15 @@ defmodule Apiary.Stages do
       is_binary(run.work_item_process_id) ->
         :ok
 
+      # A run that a member cancelled closes only the starts with a time after the cancel: a
+      # cancel in the browser closed the others (`Apiary.Runs.cancel/2`), and a take over
+      # keeps them for the member. The time of a start by another process's result is when
+      # the session with that result started (`then_start/7`), so one made after the cancel
+      # can have an earlier time, and goes on.
       newest_run?(run) and stopped?(run) ->
-        MemberStart.close([work_item.id], DateTime.utc_now())
+        cancelled = if on?(), do: Cancel.cancelled_run(run)
+        since = cancelled && cancelled.cancel_requested_at
+        MemberStart.close([work_item.id], DateTime.utc_now(), since)
 
       # A newer run of the same start reads its starts (`conflict_run!/4`).
       process_run?(run) and not newest_run?(run) ->
@@ -1866,16 +1885,21 @@ defmodule Apiary.Stages do
   # no member for documents with none. The entry's settings are those of the documents, so
   # the answer to the request before the first session starts the session the documents
   # describe (`first_session/2`). Nothing for any other run.
+  #
+  # A run that a member takes in a program on their computer keeps the same, as its take is
+  # its claim: with no time limit (`limits` `:none`, so each `time_limit_minutes` is nil)
+  # and no model choice, as the program runs on the member's model.
   @doc false
   @spec claim_sessions!(
           DispatchRun.t(),
-          %{optional(String.t()) => pos_integer},
+          %{optional(String.t()) => pos_integer} | :none,
           %{optional(String.t()) => %{String.t() => map | String.t()}},
           %{optional(String.t()) => map} | nil,
           %{entries: [%{id: String.t(), workflow: String.t()}], not_kept: map} | nil
         ) :: :ok
   def claim_sessions!(%DispatchRun{} = run, limits, models \\ %{}, first \\ nil, list \\ nil)
-      when is_map(limits) and is_map(models) and (is_nil(first) or is_map(first)) and
+      when (is_map(limits) or limits == :none) and is_map(models) and
+             (is_nil(first) or is_map(first)) and
              (is_nil(list) or is_map(list)) do
     list = list || %{entries: [], not_kept: %{}}
 
@@ -2083,7 +2107,9 @@ defmodule Apiary.Stages do
   defp weight(minutes), do: Apiary.Dispatches.RunEnd.session_seconds(minutes)
 
   # The minutes of a session of `workflow` of `run`: its limit in `limits`, as the claim
-  # read them, else read now.
+  # read them, else read now; none for a run with no time limits (`:none`).
+  defp session_minutes(_run, :none, _workflow), do: nil
+
   defp session_minutes(run, limits, workflow) do
     Map.get_lazy(limits, workflow, fn ->
       Apiary.Dispatches.RunSettings.time_limit_minutes(run, workflow)
@@ -2621,7 +2647,9 @@ defmodule Apiary.Stages do
   # of today. Nothing steps: the run's
   # end steps the stage (`run_ended/1`). With the end as the answer, the row has no
   # `response`. It keeps the request's number and versions, and neither `state` nor
-  # `reason`: how the run ended is read from its exit alone, as for a run with no row.
+  # `reason`: how the run ended is read from its exit alone, as for a run with no row. The
+  # row of a run that a member has keeps both, for an end without a state
+  # (`closing_report/1`), and the stage reads neither (`stage_state/1`).
   # With a question to a person as the answer (`ask!/2`), the row keeps them all, and the
   # number of the newest verdict version, for the entry's result (`entry_session/1`).
   # After a session that will stop the stage at the run's end (`stops?/3`), the answer is
@@ -2637,7 +2665,8 @@ defmodule Apiary.Stages do
     outcome = step(work_item, stage, {:run, result}, facts)
     step = Map.put(step, :stops?, stops?(report.state, result, outcome))
     kept = reported(report)
-    ended = pending |> Ecto.Changeset.change(Keyword.drop(kept, [:state, :reason]))
+    shown = if member_run?(run), do: kept, else: Keyword.drop(kept, [:state, :reason])
+    ended = Ecto.Changeset.change(pending, shown)
     ended = Repo.update!(ended)
     :ok = row_read!(work_item, run, ended, counted_verdict(pushed, report.state))
 
@@ -2689,7 +2718,7 @@ defmodule Apiary.Stages do
           step
 
         start_run?(run) ->
-          Map.put(step, :pick, start_pick(run, verdict))
+          Map.put(step, :pick, start_pick(run, step.version, verdict))
 
         stepped? ->
           # A process's session asks on its row, through its step.
@@ -2702,22 +2731,25 @@ defmodule Apiary.Stages do
     answer(step, ended, waiting(work_item, run))
   end
 
-  # start_pick/2 is the stage that the session of the start run `run` (`start_run/3`)
+  # start_pick/3 is the stage that the session of the start run `run` (`start_run/3`)
   # picked, `{stage_id, reason}`, from `verdict`, its verdict that counts
   # (`counted_verdict/2`): none from a session that failed or was cancelled. Only a
   # `passed` has a stage (`Apiary.Artifacts`), the newest version of the run's verdict,
-  # which the session stored. nil for none, and for a run that a member cancelled.
-  defp start_pick(run, {:verdict, :passed, _points}) do
+  # which the session stored. nil for none, for a run that a member cancelled, and for a run
+  # that a member has where it is any other than the first (`first_start_stage/1`): the
+  # work item's page then asks.
+  defp start_pick(run, version, {:verdict, :passed, _points}) do
     with false <- Cancel.dispatch_run_cancelled?(run),
-         %{} = version <- Artifacts.newest_of_run(run, "verdict", "main"),
-         {:ok, %{"stage" => %{"id" => id} = stage}} <- Artifacts.stored_json(version) do
+         %{} = pushed <- Artifacts.newest_of_run(run, "verdict", "main"),
+         {:ok, %{"stage" => %{"id" => id} = stage}} <- Artifacts.stored_json(pushed),
+         true <- id == first_start_stage(version) or not member_run?(run) do
       {id, stage["reason"]}
     else
       _none -> nil
     end
   end
 
-  defp start_pick(_run, _verdict), do: nil
+  defp start_pick(_run, _version, _verdict), do: nil
 
   # The session of the stage that no report ended yet, while the stage still runs the run
   # and the work item is at the session's place; else the row goes, and nil, as for none.
@@ -2941,7 +2973,7 @@ defmodule Apiary.Stages do
   # queued, the end. A question that the step of a process's row asks after a session of a
   # run of a process that starts besides at take in (`asks`, `list_ended/2`) comes before
   # the order. A start run has no order: the session the claim recorded, then the end, and
-  # the stage its session picked (`pick`, `start_pick/2`) starts (`{:start, pick}`), with
+  # the stage its session picked (`pick`, `start_pick/3`) starts (`{:start, pick}`), with
   # a separate run.
   defp next_step(%{work_item: %{id: id}, run: run} = step, waiting) do
     work_item = at_row(Repo.get!(WorkItem, id))
@@ -3214,11 +3246,7 @@ defmodule Apiary.Stages do
             target: run.target_id
           )
 
-        # A row that `run` was to run again (`row_again!/5`) goes on with the new run.
-        Repo.update_all(
-          from(p in WorkItemProcess, where: p.start_run_id == ^run.id and is_nil(p.ended_at)),
-          set: [start_run_id: next.id]
-        )
+        row_goes_on!(run, next)
 
       true ->
         :ok
@@ -3674,13 +3702,18 @@ defmodule Apiary.Stages do
 
   defp escalate_read_at(%Escalation{}), do: nil
 
-  # When a pool last claimed `run`; nil for never.
+  # When a member took `run` in a program on their computer, else when a pool last claimed
+  # it; nil for never.
   defp claimed_at(%DispatchRun{id: id}),
     do:
       Repo.one(
-        from d in Dispatches.Dispatch,
-          where: d.dispatch_run_id == ^id,
-          select: max(d.claimed_at)
+        from r in DispatchRun,
+          left_join: m in Run,
+          on: m.dispatch_run_id == r.id,
+          left_join: d in Dispatches.Dispatch,
+          on: d.dispatch_run_id == r.id,
+          where: r.id == ^id,
+          select: type(coalesce(max(m.member_since), max(d.claimed_at)), :utc_datetime_usec)
       )
 
   # When the newest session of the work item's runs that handled feedback started, of the
@@ -4357,6 +4390,33 @@ defmodule Apiary.Stages do
       else: ended ++ open
   end
 
+  # member_sessions/1 is the sessions that the run of the queue `id`, one that a member
+  # has or had in a program on their computer, started, in order: the workflow, the state
+  # it was reported with, nil for none, and by Qory Apiary's clock when it started and
+  # when its end was reported. None for a run whose stage keeps no sessions, and for nil,
+  # a run whose run of the queue is gone.
+  @doc false
+  @spec member_sessions(Ecto.UUID.t() | nil) :: [
+          %{
+            workflow: String.t() | nil,
+            state: String.t() | nil,
+            started_at: DateTime.t(),
+            ended_at: DateTime.t() | nil
+          }
+        ]
+  def member_sessions(nil), do: []
+
+  def member_sessions(id) when is_binary(id) do
+    for session <- started(sessions(%DispatchRun{id: id})) do
+      %{
+        workflow: session.workflow,
+        state: session.state,
+        started_at: session.inserted_at,
+        ended_at: session.state && session.updated_at
+      }
+    end
+  end
+
   # newest_session/1 is the newest session of `run`, a run of the queue of a stage with
   # `shared_run: true` (`Apiary.Stages.Session`): the session the run is in, or ended
   # last; nil for a run with none. Its `workflow` is the run's workflow now, as the run's
@@ -4699,6 +4759,39 @@ defmodule Apiary.Stages do
           nil -> {:error, :run_ended}
           pending -> {:step, pending}
         end
+    end
+  end
+
+  # last_report/1 is the number of the newest next-session request of `run`, a run of the
+  # queue, with the answer it got, as next_session/2 returned it: 0 for the request before
+  # the first session. nil for a run that sent none.
+  @doc false
+  @spec last_report(DispatchRun.t()) :: {non_neg_integer, {:session, map} | :end} | nil
+  def last_report(%DispatchRun{} = run) do
+    case newest_reported(sessions(run)) || first_answer(run) do
+      %Session{forager_session: number} = session when is_integer(number) ->
+        {number, response(session.response || %{"next" => "end"})}
+
+      %Session{response: %{} = stored} ->
+        {0, response(stored)}
+
+      nil ->
+        nil
+    end
+  end
+
+  # closing_report/1 is the state and reason of the newest next-session request of `run`,
+  # a run of the queue that a member has, where its answer was the end; `succeeded` for
+  # the request before the first session. nil for any other answer, and for none.
+  @doc false
+  @spec closing_report(DispatchRun.t()) :: {String.t(), String.t() | nil} | nil
+  def closing_report(%DispatchRun{} = run) do
+    case newest_reported(sessions(run)) || first_answer(run) do
+      %Session{sequence: 0, response: %{"next" => "end"}} -> {"succeeded", nil}
+      %Session{sequence: 0} -> nil
+      %Session{response: %{"next" => "session"}} -> nil
+      %Session{state: state, reason: reason} when is_binary(state) -> {state, reason}
+      _none -> nil
     end
   end
 
@@ -7069,6 +7162,18 @@ defmodule Apiary.Stages do
     |> start_waiting(work_item)
   end
 
+  # start_again/1 is the end of `run` with no run queued in its place, in the caller's
+  # transaction, which holds the work item `FOR UPDATE`: each Start a run that `run` was for
+  # waits again (`Apiary.Facts.Comments.wait_again/2`) and starts as at any run's end
+  # (`read_named/1`).
+  @doc false
+  @spec start_again(DispatchRun.t()) :: [Apiary.Dispatches.Settle.told()]
+  def start_again(%DispatchRun{work_item_id: id} = run) do
+    in_transaction!()
+    :ok = Comments.wait_again(lock!(id), run)
+    read_named(id)
+  end
+
   defp start_waiting([], _work_item), do: []
 
   defp start_waiting([fact | rest], work_item) do
@@ -8554,6 +8659,19 @@ defmodule Apiary.Stages do
          do: :ok = process_started!(work_item, entry, start_run_id: run.id)
 
     live_row(work_item, id)
+  end
+
+  # row_goes_on!/2: a live row that `run`, a run of a process's start, was to run again
+  # (`row_again!/5`) goes on with `next`, the run queued in its place.
+  @doc false
+  @spec row_goes_on!(DispatchRun.t(), DispatchRun.t()) :: :ok
+  def row_goes_on!(%DispatchRun{id: id}, %DispatchRun{id: next_id}) do
+    Repo.update_all(
+      from(p in WorkItemProcess, where: p.start_run_id == ^id and is_nil(p.ended_at)),
+      set: [start_run_id: next_id]
+    )
+
+    :ok
   end
 
   # A run of the process `entry`, queued at the stage
@@ -12508,17 +12626,30 @@ defmodule Apiary.Stages do
   # The runs queued before for the entry of `spec`, in its round, in the take in, and,
   # with `per_target?`, in the target `target_id`. A run that continues a paused run
   # (`Apiary.Dispatches.requeue_for_pause/2`) is no new run, and neither is one queued
-  # again for its image (`Apiary.Dispatches.requeue_for_image/1`).
+  # again for its image (`Apiary.Dispatches.requeue_for_image/1`). One that a member gave
+  # back is not counted, as the run queued in its place is (`given_back/1`).
   defp runs_of_entry(work_item, stage, spec, per_target?, target_id) do
     from(d in DispatchRun,
       where: d.work_item_id == ^work_item.id and d.take_in == ^work_item.take_in,
       where: d.stage_id == ^stage["id"] and d.workflow == ^spec.workflow,
       where: d.round == ^spec.round and is_nil(d.continues_id) and not d.image_requeue,
-      where: not is_nil(d.stage_entry)
+      where: not is_nil(d.stage_entry) and d.id not in subquery(given_back(work_item))
     )
     |> then(&if(per_target?, do: from(d in &1, where: ^in_target(target_id)), else: &1))
     |> Repo.all()
     |> Enum.count(&(entry_key(stage, &1) == {spec.entry, spec.loop_entry, spec.workflow}))
+  end
+
+  # The runs of the queue of `work_item` that a member had and handed back, or that were
+  # taken back from them (`Apiary.Dispatches.RunEnd.member_left/3`). A run on a machine that
+  # ended `released` is none of them.
+  defp given_back(%WorkItem{id: id}) do
+    from r in Run,
+      join: d in DispatchRun,
+      on: d.id == r.dispatch_run_id,
+      where: d.work_item_id == ^id and d.end_cause == :released,
+      where: not is_nil(r.member_since),
+      select: d.id
   end
 
   # The runs in the target `target_id`, those with no target for nil.
@@ -13231,6 +13362,10 @@ defmodule Apiary.Stages do
   # session that a report ended (`reported_state/1`), nil for none.
   #
   #   * `:cancelled`, a member cancelled it: no verdict of it counts;
+  #   * nil too, a shared run that its member handed back, `released`, after a session of
+  #     it succeeded: the run queued after it goes on after that session
+  #     (`Apiary.Dispatches.requeue_for_hand_back/1`), so the verdicts of the sessions
+  #     before it count;
   #   * `:ignored`, it ended for a cause the stage runner ignores (`@ignored_ends`): no
   #     verdict of it counts, but a page shows its escalate as did not pass;
   #   * `:before_exit`, it ended for any other cause but its exit: no verdict of it
@@ -13243,6 +13378,7 @@ defmodule Apiary.Stages do
   defp run_stop(end_cause, registered) do
     cond do
       Run.cancel_requested?(registered) -> :cancelled
+      end_cause == :released and registered[:session_state] == "succeeded" -> nil
       end_cause in @ignored_ends -> :ignored
       end_cause not in [nil, :run_ended] -> :before_exit
       ended_stopped?(end_cause, registered) -> :stopped
@@ -13258,8 +13394,24 @@ defmodule Apiary.Stages do
   # entry of the stage and that a report ended: "succeeded", "failed" or "cancelled"; nil
   # for none.
   defp reported_state(sessions) do
-    sessions |> Enum.reverse() |> Enum.find_value(&(&1.source == :stage && &1.state))
+    sessions |> Enum.reverse() |> Enum.find_value(&(&1.source == :stage && stage_state(&1)))
   end
+
+  # The state of a session as its stage reads it. A row with a state and no answer is one
+  # that a step on a shared run writes before the answer, or that of a member's run of a
+  # stage without `shared_run` (`entry_ended/3`), whose exit alone says how it ended: nil.
+  defp stage_state(%Session{response: nil, state: state, dispatch_run_id: id})
+       when is_binary(state) do
+    if DispatchRun |> Repo.get!(id) |> shared_stage(), do: state
+  end
+
+  defp stage_state(%Session{state: state}), do: state
+
+  # Whether a member has the run of the queue in a program on their computer
+  # (`Apiary.Runs.Run.member?/1`).
+  defp member_run?(%DispatchRun{id: id}),
+    do:
+      Repo.exists?(from r in Run, where: r.dispatch_run_id == ^id and not is_nil(r.member_since))
 
   # sessions_stop/3 is `run_stop/2` for the sessions of a shared run that ran an entry of
   # the stage, from `sessions`, the run's sessions in order.
@@ -13280,10 +13432,9 @@ defmodule Apiary.Stages do
         where: s.dispatch_run_id in ^ids and not is_nil(s.state) and s.sequence >= 1,
         where: s.source == :stage,
         distinct: s.dispatch_run_id,
-        order_by: [desc: s.sequence],
-        select: {s.dispatch_run_id, s.state}
+        order_by: [desc: s.sequence]
     )
-    |> Map.new()
+    |> Map.new(&{&1.dispatch_run_id, stage_state(&1)})
   end
 
   # sessions_count?/1 is whether a verdict of a session of a shared run can count, from
@@ -15370,6 +15521,13 @@ defmodule Apiary.Stages do
         {approved_before(artifact, newest, person_listed(approvals), listed(approvals)), newest}
     end
   end
+
+  @doc false
+  # person_approved/1 is the public ids of the work item's versions that a person's approval
+  # lists. A version that counts as approved because a record links it is not one.
+  @spec person_approved(WorkItem.t()) :: MapSet.t(String.t())
+  def person_approved(%WorkItem{} = work_item),
+    do: work_item |> approvals_by_version() |> person_listed()
 
   @doc false
   # runs_since_approval/1 is the numbers of the registered runs of the work item's take in

@@ -234,6 +234,23 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       end
     end
 
+    test "while a member has the work item, a queued run's line is a running run's" do
+      member = %{starts: {:member, "sam"}}
+
+      for {run, test?, words, line} <- [
+            {%{}, false, "Explore is queued.",
+             "The agent reads the ticket, then writes a proposal and questions."},
+            {%{sent: true, sent_by: nil}, false, "Explore is queued again, with the comments.",
+             "The agent reads the ticket, the newest proposal and the comments, then writes the next proposal and questions."},
+            {%{}, true, "Explore is queued.", "The agent writes a reply to the line."}
+          ] do
+        run = 3 |> pending_run() |> Map.merge(run) |> Map.merge(member)
+        html = tab(work_item(%{test: test?, status: :queued, run: run}), test: test?)
+        assert text(html, "#work-item-explore-wait-h") == words
+        assert text(html, "#work-item-explore-wait p + p") == line
+      end
+    end
+
     test "a test work item's lines link too" do
       w = work_item(%{test: true, status: :running, run: running_run(3)})
       html = tab(w, test: true)

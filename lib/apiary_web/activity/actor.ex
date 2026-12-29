@@ -15,6 +15,7 @@ defmodule ApiaryWeb.Activity.Actor do
   alias Apiary.Accounts.Scope
   alias Apiary.Audit
   alias Apiary.Audit.Entry
+  alias Apiary.Kinds.Runtimes
 
   @typedoc """
   The core's words for an actor: its `kind` (`:person`, `:access_key`, `:instance`, or
@@ -25,7 +26,9 @@ defmodule ApiaryWeb.Activity.Actor do
           required(:kind) => :person | :access_key | :instance | :gone,
           required(:text) => String.t() | nil,
           optional(:you?) => boolean | nil,
-          optional(:detail) => String.t()
+          optional(:detail) => String.t(),
+          # The program that the person acted in, by its name (`program/1`).
+          optional(:program) => String.t()
         }
 
   @typedoc "An entry's actor, as the column draws it: the core's words, and the edition's."
@@ -58,10 +61,16 @@ defmodule ApiaryWeb.Activity.Actor do
   page, from the names it read.
   """
   @spec words(Entry.t(), Audit.names(), Scope.t()) :: words
-  def words(%Entry{actor_kind: :person, actor_id: id}, names, scope) do
-    case names.users[id] do
-      nil -> %{kind: :gone, text: gettext("Former member")}
-      email -> %{kind: :person, text: email, you?: scope.user && scope.user.id == id}
+  def words(%Entry{actor_kind: :person, actor_id: id, details: details}, names, scope) do
+    person =
+      case names.users[id] do
+        nil -> %{kind: :gone, text: gettext("Former member")}
+        email -> %{kind: :person, text: email, you?: scope.user && scope.user.id == id}
+      end
+
+    case program(details) do
+      nil -> person
+      program -> Map.put(person, :program, program)
     end
   end
 
@@ -75,12 +84,36 @@ defmodule ApiaryWeb.Activity.Actor do
   def words(%Entry{actor_kind: :instance}, _names, _scope),
     do: %{kind: :instance, text: gettext("Qory Apiary")}
 
+  # The program that a request came from: its title in the runtimes of the contract, or, for
+  # one that is not there, what it calls itself. That is a text from outside.
+  defp program(%{"program" => name}) when is_binary(name) do
+    case Runtimes.fetch(name) do
+      {:ok, %{title: title}} -> title
+      :error -> Apiary.ExternalText.present(name)
+    end
+  end
+
+  defp program(_details), do: nil
+
   @doc """
   The Who column's cell: the edition's rendering where it gave one (`of/4`), the core's
   words otherwise.
   """
   attr :id, :string, required: true
   attr :actor, :map, required: true, doc: "the actor, as `of/4` answers"
+
+  # The program beside the cell of who acted in it.
+  def actor(%{actor: %{edition: nil, words: %{program: program} = words}} = assigns) do
+    actor = %{edition: nil, words: Map.delete(words, :program)}
+    assigns = assign(assigns, actor: actor, program: program)
+
+    ~H"""
+    <span id={@id} class="inline-flex min-w-0 items-center gap-2">
+      <.actor id={"#{@id}-who"} actor={@actor} />
+      <span class="q-faint">{gettext("in %{program}", program: @program)}</span>
+    </span>
+    """
+  end
 
   def actor(%{actor: %{edition: nil, words: words}} = assigns) do
     assigns = assign(assigns, :actor, words)

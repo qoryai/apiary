@@ -11,6 +11,7 @@ defmodule Apiary.Runs.WaitingTest do
   import Apiary.AccessKeysFixtures
   import Apiary.DispatchedRunsFixtures, only: [walked_claim: 2, workspace_gateway!: 1]
   import Apiary.MachineTypesFixtures
+  import Apiary.MemberRunsFixtures
   import Apiary.ModelKeysFixtures
   import Apiary.NodesFixtures
   import Apiary.OrganisationsFixtures
@@ -120,6 +121,37 @@ defmodule Apiary.Runs.WaitingTest do
     )
 
     assert reason(run) == :no_pool
+  end
+
+  test "while a member has its work item, the member, before any other reason", %{
+    scope: scope
+  } do
+    work_item = work_item_fixture(scope)
+    {:ok, run} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
+    other = queue!(scope)
+    {pool, _key} = ready_pool!(scope)
+    name = Apiary.Accounts.User.short_name(scope.user.email)
+    held = with_member!(work_item, scope.user)
+
+    assert reason(run) == {:member, name}
+    assert Waiting.starts_all([run.id, other.id]) == %{run.id => {:member, name}}
+
+    # A work item that ended counts no member, nor does one whose member's account is gone.
+    Repo.update!(Ecto.Changeset.change(held, state: :undone))
+    refute match?({:member, _name}, reason(run))
+    held |> Repo.reload!() |> Ecto.Changeset.change(state: :exploring) |> Repo.update!()
+    Repo.update!(Ecto.Changeset.change(held, member_id: nil))
+    assert reason(run) == {:pool, pool.name}
+  end
+
+  test "while a member has its work item, no machine type is unserved", %{scope: scope} do
+    {pool, _key} = ready_pool!(scope)
+    run = no_fit!(scope, pool)
+    work_item = Repo.get!(Apiary.WorkItems.WorkItem, run.work_item_id)
+
+    assert Apiary.MachineTypes.unserved(scope.workspace, work_item.id) == "large"
+    with_member!(work_item, scope.user)
+    assert Apiary.MachineTypes.unserved(scope.workspace, work_item.id) == nil
   end
 
   test "with no pool ready, no pool", %{scope: scope} do
@@ -425,6 +457,38 @@ defmodule Apiary.Runs.WaitingTest do
       assert {:ok, %{run: %DispatchRun{}}} = walked_claim(key, Dispatches.now())
       run = queue!(scope)
       assert reason(run) == {:busy, :instance}
+    end
+  end
+
+  describe "needs_person?/1" do
+    test "is whether no pool is ready or fits the run, whoever has the work item",
+         %{scope: scope} do
+      run = queue!(scope)
+      assert Waiting.needs_person?(run)
+
+      {pool, _key} = ready_pool!(scope)
+      refute Waiting.needs_person?(run)
+
+      run = no_fit!(scope, pool)
+      with_member!(Repo.get!(Apiary.WorkItems.WorkItem, run.work_item_id), scope.user)
+      assert Waiting.needs_person?(Repo.get!(DispatchRun, run.id))
+    end
+
+    @tag needs: [:factory, :secrets]
+    test "is whether each model key needs a new value, not a wait for one", %{scope: scope} do
+      ready_pool!(scope)
+      provider = provider!(scope, "Team keys", [%{value_id: "main", value: "sk-ant-starts-new"}])
+      run = queue!(scope) |> waits_on!([provider.id])
+      run = Repo.get!(DispatchRun, run.id)
+      refute Waiting.needs_person?(run)
+
+      cooling!(provider, in_seconds(3600))
+      refute Waiting.needs_person?(run)
+
+      key = run_key!(scope, key_value!(provider, "main"))
+      now = DateTime.utc_now()
+      :ok = Apiary.ModelKeys.reject([key], [%{credential: "model-1", at: now}], now)
+      assert Waiting.needs_person?(run)
     end
   end
 

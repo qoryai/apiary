@@ -137,6 +137,17 @@ defmodule ApiaryWeb.WorkItemLive.NoPoolTest do
     refute has_element?(view, "#work-item-step-run")
   end
 
+  test "while a member has the work item, no ask for a pool", %{conn: conn, scope: scope} do
+    _pool = direct_pool(scope)
+    work_item = work_item_fixture(scope)
+    explore_run_fixture(work_item, state: :waiting)
+    Apiary.MemberRunsFixtures.with_member!(work_item, scope.user)
+    {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+    refute has_element?(view, "#work-item-explore-no-pool")
+    refute has_element?(view, "#work-item-step-no-pool")
+  end
+
   test "a ready pool: today's words", %{conn: conn, scope: scope} do
     _place = handover_place_fixture(scope)
     work_item = queued(scope)

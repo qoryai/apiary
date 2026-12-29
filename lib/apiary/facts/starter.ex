@@ -44,6 +44,9 @@ defmodule Apiary.Facts.Starter do
   #     it. That transaction holds the collection's record; then every such work item,
   #     `FOR UPDATE` in one query in the order of their ids, before the first run takes
   #     the workspace's counter of run numbers.
+  #   * `taken_over/1`, where a member takes the work item over from a machine
+  #     (`Apiary.Dispatches.MemberRun`): the cancelled run starts none at its end, so the
+  #     run that takes its place is queued with the cancel, and waits for the member.
   @moduledoc false
 
   import Ecto.Query
@@ -51,8 +54,8 @@ defmodule Apiary.Facts.Starter do
   alias Apiary.Adapters.Collection
   alias Apiary.ChangeRequests.ChangeRequest
   alias Apiary.Dispatches.DispatchRun
-  alias Apiary.Facts.{Fact, Reader}
-  alias Apiary.Repo
+  alias Apiary.Facts.{Comments, Fact, Reader}
+  alias Apiary.{Processes, Repo}
   alias Apiary.Runs.{Cancel, Run}
   alias Apiary.Stages
   alias Apiary.WorkItems.WorkItem
@@ -224,6 +227,57 @@ defmodule Apiary.Facts.Starter do
     end
   end
 
+  # taken_over/1 queues the run that takes the place of `run`, a run of a process that
+  # starts besides at take in, which a member's take over cancelled in the caller's
+  # transaction: for the same start, in the same target, with the same change request and
+  # the comments that went with `run`. For an adapter's record (`started_by` has its
+  # `fact`), only where one is still open and not handled for the process in that target;
+  # a conflict that a session found has none. For a start run
+  # (`Apiary.Stages.start_run/3`), the take in's start run again, in the same process
+  # version, while the work item is in no stage: once the run picked one, its stage goes
+  # on. The caller holds the table of machine types, as `start_run/3` needs. A run whose
+  # place another has already queues none, nor does a run of any other kind.
+  @doc false
+  @spec taken_over(DispatchRun.t()) :: :ok
+  def taken_over(%DispatchRun{list_entry_id: id, work_item_process_id: nil} = run)
+      when is_binary(id) do
+    work_item = Stages.at_row(Repo.get!(WorkItem, run.work_item_id))
+
+    cond do
+      Stages.start_run?(run) and work_item.stage_id == nil ->
+        version = Processes.get_version!(run.process_version_id)
+        _started = Stages.start_run(work_item.id, run.take_in, version)
+
+      Stages.start_run?(run) ->
+        :ok
+
+      not match?(%{"fact" => _id}, run.started_by) or open_for?(work_item, run) ->
+        opts = [
+          cause: {run.trigger, run.started_by},
+          target: run.target_id,
+          named: run.named_change_request_id
+        ]
+
+        with {:ok, next} <- Stages.queue_fact_run(work_item, id, opts) do
+          :ok = Stages.row_goes_on!(run, next)
+          Comments.go_on(run, next)
+        end
+
+      true ->
+        :ok
+    end
+
+    :ok
+  end
+
+  def taken_over(%DispatchRun{}), do: :ok
+
+  defp open_for?(work_item, run) do
+    Enum.any?(facts(work_item), fn fact ->
+      fact.entry_id == run.list_entry_id and target(work_item, fact) in [nil, run.target_id]
+    end)
+  end
+
   # Each of `facts` with its target (`target/2`) for which no run of its entry started
   # while it was open, in that target for an adapter's record (`tried?/4`).
   defp untried(work_item, facts) do
@@ -300,8 +354,8 @@ defmodule Apiary.Facts.Starter do
   end
 
   # The runs of a process that starts besides at take in, in the work item's take in, that
-  # ended, each `{process id, target id, when it started}`: when a claim registered it, or when it
-  # ended for one that ended before a claim did.
+  # ended, each `{process id, target id, when it started}`: when a claim registered it or a
+  # member took it, or when it ended for one that ended before either.
   defp started(%WorkItem{id: id, take_in: take_in}) do
     rows =
       Repo.all(
@@ -312,10 +366,13 @@ defmodule Apiary.Facts.Starter do
           where: d.state == :ended and not is_nil(d.list_entry_id),
           where: d.end_cause not in @taken_out and not d.held_by_base,
           group_by: d.id,
-          select: {d.list_entry_id, d.target_id, max(r.registered_at), d.updated_at}
+          select:
+            {d.list_entry_id, d.target_id,
+             type(max(coalesce(r.registered_at, r.member_since)), :utc_datetime_usec),
+             d.updated_at}
       )
 
-    for {entry_id, target_id, registered_at, ended_at} <- rows,
-        do: {entry_id, target_id, registered_at || ended_at}
+    for {entry_id, target_id, started_at, ended_at} <- rows,
+        do: {entry_id, target_id, started_at || ended_at}
   end
 end

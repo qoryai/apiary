@@ -369,6 +369,12 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
         {report(["x"]), "repositories[0]"},
         {report([repo(@a), Map.delete(repo(@b), "system")]), "repositories[1].system"},
         {report([Map.delete(repo(@b), "path")]), "repositories[0].path"},
+        # Only a member's run sends the commits of a push.
+        {report([
+           Map.put(repo(@a), "commits", [
+             %{"commit" => @a, "subject" => "", "time" => "2026-10-15T19:41:07Z"}
+           ])
+         ]), "repositories[0].commits"},
         {report([Map.delete(repo(@b), "collection")]), "repositories[0].collection"},
         {report([Map.delete(repo(@b), "write_path")]), "repositories[0].write_path"},
         {report([repo(@b, "acme/shop", "")]), "repositories[0].write_path"},

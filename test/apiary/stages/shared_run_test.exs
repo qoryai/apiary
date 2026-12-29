@@ -18,12 +18,13 @@ defmodule Apiary.Stages.SharedRunTest do
   import Apiary.StagesFixtures
 
   alias Apiary.{Processes, Repo, Stages, WorkItems}
-  alias Apiary.Dispatches.{DispatchRun, WritePlace}
+  alias Apiary.Dispatches.{DispatchRun, MemberRun, WritePlace}
   alias Apiary.Harnesses.RunHarness
   alias Apiary.Runs.{Run, Target}
   alias Apiary.Stages.{Escalation, GateDecision, Session, Withdrawals}
   alias Apiary.Stages.SharedRunTest.NoAnswerRight
   alias Apiary.WorkItems.{Explore, Feedback, WorkItem}
+  alias ApiaryWeb.WorkItemLive.Decision
 
   @moduletag needs: [:factory, :workflow_model]
 
@@ -5792,6 +5793,29 @@ defmodule Apiary.Stages.SharedRunTest do
       run && run.id
     end
 
+    test "a member who takes the work item waits for a red base, as a claim does", %{
+      scope: scope
+    } do
+      ctx = at_adapter!(scope, [@conflicts, @checks])
+      %{access_key: key} = Apiary.AccessKeysFixtures.login_key_fixture(scope)
+      red!(ctx)
+      event!(ctx, "change.checks_failed")
+      %DispatchRun{id: id} = waiting!(ctx)
+      :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+
+      take = fn ->
+        MemberRun.take(scope, ctx.work_item, key, %{
+          runtime: "claude",
+          address: nil,
+          cancel_run: nil
+        })
+      end
+
+      assert {:ok, %{run: nil, waits_for: :base}} = take.()
+      cleared!(ctx)
+      assert {:ok, %{run: %{dispatch_run_id: ^id}, waits_for: nil}} = take.()
+    end
+
     test "a run for an event waits while its base is red, and starts once it is not", %{
       scope: scope
     } do
@@ -7655,6 +7679,43 @@ defmodule Apiary.Stages.SharedRunTest do
       assert [%DispatchRun{state: :waiting, target_id: ^web}] = started(work_item, @fix_b)
     end
 
+    # Build's run is cancelled in the browser while a session of Fix checks runs, whose
+    # then starts Resolve conflicts before Build's run ends. Returns the work item once both
+    # runs ended.
+    defp then_beside_a_cancel!(scope) do
+      event = %{"event" => "change.checks_failed"}
+      then = %{"then" => %{"passed" => %{"process" => @fix_b, "stage" => @fix_b_stage}}}
+      member = %{"member" => true}
+
+      ctx =
+        at_build_v2!(scope, [
+          side(@fix_a, @fix_a_stage, "Fix checks", "fix-checks", event, then),
+          side(@fix_b, @fix_b_stage, "Resolve conflicts", "resolve-conflicts", member)
+        ])
+
+      checks_failed!(ctx, "9a8b7c6d5e4f")
+      {fix, fix_registered} = side_run!(scope, ctx)
+      assert {:session, %{workflow: "fix-checks"}} = before_first(fix)
+
+      running = [state: "running", started_at: DateTime.utc_now()]
+      running = ctx.registered |> Ecto.Changeset.change(running) |> Repo.update!()
+      assert {:ok, _cancelled} = Apiary.Runs.cancel(scope, running)
+      :ok = verdict!(fix, "passed")
+      assert report(fix, 1) == :end
+      assert Apiary.Facts.MemberStart.open_entries(ctx.work_item.id) == [@fix_b]
+
+      cancelled = %{state: "cancelled", exit_state: "cancelled"}
+      exited!(ctx.run, Repo.reload!(ctx.registered), cancelled)
+      exited!(fix, Repo.reload!(fix_registered))
+      ctx.work_item
+    end
+
+    test "a start by a process's then outlives a run cancelled beside it", %{scope: scope} do
+      work_item = then_beside_a_cancel!(scope)
+      assert Apiary.Facts.MemberStart.open_entries(work_item.id) == [@fix_b]
+      assert [%DispatchRun{state: :waiting}] = started(work_item, @fix_b)
+    end
+
     test "a member's approval that ends a process queues the run of the process its then names",
          %{scope: scope} do
       then = %{
@@ -8289,6 +8350,22 @@ defmodule Apiary.Stages.SharedRunTest do
 
       assert id == fix.id
       assert %DispatchRun{state: :waiting} = Repo.reload!(resolve)
+    end
+
+    test "while a member has a work item, none of its waiting runs goes before another run",
+         %{scope: scope} do
+      member = %{"member" => true}
+      sides = [side(@fix_a, @fix_a_stage, "Fix checks", "fix-checks", member)]
+      %{work_item: work_item} = at_build_v2!(scope, sides)
+
+      assert {:ok, _work_item} =
+               Stages.member_start(scope, reload(work_item), @fix_a, expect_stage: @build)
+
+      assert [%{id: id}] = Enum.filter(runs(work_item), &(&1.state == :waiting))
+      assert %{waiting: [%{id: ^id}]} = WritePlace.order(scope.workspace.id)
+
+      Apiary.MemberRunsFixtures.with_member!(work_item, scope.user)
+      assert %{waiting: []} = WritePlace.order(scope.workspace.id)
     end
 
     test "a conflict in Build's run gets a run of Resolve conflicts, which goes first on " <>
@@ -11337,6 +11414,19 @@ defmodule Apiary.Stages.SharedRunTest do
       asks!(scope, ctx, "fix-checks", ["Which check failed?"])
       assert [%{id: row, stage_state: :waiting_answers}] = process_rows(work_item, @fix_a)
 
+      # In a program, the answers, a new comment and the one that is open again each have
+      # their act.
+      {decision, sends} = read_decision(scope, work_item)
+
+      assert sends == [
+               {"send", "Fix checks", :required, :none},
+               {"send-comment", "triage-review", :none, :required},
+               {"send-again", "Build", :none, :none}
+             ]
+
+      assert for(%{id: "send" <> _, label: label} <- decision.acts, do: label) ==
+               ["Send answers", "Send comment", "Send open comments"]
+
       # Only this person approves Build, so another member may answer, not comment.
       version = Processes.version_for(reload(work_item))
       approvers = %{"members" => [scope.user.id]}
@@ -11348,6 +11438,8 @@ defmodule Apiary.Stages.SharedRunTest do
       %{user: other} = member_fixture(scope)
       theirs = workspace_scope(other, scope.workspace)
 
+      {_decision, sends} = read_decision(theirs, work_item)
+      assert sends == [{"send", "Fix checks", :required, :none}]
       {view, line} = drafted!(theirs, work_item, %{"q1" => "The unit tests."})
       assert Phoenix.LiveViewTest.has_element?(view, "#work-item-feedback-send", "Send 1 answer")
       assert line =~ "Starts Fix checks on"
@@ -11356,6 +11448,54 @@ defmodule Apiary.Stages.SharedRunTest do
       assert answered(work_item) == %{"Which check failed?" => "The unit tests."}
       assert waiting_rows(work_item) == [{@fix_a_stage, row}]
       assert %WorkItem{stage_id: @build, stage_state: :at_gate} = reload(work_item)
+    end
+
+    test "in a program, a comment that is open again goes with a new one, and no draft goes " <>
+           "with an answer to another process",
+         %{scope: scope} do
+      event = %{"event" => "change.checks_failed"}
+      ctx = at_build_v2!(scope, [side(@fix_a, @fix_a_stage, "Fix checks", "fix-checks", event)])
+      %{work_item: work_item, run: run} = ctx
+      stage = [expect_stage: @build]
+      draft = %{text: "Round it up."}
+
+      # Build passes, a comment starts its next run, which replies, and a person's reply
+      # opens the comment again.
+      assert {:session, %{workflow: "implement-changes"}} = before_first(run)
+      :ok = verdict!(run, "passed")
+      assert report(run, 1) == :end
+      exited!(run, Repo.reload!(ctx.registered))
+      {:ok, _draft} = Feedback.add(scope, reload(work_item), draft, stage)
+      {:ok, _sent} = Feedback.send_all(scope, reload(work_item), run.attempt, %{}, stage)
+      again = newest_run(work_item)
+      registered = claim_listing!(scope, again)
+      assert {:session, %{workflow: "implement-changes"}} = before_first(again)
+      reply_as_run!(again, Repo.reload!(registered))
+      :ok = verdict!(again, "passed")
+      assert report(again, 1) == :end
+      exited!(again, Repo.reload!(registered))
+      {:ok, _item} = WorkItems.reply(scope, reload(work_item), again.attempt, "c1", "Not yet.")
+
+      checks_failed!(ctx, "9a8b7c6d5e4f")
+      asks!(scope, ctx, "fix-checks", ["Which check failed?"])
+      assert [%{id: row, stage_state: :waiting_answers}] = process_rows(work_item, @fix_a)
+
+      # Another comment, which the person has not sent in the browser.
+      {:ok, _draft} = Feedback.add(scope, reload(work_item), draft, stage)
+      {decision, sends} = read_decision(scope, work_item)
+
+      assert sends == [
+               {"send", "Fix checks", :required, :none},
+               {"send-comment", "Build", :none, :optional}
+             ]
+
+      assert for(%{id: "send" <> _, label: label} <- decision.acts, do: label) ==
+               ["Send answers", "Send comments"]
+
+      assert decide(scope, work_item, decision, "send", [{"q1", "The unit tests."}], nil) == :ok
+      assert waiting_rows(work_item) == [{@fix_a_stage, row}]
+      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = reload(work_item)
+      assert [_draft] = Repo.all(Apiary.WorkItems.FeedbackDraft)
     end
 
     test "a comment beside answers to the process that reads comments starts one run, which " <>
@@ -11494,6 +11634,154 @@ defmodule Apiary.Stages.SharedRunTest do
 
       now.(:at_gate)
       assert Phoenix.LiveViewTest.has_element?(view, field, "Round it up.")
+    end
+
+    # The decision of `work_item` that a member reads in a program on their computer, its
+    # Sends as `{id, starts, answers, comment}`.
+    defp read_decision(scope, work_item) do
+      decision = Decision.read(scope, reload(work_item))
+
+      sends =
+        for %{id: "send" <> _rest} = act <- decision.acts,
+            do: {act.id, act.starts, act.answers, act.comment}
+
+      {decision, sends}
+    end
+
+    defp decide(scope, work_item, decision, act, answers, comment) do
+      hold = fn _before, act ->
+        with {:ok, _done} <- Repo.transact(fn -> act.(reload(work_item)) end), do: :ok
+      end
+
+      answers = for {id, note} <- answers, do: %{"id" => id, "option" => nil, "note" => note}
+      asked = %{seen: decision.seen, act: act, answers: answers, comment: comment}
+      Decision.decide(scope, reload(work_item), hold, asked)
+    end
+
+    test "in a program, one act takes answers and a comment where one run reads both", %{
+      scope: scope
+    } do
+      sort = side(@fix_a, @fix_a_stage, "Sort feedback", "triage-review", %{"feedback" => "new"})
+      %{work_item: work_item} = ctx = at_release!(scope, [sort])
+      {decision, sends} = read_decision(scope, work_item)
+      assert sends == [{"send", "triage-review", :none, :required}]
+      assert decide(scope, work_item, decision, "send", [], "Round the total up.") == :ok
+      asks!(scope, ctx, "triage-review", ["Which basket?"])
+      assert [%{id: row, stage_state: :waiting_answers}] = process_rows(work_item, @fix_a)
+
+      {decision, sends} = read_decision(scope, work_item)
+      assert %{kind: :approval, questions: [%{id: "q1", text: "Which basket?"}]} = decision
+      assert sends == [{"send", "Sort feedback", :optional, :optional}]
+      assert "Send" in for(act <- decision.acts, do: act.label)
+      assert decide(scope, work_item, decision, "send", [], nil) == {:error, :invalid}
+      answers = [{"q1", "The main one."}]
+      assert decide(scope, work_item, decision, "send", answers, "And the tax.") == :ok
+
+      assert waiting_rows(work_item) == [{@fix_a_stage, row}]
+
+      notes =
+        for note <- Stages.run_notes(reload(work_item), newest_run(work_item)), do: note.note
+
+      assert "And the tax." in notes
+      assert answered(work_item) == %{"Which basket?" => "The main one."}
+      assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = reload(work_item)
+    end
+
+    test "in a program, answers and a comment that two runs read are two acts", %{scope: scope} do
+      event = &%{"event" => &1}
+      checks = event.("change.checks_failed")
+      conflicts = event.("change.conflicted")
+
+      %{work_item: work_item} =
+        ctx =
+        at_release!(scope, [
+          side(@fix_a, @fix_a_stage, "Fix checks", "fix-checks", checks),
+          side(@fix_b, @fix_b_stage, "Resolve conflicts", "resolve-conflicts", conflicts),
+          side(@two, @two_fix, "Sort feedback", "triage-review", %{"feedback" => "new"})
+        ])
+
+      checks_failed!(ctx, "9a8b7c6d5e4f")
+      asks!(scope, ctx, "fix-checks", ["Which check failed?"])
+      fact!(ctx.change_request, "change.conflicted")
+      Repo.transact(fn -> {:ok, Stages.queue_fact_run(reload(work_item), @fix_b)} end)
+      asks!(scope, ctx, "resolve-conflicts", ["Which side wins?"])
+
+      {decision, sends} = read_decision(scope, work_item)
+      assert %{kind: :approval, questions: [_, _]} = decision
+
+      assert [
+               {"send", both, :required, :none},
+               {"send-comment", "triage-review", :none, :required}
+             ] = sends
+
+      assert both |> String.split(", ") |> Enum.sort() == ["Fix checks", "Resolve conflicts"]
+
+      assert ["Send answers", "Send comment"] =
+               for(%{id: "send" <> _, label: label} <- decision.acts, do: label)
+
+      # An answer to one starts that one alone; the other still waits.
+      assert decide(scope, work_item, decision, "send", [{"q1", "The unit tests."}], nil) == :ok
+      assert [{@fix_a_stage, _row}] = waiting_rows(work_item)
+      assert answered(work_item) == %{"Which check failed?" => "The unit tests."}
+
+      assert decide(scope, work_item, decision, "send", [{"q2", "Ours."}], nil) ==
+               {:error, :changed}
+    end
+
+    test "in a program, another process's question is answered while the stage is escalated, " <>
+           "and only by a member who may answer",
+         %{scope: scope} do
+      %{work_item: work_item, side: side} = ctx = two_stages_started!(scope)
+      registered = Repo.reload!(ctx.side_registered)
+      push_output!(side, registered, questions_result(["Which check failed?"]))
+      assert report(side, 1) == :end
+      exited!(side, Repo.reload!(registered))
+      assert [%{id: row, stage_state: :waiting_answers}] = process_rows(work_item, @two)
+
+      {decision, sends} = read_decision(scope, work_item)
+      assert %{kind: :stopped, questions: [%{id: "q1"}]} = decision
+      assert [{"send", starts, :required, :none}] = sends
+      assert is_binary(starts)
+
+      :ok = Apiary.Edition.put_test_stub(NoAnswerRight)
+      assert {%{questions: []}, []} = read_decision(scope, work_item)
+
+      assert decide(scope, work_item, decision, "send", [{"q1", "Unit."}], nil) ==
+               {:error, :changed}
+
+      :ok = Apiary.Edition.put_test_stub(Apiary.Edition.module())
+
+      assert decide(scope, work_item, decision, "send", [{"q1", "Unit."}], nil) == :ok
+      assert waiting_rows(work_item) == [{@two_fix, row}]
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = reload(work_item)
+    end
+
+    test "in a program, while the stage and another process wait, the answers name both runs, " <>
+           "and a comment is another act",
+         %{scope: scope} do
+      event = %{"event" => "change.checks_failed"}
+      ctx = at_build_v2!(scope, [side(@fix_a, @fix_a_stage, "Fix checks", "fix-checks", event)])
+      %{work_item: work_item, run: run} = ctx
+      checks_failed!(ctx, "9a8b7c6d5e4f")
+      asks!(scope, ctx, "fix-checks", ["Which check failed?"])
+      assert {:session, %{workflow: "implement-changes"}} = before_first(run)
+      push_output!(run, Repo.reload!(ctx.registered), questions_result(["Which basket?"]))
+      assert report(run, 1) == :end
+      exited!(run, Repo.reload!(ctx.registered))
+      assert [%{id: row}] = process_rows(work_item, @fix_a)
+
+      {decision, sends} = read_decision(scope, work_item)
+      assert %{kind: :answers, questions: [%{id: "q1"}, %{id: "q2"}]} = decision
+
+      assert sends == [
+               {"send", "Build, Fix checks", :required, :none},
+               {"send-comment", "Build", :none, :required}
+             ]
+
+      # An answer to one process starts its run alone.
+      assert decide(scope, work_item, decision, "send", [{"q1", "The unit tests."}], nil) == :ok
+      assert waiting_rows(work_item) == [{@fix_a_stage, row}]
+      assert %WorkItem{stage_id: @build, stage_state: :waiting_answers} = reload(work_item)
     end
 
     test "while the stage and another process wait, one answer runs only the row that asked", %{

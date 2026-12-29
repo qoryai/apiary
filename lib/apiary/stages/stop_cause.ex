@@ -253,7 +253,7 @@ defmodule Apiary.Stages.StopCause do
   @doc false
   # paused?/1 is whether the run of the queue `run` reads Stopped on the runs' pages, as a
   # fault in Qory's harness stopped it. That is a run that ended by its exit, sent no
-  # result with an error and was not cancelled by a member, whose exit is the end code
+  # result with an error and may pause (`may_pause?/1`), whose exit is the end code
   # `harness_invalid`
   # on a harness shared with every workspace (`stopped_by/2`, place `:instance`): the run
   # whose stop cause is "a problem in the harness." A
@@ -287,7 +287,8 @@ defmodule Apiary.Stages.StopCause do
   # paused_stage?/2 is whether the escalation `escalation` from the run of the queue `run`
   # paused its stage: a fault in Qory, not in the work item, so the work item page shows
   # the pause line and Run <stage> again alone, in place of the points, and the server
-  # takes no other act on the work item (`Apiary.Stages`). No member cancelled the run, and
+  # takes no other act on the work item (`Apiary.Stages`). The run may pause it
+  # (`may_pause?/1`), and
   #
   #   * the cause is `run_stopped`, and the run stopped on a fault in Qory (`in_qory?/1`);
   #   * the cause is `run_stopped` with the point of a run with no verdict ("The agent
@@ -331,7 +332,7 @@ defmodule Apiary.Stages.StopCause do
   def paused_beside?(%Escalation{cause: :escalate, points: points}, %DispatchRun{} = run) do
     registered = registered_run(run)
 
-    Enum.all?(points || [], &only_again?/1) and not Run.cancel_requested?(registered) and
+    Enum.all?(points || [], &only_again?/1) and may_pause?(registered) and
       harness_place(registered, run, facts([], [run.id])) == :instance
   end
 
@@ -344,17 +345,27 @@ defmodule Apiary.Stages.StopCause do
 
   @doc false
   # in_qory?/1 is whether the run of the queue `run` stopped on a fault in Qory, by how it
-  # ended alone (`qory_stop?/3`), and no member cancelled it.
+  # ended alone (`qory_stop?/3`), and may pause (`may_pause?/1`).
   @spec in_qory?(DispatchRun.t()) :: boolean
   def in_qory?(%DispatchRun{} = run) do
     registered = registered_run(run)
 
-    not Run.cancel_requested?(registered) and
+    may_pause?(registered) and
       qory_stop?(registered, run, facts([{registered, run}], [run.id]))
   end
 
+  # may_pause?/1 is whether the stop of the registered run `registered` may be a fault in
+  # Qory at all: no member cancelled the run, and none has it in a program on their computer,
+  # whose stop can lie in their session or their computer. may_pause/0 is the same as a
+  # condition, on a registered run bound as `:run`. Never null. Every rule of a pause here
+  # asks one of the two.
+  defp may_pause?(registered),
+    do: not Run.member?(registered) and not Run.cancel_requested?(registered)
+
+  defp may_pause, do: dynamic([run: r], is_nil(r.member_since) and is_nil(r.cancel_requested_at))
+
   defp paused_stage?(escalation, registered, run, facts),
-    do: not Run.cancel_requested?(registered) and qory_fault?(escalation, registered, run, facts)
+    do: may_pause?(registered) and qory_fault?(escalation, registered, run, facts)
 
   defp qory_fault?(%Escalation{cause: :check_failed}, registered, run, facts),
     do: harness_place(registered, run, facts) == :instance
@@ -415,8 +426,8 @@ defmodule Apiary.Stages.StopCause do
   # Two kinds of run meet it:
   #
   #   * A run that stopped on a fault in Qory, `paused?/2` as a condition: it exited
-  #     failed with `harness_invalid`, was not lost for its silence, and no member
-  #     cancelled it; its run of the queue ended by its exit with no result with an
+  #     failed with `harness_invalid`, was not lost for its silence, and may pause
+  #     (`may_pause/0`); its run of the queue ended by its exit with no result with an
   #     error; and its exit names a fault from a module of Qory's (`exit_fault_from`
   #     `qory`), or names no fault and its harness walk is the built-in harness, or the
   #     Qory harness resolved from the setting: with no stack and not hidden, or a stack
@@ -430,7 +441,7 @@ defmodule Apiary.Stages.StopCause do
       [run: r],
       ^refused_condition() or
         (coalesce(r.exit_state, "") == "failed" and
-           is_nil(r.cancel_requested_at) and
+           ^may_pause() and
            not (r.state == "lost" and not is_nil(r.silenced_at)) and
            (coalesce(r.exit_reason, "") == "harness_invalid" and
               (not is_nil(r.registered_at) or not is_nil(r.node_id)) and
@@ -464,7 +475,7 @@ defmodule Apiary.Stages.StopCause do
   @doc false
   # refused_condition/0 is the condition, on a registered run bound as `:run`, that the
   # run stopped as its provider refused every model key it had: it exited failed with
-  # `model_key_unauthorized`, was not lost for its silence, and no member cancelled it.
+  # `model_key_unauthorized`, was not lost for its silence, and may pause (`may_pause/0`).
   # Never null. `refused?/1` is the same of a run that is read; a test compares the two.
   @spec refused_condition() :: Ecto.Query.dynamic_expr()
   def refused_condition do
@@ -472,7 +483,7 @@ defmodule Apiary.Stages.StopCause do
       [run: r],
       coalesce(r.exit_state, "") == "failed" and
         coalesce(r.exit_reason, "") == "model_key_unauthorized" and
-        is_nil(r.cancel_requested_at) and not (r.state == "lost" and not is_nil(r.silenced_at))
+        ^may_pause() and not (r.state == "lost" and not is_nil(r.silenced_at))
     )
   end
 
@@ -483,7 +494,7 @@ defmodule Apiary.Stages.StopCause do
   @spec refused?(map | nil) :: boolean
   def refused?(%{exit_state: "failed", exit_reason: "model_key_unauthorized"} = registered),
     do:
-      not Run.cancel_requested?(registered) and
+      may_pause?(registered) and
         not (registered.state == "lost" and not is_nil(registered.silenced_at))
 
   def refused?(_registered), do: false
@@ -503,7 +514,7 @@ defmodule Apiary.Stages.StopCause do
          {:end_code, "harness_invalid", :instance}
        )
        when outcome != :error,
-       do: not Run.cancel_requested?(registered)
+       do: may_pause?(registered)
 
   defp paused?(_registered, _run, _by), do: false
 
@@ -1090,7 +1101,8 @@ defmodule Apiary.Stages.StopCause do
             :exit_fault_from,
             :silenced_at,
             :dispatch_id,
-            :cancel_requested_at
+            :cancel_requested_at,
+            :member_since
           ])
     )
   end

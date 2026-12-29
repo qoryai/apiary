@@ -10,10 +10,10 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
   disconnects its open pages; **Activate**, at once, lets it log in again
   (`ApiaryPro.Suspensions.suspend_account/2`, `activate_account/2`). Neither is offered
   for the reader's account. Before a suspension the confirmation names the
-  organisations it would leave without an owner who can act. **Revoke keys for qory**,
-  confirmed on the row, for another account that holds member keys not revoked, revokes
-  them all (`Apiary.AccessKeys.revoke_account_member_keys/2`, `member_key.revoke`),
-  whether or not the instance has the feature `secrets`.
+  organisations it would leave without an owner who can act. **Log out computers**,
+  confirmed on the row, on an instance with the feature `secrets`, for another account that
+  logged in from the terminal of a computer, revokes the keys of those log-ins
+  (`Apiary.AccessKeys.revoke_account_member_keys/2`, `member_key.revoke`).
 
   **Password links.** While no mail is set (`Apiary.Mail.configured?/0`), the menu of each
   other account that is not suspended has Make a password link
@@ -182,10 +182,10 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
                 <.inline_confirm
                   :if={@live_action == :revoke_keys}
                   id="revoke-keys"
-                  question={revoke_question(a.user.email)}
+                  question={gettext("Log out %{email}'s computers?", email: a.user.email)}
                   cancel={list_path(@list, [])}
                 >
-                  {revoke_text()}
+                  {gettext("Nothing there can act as them until they log in again.")}
                   <:action>
                     <.button
                       id="revoke-keys-confirm"
@@ -193,7 +193,7 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
                       size="xs"
                       phx-click="revoke_member_keys"
                     >
-                      {revoke_label()}
+                      {gettext("Yes, log out")}
                     </.button>
                   </:action>
                 </.inline_confirm>
@@ -248,9 +248,9 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
                     :if={a.member_keys? and a.user.id != @scope.user.id}
                     id={"account-#{a.user.id}-revoke-keys-button"}
                     patch={Paths.account(a.user.id, :revoke_keys)}
-                    aria-label={revoke_menu_label(a.user.email)}
+                    aria-label={gettext("Log out computers for %{email}", email: a.user.email)}
                   >
-                    {revoke_menu()}
+                    {gettext("Log out computers…")}
                   </.menu_item>
                   <.menu_item
                     :if={
@@ -379,7 +379,7 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
     end
   end
 
-  # Every member key of the account of either kind, and its codes: back to the list, where its row no
+  # Every member key of the account, and its codes: back to the list, where its row no
   # longer offers it.
   def handle_event(
         "revoke_member_keys",
@@ -501,7 +501,9 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
     |> assign_async(:accounts, fn ->
       case Suspensions.list_accounts(scope) do
         {:ok, rows} ->
-          holders = AccessKeys.member_key_holders(scope)
+          holders =
+            if Apiary.Features.on?(:secrets), do: AccessKeys.member_key_holders(scope), else: []
+
           {:ok, %{accounts: Enum.map(rows, &member_keys(&1, holders))}}
 
         {:error, reason} ->
@@ -510,38 +512,9 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
     end)
   end
 
-  # The words of the revocation of a person's member keys: with the feature
-  # `member_sessions`, a key is a computer they logged in from in the terminal.
-  defp computers?, do: Apiary.Features.on?(:member_sessions)
-
-  defp revoke_menu,
-    do:
-      if(computers?(), do: gettext("Log out computers…"), else: gettext("Revoke keys for qory…"))
-
-  defp revoke_menu_label(email) do
-    if computers?(),
-      do: gettext("Log out computers for %{email}", email: email),
-      else: gettext("Revoke keys for qory for %{email}", email: email)
-  end
-
-  defp revoke_question(email) do
-    if computers?(),
-      do: gettext("Log out %{email}'s computers?", email: email),
-      else: gettext("Revoke %{email}'s keys for qory?", email: email)
-  end
-
-  defp revoke_text do
-    if computers?(),
-      do: gettext("Nothing there can act as them until they log in again."),
-      else: gettext("qory on their computers stops changing variables.")
-  end
-
-  defp revoke_label,
-    do: if(computers?(), do: gettext("Yes, log out"), else: gettext("Revoke keys"))
-
   # Whether the account holds member keys not revoked, which its row offers to revoke.
   defp member_keys(%{user: user} = row, holders),
-    do: Map.put(row, :member_keys?, MapSet.member?(holders, user.id))
+    do: Map.put(row, :member_keys?, user.id in holders)
 
   # Whether the page offers password links at all: while no mail is set, as the core's
   # People page does. Each row calls `can?/3`, and the core's context checks again when one

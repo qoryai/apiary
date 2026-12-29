@@ -252,7 +252,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive do
   alias Apiary.Lingo.Domain
   alias Apiary.ModelChoices.ModelChoice
   alias Apiary.Nodes.Node
-  alias Apiary.Runs.{Preparation, Run}
+  alias Apiary.Runs.{Preparation, Run, Waiting}
   alias Apiary.Stacks.Sources
 
   alias ApiaryWeb.{
@@ -265,6 +265,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive do
     ModelTiers,
     NodeComponents,
     OverviewComponents,
+    PreparationComponents,
     SetUpComponents,
     SettingsComponents,
     SpendDialog,
@@ -780,7 +781,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive do
     if timer, do: Process.cancel_timer(timer)
 
     case socket.assigns.test do
-      %{state: :waiting, dispatch_run: dispatch_run} ->
+      %{state: :waiting, work_item: %{member_id: nil}, dispatch_run: dispatch_run} ->
         at = DateTime.add(dispatch_run.queued_at, WorkspaceSetup.machine_wait_seconds(), :second)
         wait = DateTime.diff(at, DateTime.utc_now(), :millisecond)
         assign(socket, :timer, Process.send_after(self(), :setup_tick, max(wait, 0) + 1_000))
@@ -2590,7 +2591,10 @@ defmodule ApiaryWeb.WorkspaceSetupLive do
       </.form>
 
       <p :if={@test_state == :waiting} id="set-up-test-state" role="status" class="text-[13.5px]/5">
-        {gettext("The test run is queued for a machine.")}
+        {case Waiting.member(@test.dispatch_run) do
+          nil -> gettext("The test run is queued for a machine.")
+          name -> PreparationComponents.with_member(name)
+        end}
       </p>
       <p :if={@test_state == :running} id="set-up-test-state" role="status" class="text-[13.5px]/5">
         {gettext("The test run is running.")}

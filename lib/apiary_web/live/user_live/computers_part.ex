@@ -1,14 +1,15 @@
 defmodule ApiaryWeb.UserLive.ComputersPart do
-  @moduledoc false
-  # Computers, a part of a person's Account page (`ApiaryWeb.UserLive.Settings`), with the
-  # feature `member_sessions`, in place of Keys for qory (`ApiaryWeb.UserLive.MemberKeysPart`):
-  # the command that logs in from a computer, and under it the computers they logged in
-  # from, each a member key of that log-in (`Apiary.AccessKeys.create_login_code/3`), newest
-  # first, with when the person logged in there and when the key was last used. Log out…
-  # revokes the key, confirmed in place at `/users/settings/computers/:key_id/log-out`.
-  #
-  # The Account page calls `mount/1`, `params/2`, `event/3` and `info/2`, and renders
-  # `part/1`. Its assigns are named `computer*`.
+  @moduledoc """
+  Computers, a part of a person's Account page (`ApiaryWeb.UserLive.Settings`), on an
+  instance with the feature `secrets`: the command that logs in from a computer, and under
+  it the computers they logged in from, each a member key of that log-in
+  (`Apiary.AccessKeys.create_login_code/3`), newest first, with when the person logged in
+  there and when the key was last used. Log out… revokes the key, confirmed in place at
+  `/users/settings/computers/:key_id/log-out`.
+
+  The Account page calls `mount/1`, `params/2`, `event/3` and `info/2`, and renders
+  `part/1`. Its assigns are named `computer*`.
+  """
   use ApiaryWeb, :html
 
   import Phoenix.LiveView, only: [connected?: 1, push_patch: 2, put_flash: 3]
@@ -17,9 +18,9 @@ defmodule ApiaryWeb.UserLive.ComputersPart do
   alias Apiary.AccessKeys.AccessKey
   alias ApiaryWeb.{NodeComponents, SettingsComponents}
 
-  # mount/1 assigns the part's state. A computer that logs in is listed at once.
+  @doc "mount/1 assigns the part's state. A computer that logs in is listed at once."
   def mount(socket) do
-    socket = assign(socket, computers?: Apiary.Features.on?(:member_sessions), computer: nil)
+    socket = assign(socket, computers?: Apiary.Features.on?(:secrets), computer: nil)
 
     if socket.assigns.computers? and connected?(socket),
       do: :ok = AccessKeys.subscribe_member_keys(socket.assigns.current_scope)
@@ -27,7 +28,7 @@ defmodule ApiaryWeb.UserLive.ComputersPart do
     load(socket)
   end
 
-  # params/2 follows the page's path: a log-out's names a computer of the list.
+  @doc "params/2 follows the page's path: a log-out's names a computer of the list."
   def params(%{assigns: %{live_action: :computer_log_out}} = socket, %{"key_id" => key_id}) do
     case Enum.find(socket.assigns.computers, &(&1.key_id == key_id)) do
       %AccessKey{} = computer -> assign(socket, :computer, computer)
@@ -37,6 +38,7 @@ defmodule ApiaryWeb.UserLive.ComputersPart do
 
   def params(socket, _params), do: assign(socket, :computer, nil)
 
+  @doc "event/3 handles the part's events, each named `computer_*`."
   def event("computer_log_out", _params, %{assigns: %{computer: %AccessKey{} = key}} = socket) do
     case AccessKeys.revoke_member_key(socket.assigns.current_scope, key) do
       {:ok, key} ->
@@ -54,6 +56,7 @@ defmodule ApiaryWeb.UserLive.ComputersPart do
 
   def event(_event, _params, socket), do: {:noreply, load(socket)}
 
+  @doc "info/2 lists a computer that logged in."
   def info({:key_enrolled, _key}, %{assigns: %{computers?: true}} = socket), do: load(socket)
   def info(_message, socket), do: socket
 
@@ -75,6 +78,7 @@ defmodule ApiaryWeb.UserLive.ComputersPart do
   defp asked?(%AccessKey{id: id}, %AccessKey{id: id}), do: true
   defp asked?(_asked, _computer), do: false
 
+  @doc "part/1 is the part: the command to log in, and the person's computers."
   attr :computers, :list, required: true
   attr :asked, :any, default: nil
 

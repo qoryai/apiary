@@ -491,6 +491,18 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
       valid!(documents)
     end
 
+    test "passes a workflow's reviewers on from a stack written in Qory Apiary", ctx do
+      stack =
+        "modules: [{source: {git: https://code.example.com/team/stacks, ref: v2.4.0}}]\n" <>
+          "workflows:\n  explore-a-ticket: {reviewers: [proposal-reviewer, legal-reviewer]}\n"
+
+      {:ok, saved} = workflow!(ctx, stack)
+      {:ok, document} = Reader.document(saved.harness)
+      explore!(ctx, origin: :setting, document: document, target_version: @version)
+
+      assert documents(claim(ctx))["harness"]["harness"] == document
+    end
+
     test "with no target has the stacks' document and no target version", ctx do
       ctx = %{ctx | scope: with_domain(ctx.scope, "example")}
       workflow!(ctx)

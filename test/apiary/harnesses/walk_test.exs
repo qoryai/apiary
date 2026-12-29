@@ -700,7 +700,7 @@ defmodule Apiary.Harnesses.WalkTest do
          ctx do
       document =
         "name: web\nmodules:\n  - source: {git: \"#{@harness}\", ref: v1, module: web}\n" <>
-          "workflows:\n  explore: {access: write}\n"
+          "workflows:\n  explore: {access: write, reviewers: [proposal-reviewer]}\n"
 
       stack = setting(ctx.scope, document)
 
@@ -718,7 +718,9 @@ defmodule Apiary.Harnesses.WalkTest do
                "modules" => [
                  %{"source" => %{"git" => @harness, "ref" => "v1", "module" => "web"}}
                ],
-               "workflows" => %{"explore" => %{"access" => "write"}}
+               "workflows" => %{
+                 "explore" => %{"access" => "write", "reviewers" => ["proposal-reviewer"]}
+               }
              }
 
       # The module's source is pinned at its root's version; its export is not followed.

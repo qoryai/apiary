@@ -1,6 +1,6 @@
 defmodule ApiaryWeb.Contract.MemberKeysTest do
-  # A member key, end to end: a person makes its code on their account page
-  # (`Apiary.AccessKeys.create_member_code/2`), the computer enrols the key at the
+  # A member key, end to end: a log-in from the terminal makes its code
+  # (`Apiary.AccessKeys.create_login_code/3`), the computer enrols the key at the
   # enrolment endpoint (`Apiary.AccessKeys.enrol_member/2`), and the key verifies as its
   # person (`Apiary.AccessKeys.fetch_member_key_for_verification/1`) on a pipeline that
   # takes member keys, and on no other. Its revocation by its person or an instance admin,
@@ -24,15 +24,14 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
 
   @enrolment "/.well-known/qory-enrolment"
 
-  # A member of an organisation, who may delete their account; signed in just now, as
-  # making a code asks.
+  # A member of an organisation, who may delete their account.
   setup do
     %{scope: owner} = sign_up_fixture()
     %{scope: scope} = member_fixture(owner)
-    %{owner: owner, scope: put_in(scope.user.authenticated_at, DateTime.utc_now())}
+    %{owner: owner, scope: scope}
   end
 
-  # The enrolment request `qory apiary enrol` sends, for a fresh key pair: the answer's
+  # The enrolment request `qory` sends, for a fresh key pair: the answer's
   # conn, and the pair.
   defp enrol(code, opts \\ []) do
     pair = ed25519_key_pair()
@@ -78,6 +77,9 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
     |> SignedRequest.call(SignedRequest.init(kinds: [:member], rate_limit: :member))
   end
 
+  defp code_row(code),
+    do: Repo.get_by!(EnrolmentCode, code_sha256: EnrolmentCode.login_hash(code))
+
   defp assert_unauthorized(conn) do
     assert conn.status == 401
     assert get_resp_header(conn, "x-qory-signature-ed25519") == []
@@ -87,10 +89,7 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
   describe "the key" do
     test "is made with a code on the computer, on the person's member node",
          %{scope: scope} do
-      {:ok, _row, code} =
-        AccessKeys.create_member_code(scope, %{"label_hint" => "laptop"})
-
-      assert "qecm_" <> _ = code
+      assert "qecm_" <> _ = code = login_code_fixture(scope)
 
       {conn, pair} = enrol(code)
       assert conn.status == 201, conn.resp_body
@@ -110,39 +109,32 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
       node = Repo.get!(Node, key.node_id)
       assert %Node{kind: :member, public_id: ^node_id, organisation_id: nil} = node
       assert node.user_id == scope.user.id
-      assert AccessKeys.member_node(scope).id == node.id
 
       # The second code uses the same node; another person gets their own.
-      %{access_key: second} = member_key_fixture(scope)
+      %{access_key: second} = login_key_fixture(scope)
       assert second.node_id == node.id
       %{scope: other} = sign_up_fixture()
-      %{access_key: theirs} = member_key_fixture(other)
+      %{access_key: theirs} = login_key_fixture(other)
       refute theirs.node_id == node.id
       assert [%AccessKey{}] = AccessKeys.list_member_keys(other)
       assert length(AccessKeys.list_member_keys(scope)) == 2
 
-      # Its code and its key, in the instance organisation's trail, with the node's id.
+      # Its key, in the instance organisation's trail, with the node's id.
       instance = Apiary.Edition.instance_organisation_id()
 
-      entries =
-        Repo.all(
-          from e in Entry,
-            where: e.organisation_id == ^instance and e.actor_id == ^scope.user.id,
-            where: e.action == "access_key.create_code"
-        ) ++
-          Repo.all(
-            from e in Entry,
-              where: e.organisation_id == ^instance and e.subject_id == ^key.id,
-              where: e.action == "access_key.add"
-          )
+      assert [entry] =
+               Repo.all(
+                 from e in Entry,
+                   where: e.organisation_id == ^instance and e.subject_id == ^key.id,
+                   where: e.action == "access_key.add"
+               )
 
-      assert [_, _, _] = entries
-      for entry <- entries, do: assert(entry.details["node_id"] == node_id)
+      assert entry.details["node_id"] == node_id
     end
 
     test "a member's code sent to the enrolment of other kinds is refused, and another kind's to a member's",
          %{scope: scope} do
-      {:ok, _row, code} = AccessKeys.create_member_code(scope)
+      code = login_code_fixture(scope)
       {request, _pair} = member_enrolment(code)
       assert AccessKeys.enrol(request) == {:error, :unauthorized}
       refute Repo.exists?(from k in AccessKey, where: k.created_by_id == ^scope.user.id)
@@ -160,9 +152,7 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
 
       # Nor for an instance admin, who may make the codes of the other kinds at the instance:
       # the kind of the node is the wall, not the maker.
-      admin = put_in(admin.user.authenticated_at, DateTime.utc_now())
-      {:ok, _row, admins} = AccessKeys.create_member_code(admin)
-      {request, _pair} = member_enrolment(admins)
+      {request, _pair} = admin |> login_code_fixture() |> member_enrolment()
       assert AccessKeys.enrol(request) == {:error, :unauthorized}
 
       # A member's code whose prefix names another kind is no code.
@@ -172,14 +162,8 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
       assert AccessKeys.enrol(request) == {:error, :unauthorized}
     end
 
-    test "is made by its person alone, after a recent sign-in", %{scope: scope} do
-      stale = put_in(scope.user.authenticated_at, DateTime.add(DateTime.utc_now(), -1, :day))
-      assert AccessKeys.create_member_code(stale) == {:error, :sudo}
-      assert AccessKeys.member_node(scope) == nil
-    end
-
     test "its code enrols nothing once its person's account is deleted", %{scope: scope} do
-      {:ok, _row, code} = AccessKeys.create_member_code(scope)
+      code = login_code_fixture(scope)
       {:ok, _} = Accounts.delete_user(scope)
 
       {request, _pair} = member_enrolment(code)
@@ -189,7 +173,7 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
 
     test "acts as the person who made its code, and as nobody once its node names another",
          %{scope: scope} do
-      %{access_key: key, secret: seed} = member_key_fixture(scope)
+      %{access_key: key, secret: seed} = login_key_fixture(scope)
 
       assert {:ok, %AccessKey{created_by: %Accounts.User{id: id}, node: %Node{kind: :member}}} =
                AccessKeys.fetch_member_key_for_verification(key.key_id)
@@ -208,8 +192,14 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
       assert_unauthorized(verify_as_member(key.key_id, seed))
     end
 
+    test "is refused where no log-in made it", %{scope: scope} do
+      %{access_key: key, secret: seed} = old_member_key_fixture(scope)
+      assert AccessKeys.fetch_member_key_for_verification(key.key_id) == :error
+      assert_unauthorized(verify_as_member(key.key_id, seed))
+    end
+
     test "is refused once its code's row changed outside the application", %{scope: scope} do
-      %{access_key: key} = member_key_fixture(scope)
+      %{access_key: key} = login_key_fixture(scope)
       %{user: other} = sign_up_fixture()
 
       Repo.update_all(from(c in EnrolmentCode, where: c.id == ^key.enrolment_code_id),
@@ -229,7 +219,7 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
 
     test "is revoked by its person, with an entry, and is refused from then on",
          %{scope: scope} do
-      %{access_key: key, secret: seed} = member_key_fixture(scope)
+      %{access_key: key, secret: seed} = login_key_fixture(scope)
       refute verify_as_member(key.key_id, seed).halted
 
       # The paths of another kind's keys do not reach it.
@@ -251,7 +241,7 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
     end
 
     test "is revoked by an instance admin, and by no other person", %{scope: scope} do
-      %{access_key: key, secret: seed} = member_key_fixture(scope)
+      %{access_key: key, secret: seed} = login_key_fixture(scope)
       %{scope: other} = sign_up_fixture()
 
       assert AccessKeys.revoke_member_key(other, key) == {:error, :not_found}
@@ -270,9 +260,9 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
 
     test "are revoked all at once by an instance admin, codes cancelled, by no other person",
          %{scope: scope} do
-      %{access_key: one, secret: seed} = member_key_fixture(scope)
-      %{access_key: two} = member_key_fixture(scope)
-      {:ok, code_row, _code} = AccessKeys.create_member_code(scope)
+      %{access_key: one, secret: seed} = login_key_fixture(scope)
+      %{access_key: two} = login_key_fixture(scope)
+      code_row = code_row(login_code_fixture(scope))
       %{scope: other} = sign_up_fixture()
       admin = Apiary.OrganisationsFixtures.instance_admin_scope()
 
@@ -312,8 +302,8 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
 
     test "is revoked with its person's account, and its outstanding codes cancelled",
          %{scope: scope} do
-      %{access_key: key, secret: seed} = member_key_fixture(scope)
-      {:ok, code_row, _code} = AccessKeys.create_member_code(scope)
+      %{access_key: key, secret: seed} = login_key_fixture(scope)
+      code_row = code_row(login_code_fixture(scope))
 
       assert {:ok, _} = Accounts.delete_user(scope)
 
@@ -331,13 +321,13 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
     end
 
     # Whoever signs up with someone else's address on an instance without mail sets a
-    # password, signs in and may make a key: the owner's first link ends it.
+    # password and may log in from the terminal: the owner's first link ends it.
     test "is revoked by the first log-in link of an unconfirmed account, with its codes" do
       user = Apiary.AccountsFixtures.unconfirmed_user_fixture()
       user = Apiary.AccountsFixtures.set_password(user)
-      scope = Accounts.Scope.for_user(%{user | authenticated_at: DateTime.utc_now()})
-      %{access_key: key, secret: seed} = member_key_fixture(scope)
-      {:ok, _row, code} = AccessKeys.create_member_code(scope)
+      scope = Accounts.Scope.for_user(user)
+      %{access_key: key, secret: seed} = login_key_fixture(scope)
+      code = login_code_fixture(scope)
 
       {link, _hashed} = Apiary.AccountsFixtures.generate_user_magic_link_token(user)
       assert {:ok, {_user, _ended}, :password_removed} = Accounts.login_user_by_magic_link(link)
@@ -348,7 +338,7 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
       assert AccessKeys.enrol_member(request) == {:error, :unauthorized}
 
       # A confirmed account's link ends nothing.
-      %{access_key: later} = member_key_fixture(scope)
+      %{access_key: later} = login_key_fixture(scope)
       {link, _hashed} = Apiary.AccountsFixtures.generate_user_magic_link_token(user)
       assert {:ok, {_user, []}} = Accounts.login_user_by_magic_link(link)
       assert %AccessKey{revoked_at: nil} = Repo.get!(AccessKey, later.id)
@@ -356,7 +346,7 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
 
     test "is revoked with an account the instance deletes", %{owner: owner} do
       %{scope: member} = member_fixture(owner)
-      %{access_key: key} = member_key_fixture(member)
+      %{access_key: key} = login_key_fixture(member)
 
       assert {:ok, _} = Accounts.delete_user(member.user, origin: nil)
 
@@ -372,7 +362,7 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
 
     test "is refused while its person's account is out of use, before any revocation",
          %{scope: scope} do
-      %{access_key: key, secret: seed} = member_key_fixture(scope)
+      %{access_key: key, secret: seed} = login_key_fixture(scope)
       # As a deletion would leave it without revoking: the account alone is gone.
       Repo.update_all(from(u in Accounts.User, where: u.id == ^scope.user.id),
         set: [deleted_at: DateTime.utc_now()]
@@ -384,9 +374,9 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
 
     test "is held to the limit of keys a person holds", %{scope: scope} do
       limit = AccessKeys.member_key_limit()
-      for _n <- 1..limit, do: member_key_fixture(scope)
+      for _n <- 1..limit, do: login_key_fixture(scope)
 
-      {:ok, _row, code} = AccessKeys.create_member_code(scope)
+      code = login_code_fixture(scope)
       {conn, _pair} = enrol(code, remote_ip: {10, 0, 2, 1})
       assert conn.status == 409
       assert Jason.decode!(conn.resp_body)["error"] == "key_limit"
@@ -395,20 +385,22 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
 
     @tag :feature_sets
     test "is made and enrolled only with the feature secrets", %{scope: scope} do
-      {:ok, _row, code} = AccessKeys.create_member_code(scope)
+      code = login_code_fixture(scope)
       {request, _pair} = member_enrolment(code)
 
       previous = Application.get_env(:apiary, :features)
       on_exit(fn -> Application.put_env(:apiary, :features, previous) end)
       Application.put_env(:apiary, :features, Apiary.Features.enabled() -- [:secrets])
 
-      assert AccessKeys.create_member_code(scope) == {:error, :not_found}
+      assert AccessKeys.create_login_code(scope.user.id, "laptop", fn _user -> true end) ==
+               {:error, :unauthorized}
+
       assert AccessKeys.enrol_member(request) == {:error, :unauthorized}
     end
 
     @tag :feature_sets
     test "made with the feature secrets, is listed and revoked without it", %{scope: scope} do
-      %{access_key: key} = member_key_fixture(scope)
+      %{access_key: key} = login_key_fixture(scope)
 
       previous = Application.get_env(:apiary, :features)
       on_exit(fn -> Application.put_env(:apiary, :features, previous) end)
@@ -426,8 +418,8 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
     @tag :feature_sets
     test "made with the feature secrets, are revoked by an instance admin without it",
          %{scope: scope} do
-      %{access_key: one} = member_key_fixture(scope)
-      %{access_key: two} = member_key_fixture(scope)
+      %{access_key: one} = login_key_fixture(scope)
+      %{access_key: two} = login_key_fixture(scope)
       admin = Apiary.OrganisationsFixtures.instance_admin_scope()
 
       previous = Application.get_env(:apiary, :features)
@@ -446,22 +438,31 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
 
   describe "the key on the signed routes" do
     setup %{scope: scope} do
-      %{access_key: key, secret: seed} = member_key_fixture(scope)
+      %{access_key: key, secret: seed} = login_key_fixture(scope)
       %{key: key, seed: seed}
     end
 
-    test "passes no signed route but a variable's set and unset", %{key: key, seed: seed} do
-      # The two routes that take a member key (`ApiaryWeb.Contract.MemberVariablesController`).
-      member_routes = ["/v1/variables/:name", "/v1/variables/:name/unset"]
+    test "passes no signed route but the member's and those of a member's run",
+         %{key: key, seed: seed} do
+      # The controllers whose routes take a member key: of the person's calls, and of the
+      # run that the person has. LoginController's two take no signature.
+      members = [
+        ApiaryWeb.Contract.MemberVariablesController,
+        ApiaryWeb.Contract.MemberController,
+        ApiaryWeb.Contract.MemberWorkItemsController,
+        ApiaryWeb.Contract.MemberRunController,
+        ApiaryWeb.Contract.RunApi.Controller
+      ]
+
+      others = [ApiaryWeb.Contract.LoginController | members]
 
       routes =
         for %{verb: verb, path: path, plug: plug} <- Phoenix.Router.routes(ApiaryWeb.Router),
             String.starts_with?(path, "/v1/") or path == "/.well-known/qory-configuration",
-            path not in member_routes,
+            plug not in others,
             do: {verb, path, plug}
 
-      assert Enum.count(Phoenix.Router.routes(ApiaryWeb.Router), &(&1.path in member_routes)) ==
-               2
+      assert Enum.count(Phoenix.Router.routes(ApiaryWeb.Router), &(&1.plug in members)) == 17
 
       assert length(routes) > 20
 

@@ -23,6 +23,7 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
   alias Apiary.Runs.Run
   alias Apiary.Stages.{GateDecision, Session}
   alias Apiary.WorkItems.WorkItem
+  alias ApiaryWeb.WorkItemLive.Decision
 
   @moduletag needs: [:factory, :workflow_model]
 
@@ -351,6 +352,38 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
       assert has_element?(view, "#{@since}-runs-run-#{number}")
 
       refute has_element?(open(member, scope, work_item), @since)
+    end
+
+    test "is in the decision that a program reads, which is no look, and is no part of its mark",
+         %{conn: conn, scope: scope, work_item: work_item} do
+      starts!(scope, [@conflicts])
+
+      said = fn decision ->
+        for %{kind: :changed_since, text: text} <- decision.notices, do: text
+      end
+
+      assert said.(Decision.read(scope, reload(work_item))) == []
+      {number, _version} = changes!(work_item, start_id("conflicts"))
+      decision = Decision.read(scope, reload(work_item))
+
+      assert said.(decision) == [
+               "What changed: Run #{number} merged the base and resolved a conflict.",
+               "Your approval of Explore stays on record for the work before the change.",
+               "Approve also covers the change."
+             ]
+
+      assert Decision.read(scope, reload(work_item)) == decision
+
+      # The page still has it; the person then saw it, and the decision stays the same.
+      assert has_element?(open(conn, scope, work_item), "#{@since}-runs-run-#{number}")
+      looked = Decision.read(scope, reload(work_item))
+      assert said.(looked) == []
+      assert looked.seen == decision.seen
+
+      asked = %{seen: decision.seen, act: "close", answers: [], comment: nil}
+      hold = fn _before, act -> with {:ok, _done} <- act.(reload(work_item)), do: :ok end
+      assert Decision.decide(scope, reload(work_item), hold, asked) == :ok
+      assert reload(work_item).state == :closed
     end
 
     test "is there too while questions wait whose recommended options approve the stage",

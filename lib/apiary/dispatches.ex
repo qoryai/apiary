@@ -103,7 +103,8 @@ defmodule Apiary.Dispatches do
   # (`Apiary.Dispatches.Slots.free/2`), and the run record of each ends cancelled, end
   # reason `closed`, a claimed run's run code with it (`Apiary.Dispatches.Queued`). A
   # handed-over run is left as it is: it goes on to its end, and its exit and its result
-  # are taken as before.
+  # are taken as before. One that a member has, with no gateway to end it, ends `closed`
+  # too (`Apiary.Dispatches.RunEnd.member_closed/2`).
   #
   # ## Claiming: `claim/4`
   #
@@ -154,7 +155,9 @@ defmodule Apiary.Dispatches do
   #      whose place a waiting run of an earlier process writes. So does a run of a
   #      process that starts besides at take in that a red base holds
   #      (`Apiary.Facts.Base.held/0`), and a run that waits for variables
-  #      (`waits_for_variables`, `release_variables/1`). A run is given the image its target's build made
+  #      (`waits_for_variables`, `release_variables/1`), and a run of a work item that a
+  #      member has (`WorkItem.with_member?/1`), read again once its row is locked
+  #      (`work_item_of/1`). A run is given the image its target's build made
   #      for that architecture, by a claim of any pool, nil for the
   #      pool's default;
   #      the first run of that architecture a claim takes while no image and no building
@@ -725,7 +728,8 @@ defmodule Apiary.Dispatches do
   # dispatch of them (`run_ended`), inside the caller's transaction
   # (`Apiary.Environments.build_failed/6`): the workspace and the work items to tell. A
   # run a claim took is no longer waiting and is left as it is, and so is a run of
-  # another architecture, which waits for a build for that other architecture.
+  # another architecture, which waits for a build for that other architecture, and a run
+  # whose work item a member has (`with_member/0`), which needs no image.
   @doc false
   @spec end_held(
           [Ecto.UUID.t()],
@@ -757,6 +761,7 @@ defmodule Apiary.Dispatches do
           where: r.work_item_id in ^work_item_ids and r.workspace_id == ^workspace_id,
           where: fragment("? = 'waiting'", r.state),
           where: t.system == ^system and t.path == ^path,
+          where: not exists(with_member()),
           where:
             fragment(
               "coalesce(?->>'arch', ?) IS NOT DISTINCT FROM ?",
@@ -914,6 +919,38 @@ defmodule Apiary.Dispatches do
 
   def requeue_for_pause(%DispatchRun{}, _paused_until, _report_wait_until),
     do: {:error, :not_requeued}
+
+  # requeue_for_hand_back/1 writes the run that goes on from `dispatch_run`, which a member
+  # had and left and which ended in the caller's transaction, in which its work item is
+  # locked `FOR UPDATE` (`Apiary.Dispatches.RunEnd.member_left/3`): waiting, at the place
+  # in the work item's process of the session that no report ended. Its attempt and its
+  # `of` are one more each, so the take in loses no attempt. It names the change request
+  # that `dispatch_run` names, which it may write to too, reads the comments that went with
+  # that run (`Apiary.Facts.Comments.go_on/2`), and continues no session of it. Only where
+  # a run may continue `dispatch_run` (`continuable/1`): the stage runner ignores the end of
+  # `dispatch_run`, so no other run takes its place; else `{:error, :not_requeued}`.
+  @doc false
+  @spec requeue_for_hand_back(DispatchRun.t()) ::
+          {:ok, DispatchRun.t()} | {:error, :not_requeued | Ecto.Changeset.t()}
+  def requeue_for_hand_back(%DispatchRun{work_item_id: id, take_in: take_in} = dispatch_run)
+      when is_binary(id) and is_integer(take_in) do
+    in_transaction!("requeue_for_hand_back/1")
+
+    case continuable(dispatch_run) do
+      %{} = work_item ->
+        next = next_attempt(id, take_in)
+        of = dispatch_run.of + next - dispatch_run.attempt
+        named = dispatch_run.named_change_request_id
+        place = dispatch_run |> stage_place() |> Map.put(:named_change_request_id, named)
+
+        with {:ok, next} <- insert_run(work_item, take_in, next, of, false, place),
+             :ok <- Comments.go_on(dispatch_run, next),
+             do: {:ok, next}
+
+      nil ->
+        {:error, :not_requeued}
+    end
+  end
 
   # requeue_for_variables/2 writes the run that continues `dispatch_run`, whose verdict
   # asked a person to add variables to its target and which its end ended in the caller's
@@ -1305,7 +1342,11 @@ defmodule Apiary.Dispatches do
   @spec cancel_for_close([Ecto.UUID.t()], DateTime.t()) :: {:ok, [Ecto.UUID.t()]}
   def cancel_for_close(work_item_ids, %DateTime{} = now) when is_list(work_item_ids) do
     in_transaction!("cancel_for_close/2")
+    {:ok, workspace_ids} = cancel_queued(work_item_ids, now)
+    {:ok, Enum.uniq(workspace_ids ++ RunEnd.member_closed(work_item_ids, now))}
+  end
 
+  defp cancel_queued(work_item_ids, now) do
     runs =
       Repo.all(
         from r in DispatchRun,
@@ -1730,9 +1771,10 @@ defmodule Apiary.Dispatches do
   # (`Apiary.Environments.claim_image/4`), and no image. A run held on a building run
   # since `waiting_query/5` read it is held again: `:held`, and it waits. A run whose
   # build another claim may be giving at that moment is `:skip`: it waits, and the claim
-  # passes it. So is a run that would build while the claim holds the record of another
-  # build, `holds_record` (`holding/2`): a claim locks one environment record at most;
-  # and one that would build under a claim with no `prebuild_image`, as its pool cannot
+  # passes it. So is a run whose work item a member took meanwhile (`work_item_of/1`), and
+  # a run that would build while the claim holds the record of another build,
+  # `holds_record` (`holding/2`): a claim locks one environment record at most; and one
+  # that would build under a claim with no `prebuild_image`, as its pool cannot
   # build: it waits for a pool that can. A run whose image serves and is a week old builds
   # it again only where it could be queued again after that build failed: not a run queued
   # again for its image, nor one that continues another, which a requeue for its image
@@ -1767,7 +1809,9 @@ defmodule Apiary.Dispatches do
   # not ended; else the cause the run ends for: `undone` for a work item undone, `closed`
   # for any other (closed, its connection ended, moved to another workspace,
   # or gone). Read without a lock: the run is locked, so an undo waits for the claim and
-  # is then refused; a close that commits meanwhile finds the run claimed.
+  # is then refused; a close that commits meanwhile finds the run claimed. `:skip` when a
+  # member took the work item since `waiting_query/5` read it: the take locks the run's row
+  # too, so it either finds the run claimed or is seen here.
   #
   # A test work item has no connection to check (`WorkItem.test_changeset/2`): only one
   # with `test` set and no `connection_id` skips that check, and the database holds both
@@ -1783,6 +1827,10 @@ defmodule Apiary.Dispatches do
       )
 
     case found do
+      {%WorkItem{state: :exploring, workspace_id: ^workspace_id, member_id: id}, _connection}
+      when is_binary(id) ->
+        :skip
+
       {%WorkItem{state: :exploring, workspace_id: ^workspace_id} = work_item, connection}
       when connection in [:pending, :connected] ->
         {:ok, work_item}
@@ -1877,7 +1925,13 @@ defmodule Apiary.Dispatches do
     ]
   end
 
-  defp build(nil, _pool, _now),
+  defp build(nil, _pool, _now), do: no_build()
+
+  # no_build/0 is the fields of a run of the queue that builds no image, as a claim writes
+  # them: an earlier claim of the run may have left a build on it.
+  @doc false
+  @spec no_build() :: keyword
+  def no_build,
     do: [
       source_collection_id: nil,
       pool_id: nil,
@@ -1951,7 +2005,8 @@ defmodule Apiary.Dispatches do
   # given (`Apiary.Environments.held/2`), is left waiting, and so is a run while every key
   # of each of its model providers is in cooldown at `now`, the providers `except` counted
   # as cooling (`keys_free/2`), and so is a run that a red base holds
-  # (`Apiary.Facts.Base.held/0`). A run whose place another run holds is passed after the
+  # (`Apiary.Facts.Base.held/0`), and a run whose work item a member has
+  # (`with_member/0`). A run whose place another run holds is passed after the
   # pick (`pick_run/5`).
   @doc false
   @spec waiting_query(
@@ -1988,6 +2043,7 @@ defmodule Apiary.Dispatches do
         where: ^fitting(fit),
         where: ^keys_free(now, except),
         where: is_nil(r.waits_for_variables),
+        where: not exists(with_member()),
         where: not exists(walk_unresolved()),
         where: ^Base.not_held(),
         order_by: [asc: r.queued_at, asc: r.id],
@@ -2021,6 +2077,7 @@ defmodule Apiary.Dispatches do
       where: ^keys_free(now, except),
       where: is_nil(r.waits_for_variables),
       where: ^in_use_place(),
+      where: not exists(with_member()),
       where: not exists(walk_unresolved()),
       where: ^Base.not_held(),
       order_by: [asc: r.queued_at, asc: r.id],
@@ -2089,6 +2146,14 @@ defmodule Apiary.Dispatches do
   defp walk_unresolved do
     from h in RunHarness,
       where: h.dispatch_run_id == parent_as(:run).id and h.state != :resolved,
+      select: 1
+  end
+
+  # The work item of the run of the queue bound `:run`, while a member has it
+  # (`Apiary.WorkItems.WorkItem.with_member/0`).
+  defp with_member do
+    from w in WorkItem.with_member(),
+      where: w.id == parent_as(:run).work_item_id,
       select: 1
   end
 

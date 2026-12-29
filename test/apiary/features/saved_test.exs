@@ -347,26 +347,7 @@ defmodule Apiary.Features.SavedTest do
 
       # The edition's config features too: the variable's list has the ones the config
       # turns on (`c:Apiary.Edition.config_features/0`).
-      unseen = [:registry | Features.unreleased()]
-      assert Enum.sort(row().features_seen) == Enum.sort(names(Features.all() -- unseen))
-    end
-
-    # The release that builds such a feature asks as for any new one, whatever its default.
-    test "a feature that is not released is neither kept nor marked seen", %{scope: scope} do
-      needs = Features.needs(:member_sessions)
-      setting = Enum.join(needs ++ [:member_sessions], ",")
-      Application.put_env(:apiary, :features_setting, setting)
-
-      assert :member_sessions in Saved.boot()
-      refute "member_sessions" in row().features
-      refute "member_sessions" in row().features_seen
-
-      Application.put_env(:apiary, :features_setting, nil)
-      refute :member_sessions in Saved.boot()
-
-      %{features: features, version: version} = Saved.current()
-      assert {:ok, _saved} = Saved.save(scope, features -- [:workflow_model], version)
-      refute "member_sessions" in row().features_seen
+      assert Enum.sort(row().features_seen) == Enum.sort(names(Features.all() -- [:registry]))
     end
   end
 
@@ -455,6 +436,16 @@ defmodule Apiary.Features.SavedTest do
     for state <- ["running", "running", "pending", "completed"] do
       Apiary.RunEventsFixtures.run_fixture(scope, %{state: state})
     end
+
+    assert Saved.running_runs() == 2
+
+    # A run that a member has on their computer is not counted.
+    Apiary.RunEventsFixtures.run_fixture(scope, %{
+      state: "running",
+      registered_at: nil,
+      member_since: DateTime.utc_now(),
+      member_program: "claude"
+    })
 
     assert Saved.running_runs() == 2
   end

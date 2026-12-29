@@ -1,0 +1,15 @@
+{
+  "next": "session",
+  "session": 2,
+  "workflow": "write-acceptance-checks",
+  "type_settings": {
+    "full_suite": false
+  },
+  "inputs": {
+    "version": 1,
+    "run": {
+      "attempt": 1
+    },
+    "domain": "software"
+  }
+}

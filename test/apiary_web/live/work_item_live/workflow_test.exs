@@ -6790,6 +6790,21 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-stage-line")
     end
 
+    test "past Explore, a waiting run while a member has the work item: the stage, Queued and the member",
+         %{conn: conn, scope: scope} do
+      work_item =
+        scope
+        |> taken_in_fixture()
+        |> place!(Processes.current(scope.workspace), @build, :running)
+
+      Apiary.MemberRunsFixtures.with_member!(work_item, scope.user)
+      with_member = "With #{Apiary.Accounts.User.short_name(scope.user.email)}"
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert texts(view, "#work-item-head-stage-status") == ["Build · Queued · #{with_member}"]
+      assert texts(view, "#work-item-stage-state") == ["Queued · #{with_member}"]
+    end
+
     @tag needs: [:factory, :secrets]
     test "past Explore, a run waiting on a key in cooldown: the stage, Queued and when it starts",
          %{conn: conn, scope: scope} do

@@ -770,6 +770,15 @@ defmodule ApiaryWeb.RunComponentsTest do
                nil
 
       assert RunComponents.quiet_for(%{run | state: "lost"}, now) == nil
+      assert RunComponents.quiet_for(Map.put(run, :member_since, run.inserted_at), now) == nil
+    end
+
+    test "the run of a member that ended released was handed back, with no word of a starter" do
+      run = %{reason: "released", released_at: ~U[2026-09-20 14:00:00Z], outcome_state: nil}
+
+      assert RunComponents.reason_words(run) == "the starter released it"
+      member = Map.put(run, :member_since, ~U[2026-09-20 13:00:00Z])
+      assert RunComponents.reason_words(member) == "handed back"
     end
 
     test "without a valid interval a run is held to 30 seconds, as the lost-run check holds it" do

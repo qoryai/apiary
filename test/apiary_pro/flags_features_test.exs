@@ -108,11 +108,9 @@ defmodule ApiaryPro.FlagsFeaturesTest do
       assert row().features_version == 1
 
       # The list is written, so every feature of the release is seen, but registry, locked
-      # off without QORY_REGISTRY, and those not released.
+      # off without QORY_REGISTRY.
       assert Enum.sort(row().features_seen) ==
-               Enum.sort(
-                 Enum.map(Features.all() -- [:registry | Features.unreleased()], &to_string/1)
-               )
+               Enum.sort(Enum.map(Features.all() -- [:registry], &to_string/1))
     end
 
     test "a second boot reads the config no more: the page decides" do

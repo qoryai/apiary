@@ -96,17 +96,17 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- /feature -->
 
 <!-- feature: secrets -->
-- Your account page has **Keys for qory**: keys that let `qory` act as you. **Get the
-  command**, after a recent sign-in, shows `qory apiary enrol <address> <code>`: the code
-  starts with `qecm_` and works once, within 15 minutes, and the computer makes the key
-  and sends Qory Apiary only its public half. Each key shows when it was made, when it
-  was last used, and **Revoke…**. You have at most 20 keys. A key stops working when you
-  revoke it, when you change or reset your password, while your account is suspended, and
-  once it is deleted. The audit log
-  records each code, each key added and each key revoked.
-- An instance admin revokes all of a person's keys for qory from **Instance settings ›
-  Accounts**, with **Revoke keys for qory…** in the account's menu.
-- A key for qory sets and removes variables and secrets as you:
+- You log in from the terminal of a computer with `qory apiary login <address>`, with your
+  password or with a code sent to your email. `qory` then acts as you there. The computer
+  makes a key and sends Qory Apiary only its public half.
+- Your account page has **Computers**: the command, and each computer you logged in from,
+  with when you logged in, when it was last used, and **Log out…**. You have at most 20
+  computers. A computer is logged out when you log it out, when you change or reset your
+  password, and when your account is suspended or deleted. The audit log records each
+  log-in and each log-out.
+- An instance admin logs out all of a person's computers from **Instance settings ›
+  Accounts**, with **Log out computers…** in the account's menu.
+- A computer you logged in from sets and removes variables and secrets as you:
   `POST /v1/variables/<name>?scope=example-org/example` and `…/<name>/unset?scope=…`.
 - A target's **Secrets and variables** tab has the Secrets view too: the target's secrets,
   with New secret and their changes as pages, as on the workspace's page.
@@ -2814,6 +2814,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `/webhooks/github` under it. The new guide Receive webhooks through a proxy
   (`guides/webhook-proxy.md`) sets up a proxy, with frp as the example.
 <!-- /feature -->
+<!-- feature: workflow_model -->
+- A member takes a work item into a program on their computer, such as Claude Code, with
+  the log-in of qory. While they have it, no machine starts a run for it. They hand it back,
+  or a member frees it, and a machine goes on from there.
+<!-- /feature -->
 
 ### Changed
 
@@ -3421,8 +3426,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the selected track. On another tab, **Approve** is disabled until you pick a track on
   the **Explore** tab.
 - The save of a harness document checks it against the run contract's documents schema
-  at integrations `9582f93c`. A workflow of a stack that the document defines may have
-  `judges`, `review_group`, `before_session` and `docker`, as in
+  at integrations `73ff7606`. A workflow of a stack that the document defines may have
+  `judges`, `review_group` or `reviewers`, not both, `before_session` and `docker`, as in
   `qory-stack.yaml`. Below the top level, the schema leaves a member that it does not
   define open, so the save no longer refuses one, such as a flat key or another kind
   under `bind`, a module's `link` or a workflow's `time_limit`.
@@ -4792,6 +4797,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   queued again also when another process, such as Resolve conflicts, ran meanwhile. A run
   that stopped at a usage limit or asked for variables goes on then too. Before, the stage
   waited for a person.
+- A process that stopped and runs again goes on in the run that is queued again for its
+  missing image. Before, the process stayed on running once that run ended.
 - A work item's page, its row in the Work items list, the take in dialog and the Runs list
   name a stage as the workspace's process does. The tab of the stage after the first one,
   when a track skips it, says which proposal version the next stages work to under any
@@ -5325,9 +5332,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Security
 
 <!-- feature: secrets -->
-- The first log-in link of an account whose address was not confirmed revokes the
-  account's keys for qory, as it removes its password and ends its sessions. Before, a
-  key made by whoever signed up with the address kept working.
+- The first log-in link of an account whose address was not confirmed logs out the
+  account's computers, as it removes its password and ends its sessions.
 <!-- /feature -->
 <!-- feature: workflow_model -->
 - A person ticks the acceptance criteria that a comment, or the note of Move back or an
@@ -5459,6 +5465,18 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+- `runs` (20261231170000, 20261231170100 and 20261231170200): the nullable columns
+  `member_id`, `member_since` and `member_program`, empty on every row, with the check
+  `runs_member_check`. The first migration adds them without a scan, the second validates
+  the check and the key with a scan that does not block writes, and the third builds an
+  index concurrently. A rollback drops them.
+<!-- feature: factory -->
+- `work_items` (the same three migrations): the nullable columns `member_id` and
+  `member_since`, empty on every row, with the check `work_items_member_check` and an
+  index, added, validated and built in the same way. A rollback drops them.
+- `run_pushed_commits` (20261231170300): a nullable column `commits`, empty on every row. No
+  row changes. A rollback drops the column.
+<!-- /feature -->
 - `access_keys` (20261231160300 and 20261231160400): the check on how a key arrived
   takes one more value, and the index on the names of keys is replaced. No row changes.
 - `adapter_feed` (20261231160100 and 20261231160200): the stored entries of the kind

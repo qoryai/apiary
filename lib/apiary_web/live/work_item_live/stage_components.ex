@@ -29,6 +29,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   alias ApiaryWeb.{
     ChangeRequestComponents,
+    MemberComponents,
     PauseWords,
     People,
     PreparationComponents,
@@ -157,6 +158,12 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     default: nil,
     doc: "a function of a run's number to its page, or nil; nil for no links"
 
+  attr :with_member, :map,
+    default: nil,
+    doc: "who has the work item (`ApiaryWeb.MemberComponents.of/2`), nil for none"
+
+  attr :now, :any, default: nil, doc: "the time it is drawn at"
+
   def stage_card(assigns) do
     ~H"""
     <section
@@ -176,6 +183,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           run={live_run(@page)}
         />
       </div>
+      <MemberComponents.with_line :if={@with_member} member={@with_member} now={@now} />
       <p :if={started(@page)} id={"#{@id}-started"}>
         <.rich text={
           rich_gettext("Started at %{stage}: %{why}",
@@ -259,6 +267,12 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :status, :atom, default: nil, doc: "the work item's status (`Apiary.WorkItems.Explore`)"
   attr :error, :string, default: nil, doc: "why the last Start at was refused, nil for none"
 
+  attr :with_member, :map,
+    default: nil,
+    doc: "who has the work item (`ApiaryWeb.MemberComponents.of/2`), nil for none"
+
+  attr :now, :any, default: nil, doc: "the time it is drawn at"
+
   def start_card(assigns) do
     assigns =
       assign(assigns,
@@ -279,6 +293,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         </span>
         <WorkItemComponents.run_link id={"#{@id}-run-link"} run={@run} />
       </div>
+      <MemberComponents.with_line :if={@with_member} member={@with_member} now={@now} />
       <ul :if={@start.points not in [nil, []]} id={"#{@id}-points"} class="q-wi-points">
         <li :for={point <- @start.points}>
           <WorkItemComponents.run_text value={%{text: point["text"] || point[:text]}} key={:text} />
@@ -953,7 +968,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   # Whether the block of the escalated `page` shows its accept button (Accept as it is, or
   # the entry's name): to a reader who may decide, where `Workflow.accept?/2` is true.
-  defp accept_shown?(page) do
+  @doc false
+  @spec accept_shown?(map) :: boolean
+  def accept_shown?(page) do
     accept =
       case page.escalation do
         %{accept: accept} ->

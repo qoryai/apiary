@@ -125,8 +125,7 @@ defmodule Apiary.AccessKeys.EnrolmentCode do
 
   defp random_body, do: random_characters(26)
 
-  # random_characters/1 is `count` random characters of the codes' alphabet, 5 bits each.
-  @doc false
+  @doc "random_characters/1 is `count` random characters of the codes' alphabet, 5 bits each."
   @spec random_characters(pos_integer) :: String.t()
   def random_characters(count) do
     bits = count * 5
@@ -134,9 +133,10 @@ defmodule Apiary.AccessKeys.EnrolmentCode do
     for(<<chunk::5 <- random>>, into: "", do: <<Enum.at(@alphabet, chunk)>>)
   end
 
-  # read_characters/2 reads `count` characters of the alphabet as `normalise/1` reads the
-  # 26 of a code: `{:ok, characters}`, or `:error`.
-  @doc false
+  @doc """
+  read_characters/2 reads `count` characters of the alphabet as `normalise/1` reads the 26
+  of a code: `{:ok, characters}`, or `:error`.
+  """
   @spec read_characters(String.t(), pos_integer) :: {:ok, String.t()} | :error
   def read_characters(typed, count) when is_binary(typed) do
     body = typed |> String.replace("-", "") |> String.upcase(:ascii)
@@ -189,11 +189,12 @@ defmodule Apiary.AccessKeys.EnrolmentCode do
   @spec hash(String.t()) :: <<_::256>>
   def hash(code) when is_binary(code), do: :crypto.hash(:sha256, code)
 
-  # login_hash/1 is the SHA-256 stored for a member's code that a log-in from the terminal
-  # made (`Apiary.AccessKeys.create_login_code/3`): of `login:` and the code. The hash is
-  # what marks the code: one of the account page is never found as one of a log-in, nor
-  # the reverse.
-  @doc false
+  @doc """
+  login_hash/1 is the SHA-256 stored for a member's code, which a log-in from the terminal
+  made (`Apiary.AccessKeys.create_login_code/3`): of `login:` and the code. The hash is
+  what marks the code: a code stored under `hash/1` is never found as one of a log-in, nor
+  the reverse.
+  """
   @spec login_hash(String.t()) :: <<_::256>>
   def login_hash(code) when is_binary(code), do: :crypto.hash(:sha256, "login:" <> code)
 

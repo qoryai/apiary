@@ -148,7 +148,8 @@ defmodule Apiary.WorkspaceSetup do
           | :gateway_without_key
 
   @typedoc """
-  The latest test run: `:waiting` for a machine, `:running` once claimed, `:passed`, or
+  The latest test run: `:waiting` for a machine, or with a member who has its work item,
+  `:running` once claimed, `:passed`, or
   `{:failed, cause}`: `:no_machine` (it waited more than 5 minutes), `:model_key_missing`
   (its gateway refused it for a missing model key), `:silent` (lost: no word from it for
   10 minutes), `:ended` (its run ended in any other way: the run's preparation
@@ -864,7 +865,7 @@ defmodule Apiary.WorkspaceSetup do
 
     if dispatch_run do
       %{
-        state: test_state(dispatch_run, dispatch_run.run, now),
+        state: test_state(dispatch_run, dispatch_run.run, work_item, now),
         work_item: work_item,
         dispatch_run: dispatch_run,
         run: dispatch_run.run
@@ -872,27 +873,35 @@ defmodule Apiary.WorkspaceSetup do
     end
   end
 
-  defp test_state(%DispatchRun{state: :waiting, queued_at: queued_at}, _run, now) do
-    if DateTime.diff(now, queued_at, :second) > @machine_wait_seconds,
-      do: {:failed, :no_machine},
-      else: :waiting
+  # While a member has the work item, its run does not wait for a machine.
+  defp test_state(%DispatchRun{state: :waiting, queued_at: queued_at}, _run, work_item, now) do
+    if not WorkItem.with_member?(work_item) and
+         DateTime.diff(now, queued_at, :second) > @machine_wait_seconds,
+       do: {:failed, :no_machine},
+       else: :waiting
   end
 
-  defp test_state(%DispatchRun{state: state}, _run, _now) when state in [:claimed, :handed_over],
-    do: :running
+  defp test_state(%DispatchRun{state: state}, _run, _work_item, _now)
+       when state in [:claimed, :handed_over],
+       do: :running
 
-  defp test_state(%DispatchRun{end_cause: :run_ended}, %Run{state: "completed"}, _now),
+  defp test_state(%DispatchRun{end_cause: :run_ended}, %Run{state: "completed"}, _, _now),
     do: :passed
 
-  defp test_state(%DispatchRun{end_cause: :run_ended}, %Run{} = run, _now),
+  defp test_state(%DispatchRun{end_cause: :run_ended}, %Run{} = run, _work_item, _now),
     do: if(Run.escalated_end?(run), do: :passed, else: {:failed, :ended})
 
-  defp test_state(%DispatchRun{end_cause: :run_refused, end_detail: "model_key_missing"}, _, _),
-    do: {:failed, :model_key_missing}
+  defp test_state(
+         %DispatchRun{end_cause: :run_refused, end_detail: "model_key_missing"},
+         _,
+         _,
+         _
+       ),
+       do: {:failed, :model_key_missing}
 
-  defp test_state(%DispatchRun{end_cause: :lost}, %Run{silenced_at: %DateTime{}}, _now),
+  defp test_state(%DispatchRun{end_cause: :lost}, %Run{silenced_at: %DateTime{}}, _, _now),
     do: {:failed, :silent}
 
-  defp test_state(_dispatch_run, %Run{}, _now), do: {:failed, :ended}
-  defp test_state(_dispatch_run, nil, _now), do: {:failed, :no_run}
+  defp test_state(_dispatch_run, %Run{}, _work_item, _now), do: {:failed, :ended}
+  defp test_state(_dispatch_run, nil, _work_item, _now), do: {:failed, :no_run}
 end

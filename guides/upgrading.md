@@ -114,7 +114,7 @@ possible:
   reverts every migration from `<version>` on, that version included: give the first
   migration the previous release does not have. The 19 migrations `20260927100100` to
   `20261025170000` are the exception: their versions are older than most other
-  migrations, so a rollback to `20260927100100` reverts 479 of the 493 migrations. To go
+  migrations, so a rollback to `20260927100100` reverts 483 of the 497 migrations. To go
   back to a release without them, restore the dump taken before the upgrade.
 - **The keys of the organisation and the workspace come first.** Every table carries
   `organisation_id`, and every table that belongs to a workspace carries `workspace_id`

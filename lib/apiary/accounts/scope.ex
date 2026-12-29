@@ -74,9 +74,17 @@ defmodule Apiary.Accounts.Scope do
   """
   @type reach :: nil | :membership | atom | tuple
 
-  @typedoc "From where the caller acts: a request's address and client, or a job."
+  @typedoc """
+  From where the caller acts: a request's address and client, or a job. `program` is the
+  program on a person's computer that a request of theirs came from, as it names itself,
+  such as `claude`.
+  """
   @type origin ::
-          %{optional(:remote_ip) => String.t() | nil, optional(:user_agent) => String.t() | nil}
+          %{
+            optional(:remote_ip) => String.t() | nil,
+            optional(:user_agent) => String.t() | nil,
+            optional(:program) => String.t()
+          }
           | %{worker: String.t()}
           | nil
 

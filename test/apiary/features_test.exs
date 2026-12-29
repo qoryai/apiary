@@ -84,7 +84,7 @@ defmodule Apiary.FeaturesTest do
 
     test "registry is opt-in: on with all where QORY_REGISTRY is set, else where a list has it" do
       assert Features.opt_in() -- Enum.map(Apiary.Edition.features(), &elem(&1, 0)) ==
-               [:registry, :model_proxies, :member_sessions]
+               [:registry, :model_proxies]
 
       default = Features.all() -- Features.opt_in()
 
@@ -677,7 +677,7 @@ defmodule Apiary.FeaturesTest do
                  )
 
       assert Features.opt_in() ==
-               [:registry, :model_proxies, :member_sessions] ++
+               [:registry, :model_proxies] ++
                  for(
                    {name, opts} <- Apiary.Edition.features(),
                    Keyword.get(opts, :default, true) == false,
@@ -686,26 +686,6 @@ defmodule Apiary.FeaturesTest do
 
       refute :registry in Features.built()
       refute :model_proxies in Features.built()
-      refute :member_sessions in Features.built()
-    end
-
-    test "unreleased/0 is the opt-in features not built, on only where a list names them" do
-      assert Features.unreleased() == [:member_sessions]
-
-      for value <- [nil, "", "all", "all-path_rules"] do
-        assert {:ok, features} = Features.parse(value)
-        refute :member_sessions in features
-      end
-
-      needs = Features.needs(:member_sessions)
-      assert needs == [:observability, :security, :secrets, :factory, :workflow_model]
-
-      assert Features.parse(Enum.join(needs ++ [:member_sessions], ",")) ==
-               {:ok, needs ++ [:member_sessions]}
-
-      # Listed as built, as the release that builds it lists it, it is an opt-in feature.
-      assert %{opt_in: [:later], unreleased: []} =
-               Features.registry(later: [needs: [], built: true, default: false])
     end
 
     test "registry/1 takes each name once, with needs it has and built or not" do
@@ -731,16 +711,9 @@ defmodule Apiary.FeaturesTest do
       end
     end
 
-    test "documented/0 is every feature but path_rules, registry, model_proxies, member_sessions and the edition's switch, which the documentation does not differ by" do
+    test "documented/0 is every feature but path_rules, registry, model_proxies and the edition's switch, which the documentation does not differ by" do
       assert Features.documented() ==
-               Features.all() --
-                 [
-                   :path_rules,
-                   :registry,
-                   :model_proxies,
-                   :member_sessions,
-                   :feature_visibility
-                 ]
+               Features.all() -- [:path_rules, :registry, :model_proxies, :feature_visibility]
     end
 
     test "registry/1 takes docs: false for a feature the documentation does not differ by" do

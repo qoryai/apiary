@@ -651,7 +651,9 @@ defmodule Apiary.Adapters.Wire do
 
   # A target's `address`: `{:ok, %{system:, path:}}`, both nil when the target has none,
   # or `:error`.
-  defp address(%{"address" => %{} = address}) do
+  @doc false
+  @spec address(map) :: {:ok, %{system: String.t() | nil, path: String.t() | nil}} | :error
+  def address(%{"address" => %{} = address}) do
     with true <- has?(address, @address_keys),
          system when is_binary(system) <- address["system"],
          true <- Regex.match?(@system, system),
@@ -664,8 +666,8 @@ defmodule Apiary.Adapters.Wire do
     end
   end
 
-  defp address(%{"address" => _other}), do: :error
-  defp address(%{}), do: {:ok, %{system: nil, path: nil}}
+  def address(%{"address" => _other}), do: :error
+  def address(%{}), do: {:ok, %{system: nil, path: nil}}
 
   # One part of a listing (`$defs/listing`): `{:ok, part}` or `:error`.
   @doc false

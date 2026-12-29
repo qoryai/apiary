@@ -443,13 +443,33 @@ defmodule Apiary.WorkItems.Moves do
 
   ## Take in
 
+  # What a caller does in the take in's transaction: `before`, before it locks anything,
+  # and `made`, with the new work item, once its first run is queued. A refusal of either
+  # is the take in's, and nothing is written.
+  @typedoc false
+  @type take_in_steps :: %{
+          before: (-> :ok | {:error, term}),
+          made: (WorkItem.t() -> {:ok, WorkItem.t()} | {:error, term})
+        }
+
+  @no_steps %{before: &__MODULE__.nothing_before/0, made: &__MODULE__.as_made/1}
+
   @doc false
-  @spec take_in(Scope.t(), String.t(), take_in_attrs) ::
-          {:ok, WorkItem.t()} | {:error, take_in_refusal}
-  def take_in(%Scope{} = scope, item_id, attrs) when is_map(attrs) do
+  @spec nothing_before() :: :ok
+  def nothing_before, do: :ok
+
+  @doc false
+  @spec as_made(WorkItem.t()) :: {:ok, WorkItem.t()}
+  def as_made(%WorkItem{} = work_item), do: {:ok, work_item}
+
+  @doc false
+  @spec take_in(Scope.t(), String.t(), take_in_attrs, take_in_steps) ::
+          {:ok, WorkItem.t()} | {:error, take_in_refusal | term}
+  def take_in(%Scope{} = scope, item_id, attrs, steps \\ @no_steps) when is_map(attrs) do
     result =
       Repo.transact(fn ->
-        with {:ok, workspace} <- workspace(scope),
+        with :ok <- steps.before.(),
+             {:ok, workspace} <- workspace(scope),
              :ok <- Access.authorize(scope, :"work_item.take_in", workspace),
              :ok <- MachineTypes.hold(),
              {:ok, ticket} <- hold_ticket(scope, workspace, item_id),
@@ -457,8 +477,11 @@ defmodule Apiary.WorkItems.Moves do
              :ok <- open(ticket),
              {:ok, version} <- Apiary.Stages.take_in_version(workspace),
              {:ok, owner_id} <- owner(scope, attrs),
-             {:ok, comment} <- take_in_comment(attrs) do
-          make(scope, workspace, ticket, owner_id, attrs, comment, version)
+             {:ok, comment} <- take_in_comment(attrs),
+             {:ok, {work_item, told}} <-
+               make(scope, workspace, ticket, owner_id, attrs, comment, version),
+             {:ok, work_item} <- steps.made.(work_item) do
+          {:ok, {work_item, told}}
         end
       end)
 

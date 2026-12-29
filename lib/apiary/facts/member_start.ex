@@ -12,7 +12,7 @@ defmodule Apiary.Facts.MemberStart do
   # The record is open until a session of its entry that started after it ends
   # (`session_ended/4`): handled where the session ended `passed` or `changes-requested`,
   # else closed with no retry. It closes too where the work item's newest run stops, a
-  # member cancels a run of the work item, or the work item ends (`close/2`). The answer
+  # member cancels a run of the work item, or the work item ends (`close/3`). The answer
   # order reads it as a fact of that entry alone (`Apiary.Facts.Reader`). A start of an
   # entry whose record is open is refused (`open/4`); a later start opens the record
   # again.
@@ -195,12 +195,16 @@ defmodule Apiary.Facts.MemberStart do
 
   @doc """
   Closes every open record of the work items `work_item_ids`, at `at`: where the newest
-  run stopped, a member cancelled a run, or the work item ended.
+  run stopped, a member cancelled a run, or the work item ended. With `since`, only those
+  opened after it.
   """
-  @spec close([Ecto.UUID.t()], DateTime.t()) :: :ok
-  def close(work_item_ids, at) when is_list(work_item_ids) do
+  @spec close([Ecto.UUID.t()], DateTime.t(), DateTime.t() | nil) :: :ok
+  def close(work_item_ids, at, since \\ nil) when is_list(work_item_ids) do
+    opened = if since, do: dynamic([f], f.updated_at > ^since), else: true
+
     Repo.update_all(
       from(f in Fact,
+        where: ^opened,
         where: f.work_item_id in ^work_item_ids and is_nil(f.change_request_id),
         where: f.kind in ^kinds() and f.state == :open and is_nil(f.handled_at)
       ),

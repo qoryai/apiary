@@ -863,6 +863,12 @@ defmodule Apiary.EditionStubs do
     def check(scope, action, subject), do: Apiary.Edition.module().check(scope, action, subject)
   end
 
+  defmodule NoClose do
+    @moduledoc "Nobody closes a work item (`work_item.close`), whoever asks."
+    def check(_scope, :"work_item.close", _subject), do: {:error, :forbidden}
+    def check(scope, action, subject), do: Apiary.Edition.module().check(scope, action, subject)
+  end
+
   defmodule SetupReady do
     @moduledoc """
     The machines and the model key of the set-up are ready for every workspace

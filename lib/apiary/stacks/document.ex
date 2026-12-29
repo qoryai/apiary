@@ -40,9 +40,9 @@ defmodule Apiary.Stacks.Document do
   #      remote source, is allowed. A document with `extends` extends that base and has
   #      no `workflows`; one without `extends` defines a stack: it lists at least one
   #      module and may contain `workflows`, each with `access`, `plan`, `tier`,
-  #      `judges`, `review_group`, `before_session` and `docker`. A workflow
-  #      with `plan` has `access: write`. The schema refuses no member that it does not
-  #      define below the top level, such as a module's `link`.
+  #      `judges`, `review_group` or `reviewers`, `before_session` and `docker`. A
+  #      workflow with `plan` has `access: write`. The schema refuses no member that it
+  #      does not define below the top level, such as a module's `link`.
   @moduledoc false
 
   @behaviour JSV.Resolver
@@ -551,8 +551,8 @@ defmodule Apiary.Stacks.Document do
   defp bind_refusal(_section, _pointer), do: :ok
 
   # A schema refusal of a workflow of a stack the document defines, in words that start
-  # with the fix: a plan on a workflow without `access: write`. Any other refusal keeps
-  # the schema's words.
+  # with the fix: a plan on a workflow without `access: write`, or `review_group` beside
+  # `reviewers`. Any other refusal keeps the schema's words.
   defp workflow_refusal(%{"workflows" => workflows}, ["workflows", name]) do
     case workflows do
       %{^name => %{"plan" => _plan} = workflow} when not is_map_key(workflow, "access") ->
@@ -560,6 +560,12 @@ defmodule Apiary.Stacks.Document do
 
       %{^name => %{"plan" => _plan, "access" => access}} when access != "write" ->
         plan_refusal(name)
+
+      %{^name => %{"review_group" => _group, "reviewers" => _names}} ->
+        refuse(
+          dgettext_noop("errors", "Remove review_group or reviewers from workflow %{workflow}."),
+          workflow: name
+        )
 
       _other ->
         :ok

@@ -18,11 +18,14 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   #   the schema of the type `verdict` checks them
   #   (`priv/schemas/artifacts/verdict.schema.json`), and `Apiary.Artifacts.push/5` checks
   #   who may send a stage.
-  # - `pushed_commits/2`: `{"repositories": [{"system", "path", "collection",
+  # - `pushed_commits/3`: `{"repositories": [{"system", "path", "collection",
   #   "write_path", "commit"}]}`, at most `max_bytes(:pushed_commits)` bytes, else
   #   `{:error, :too_large}`, and at most `max_repositories/0` repositories, else
   #   `{:error, :invalid_request, "repositories"}`. `commit` has the form that the
-  #   workspace's domain gives a result (`Apiary.Lingo.Domain.result_ref?/2`).
+  #   workspace's domain gives a result (`Apiary.Lingo.Domain.result_ref?/2`). For the run
+  #   of a member (`member?`), an entry may have `commits`, 1 to `@max_push_commits` objects
+  #   `{"commit", "subject", "time"}`, the last one the entry's `commit`: `subject` is one
+  #   line of 0 to 200 characters, and `time` is in UTC with whole seconds.
   # - `next_session/1`: `{"session", "state", "reason", "draft_version"?, "base"?,
   #   "base_version"?, "change_requests"?}`, at most `max_bytes(:next_session)` bytes, as
   #   the run contract's
@@ -58,6 +61,9 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   @verdict_max_bytes 64 * 1024
   @pushed_commits_max_bytes 64 * 1024
   @max_repositories 64
+  @max_push_commits 20
+  @max_subject 200
+  @utc_second ~r/\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\z/
   # The gateway's limit of the next-session request's body.
   @next_session_max_bytes 4 * 1024
   @session_states ["succeeded", "failed", "cancelled"]
@@ -161,17 +167,26 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
     end
   end
 
-  @spec pushed_commits(binary, %Apiary.Organisations.Workspace{}) ::
-          {:ok, [%{system: String.t(), path: String.t(), commit: String.t()}]}
+  @spec pushed_commits(binary, %Apiary.Organisations.Workspace{}, boolean) ::
+          {:ok,
+           [
+             %{
+               system: String.t(),
+               path: String.t(),
+               commit: String.t(),
+               commits: [%{String.t() => String.t()}] | nil
+             }
+           ]}
           | {:error, :too_large}
           | {:error, :invalid_request, String.t()}
-  def pushed_commits(raw_body, _workspace) when byte_size(raw_body) > @pushed_commits_max_bytes,
-    do: {:error, :too_large}
+  def pushed_commits(raw_body, _workspace, _member?)
+      when byte_size(raw_body) > @pushed_commits_max_bytes,
+      do: {:error, :too_large}
 
-  def pushed_commits(raw_body, workspace) do
+  def pushed_commits(raw_body, workspace, member?) do
     with {:ok, body} <- object(raw_body),
          :ok <- members(body, ~w(repositories)) do
-      repositories(body["repositories"], workspace)
+      repositories(body["repositories"], {workspace, member?})
     end
   end
 
@@ -200,7 +215,7 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
 
   def next_session(raw_body) do
     with {:ok, body} <- object(raw_body),
-         :ok <- next_session_understood(body),
+         :ok <- understood(body, @next_session_reads),
          {:ok, session} <- required(body, "session", &(is_integer(&1) and &1 >= 0)),
          {:ok, state} <- required(body, "state", &state?(session, &1)),
          {:ok, reason} <- required(body, "reason", &reason?(session, &1)),
@@ -269,12 +284,73 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   @spec next_session_reads() :: [MustUnderstand.pointer()]
   def next_session_reads, do: @next_session_reads
 
-  defp next_session_understood(body) do
-    case MustUnderstand.check(Map.get(body, "must_understand", :absent), @next_session_reads) do
+  defp understood(body, reads) do
+    case MustUnderstand.check(Map.get(body, "must_understand", :absent), reads) do
       :ok -> :ok
       :error -> invalid("must_understand")
     end
   end
+
+  # The members of a run's end that `run_end/1` reads, as a `must_understand` names them.
+  @run_end_reads [
+    ["state"],
+    ["reason"],
+    ["exit_code"],
+    ["outputs"],
+    ["outputs", :index],
+    ["fault"],
+    ["fault", "module"],
+    ["fault", "from"]
+  ]
+  @run_end_states ["succeeded", "failed", "cancelled"]
+  @output_name ~r/\A[a-z][a-z0-9]*(-[a-z0-9]+)*\z/
+  @max_exit_code 2_147_483_647
+
+  # run_end/1 is the end of a run that a member has, `{:ok, outcome}` with the members of
+  # the run contract's outcome that the body has (`outcome.schema.json`), without a reason
+  # that Forager keeps for itself (`Apiary.Runs.Outcome.reserved_reasons/0`), as such a
+  # reason is dropped from any outcome; or `{:ok, :kept}` for the empty body, the end
+  # that Qory Apiary keeps from the run's last next-session request.
+  @doc false
+  @spec run_end(binary) ::
+          {:ok, %{String.t() => term} | :kept} | {:error, :invalid_request, String.t()}
+  def run_end(raw_body) do
+    with {:ok, body} <- object(raw_body) do
+      if body == %{}, do: {:ok, :kept}, else: outcome(body)
+    end
+  end
+
+  defp outcome(body) do
+    with :ok <- understood(body, @run_end_reads),
+         {:ok, _state} <- required(body, "state", &(&1 in @run_end_states)),
+         {:ok, reason} <-
+           unless_absent(body, "reason", &(is_binary(&1) and Regex.match?(@reason, &1))),
+         {:ok, _code} <-
+           unless_absent(body, "exit_code", &(is_integer(&1) and &1 in -1..@max_exit_code)),
+         {:ok, _names} <- unless_absent(body, "outputs", &outputs?(&1, reason)),
+         {:ok, _fault} <- unless_absent(body, "fault", &fault?/1) do
+      body = Map.take(body, ~w(state reason exit_code outputs fault))
+      reserved? = reason in Apiary.Runs.Outcome.reserved_reasons()
+      {:ok, if(reserved?, do: Map.delete(body, "reason"), else: body)}
+    end
+  end
+
+  # The names of 1 to 32 outputs, each once, which only the reason `outputs_invalid` has.
+  defp outputs?(names, "outputs_invalid") when is_list(names) do
+    length(names) in 1..32 and Enum.uniq(names) == names and
+      Enum.all?(
+        names,
+        &(is_binary(&1) and byte_size(&1) <= 64 and Regex.match?(@output_name, &1))
+      )
+  end
+
+  defp outputs?(_names, _reason), do: false
+
+  defp fault?(%{"module" => module, "from" => from})
+       when is_binary(module) and from in ["qory", "workspace"],
+       do: String.valid?(module) and code_points(module) in 1..64
+
+  defp fault?(_fault), do: false
 
   # Session 0, before the first session, has state and reason null, and only it has.
   defp state?(0, state), do: is_nil(state)
@@ -307,12 +383,12 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   defp reason_of(state, "gateway_lost") when state != "failed", do: invalid("reason")
   defp reason_of(_state, _reason), do: :ok
 
-  defp repositories([_ | _] = repositories, workspace)
+  defp repositories([_ | _] = repositories, reads)
        when length(repositories) <= @max_repositories do
     repositories
     |> Enum.with_index()
     |> Enum.reduce_while({:ok, []}, fn {repository, index}, {:ok, read} ->
-      case repository(repository, index, workspace) do
+      case repository(repository, index, reads) do
         {:ok, repository} -> {:cont, {:ok, [repository | read]}}
         error -> {:halt, error}
       end
@@ -323,31 +399,88 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
     end
   end
 
-  defp repositories(_repositories, _workspace), do: invalid("repositories")
+  defp repositories(_repositories, _reads), do: invalid("repositories")
 
-  defp repository(%{} = repository, index, workspace) do
+  defp repository(%{} = repository, index, {workspace, member?}) do
     member = &"repositories[#{index}].#{&1}"
+    names = ~w(system path collection write_path commit)
 
     with :ok <-
-           prefixed(members(repository, ~w(system path collection write_path commit)), member),
+           prefixed(
+             members(repository, if(member?, do: ["commits" | names], else: names)),
+             member
+           ),
          {:ok, system} <- prefixed(required(repository, "system", &label?/1), member),
          {:ok, path} <- prefixed(required(repository, "path", &label?/1), member),
          {:ok, collection} <- prefixed(required(repository, "collection", &label?/1), member),
          {:ok, write_path} <- prefixed(required(repository, "write_path", &label?/1), member),
          {:ok, commit} <-
-           prefixed(required(repository, "commit", &result_ref?(&1, workspace)), member) do
+           prefixed(required(repository, "commit", &result_ref?(&1, workspace)), member),
+         {:ok, commits} <-
+           prefixed(
+             push_commits(Map.get(repository, "commits", :absent), commit, workspace),
+             member
+           ) do
       {:ok,
        %{
          system: system,
          path: path,
          collection: collection,
          write_path: write_path,
-         commit: commit
+         commit: commit,
+         commits: commits
        }}
     end
   end
 
-  defp repository(_repository, index, _workspace), do: invalid("repositories[#{index}]")
+  defp repository(_repository, index, _reads), do: invalid("repositories[#{index}]")
+
+  # The commits of a member's push, whose last is `commit`, the entry's.
+  defp push_commits(:absent, _commit, _workspace), do: {:ok, nil}
+
+  defp push_commits([_ | _] = commits, commit, workspace)
+       when length(commits) <= @max_push_commits do
+    commits
+    |> Enum.with_index()
+    |> Enum.find_value(fn {entry, index} ->
+      with {:ok, _entry} <- push_commit(entry, index, workspace), do: nil
+    end)
+    |> case do
+      nil ->
+        if List.last(commits)["commit"] == commit,
+          do: {:ok, commits},
+          else: invalid("commits[#{length(commits) - 1}].commit")
+
+      error ->
+        error
+    end
+  end
+
+  defp push_commits(_commits, _commit, _workspace), do: invalid("commits")
+
+  defp push_commit(%{} = entry, index, workspace) do
+    member = &"commits[#{index}].#{&1}"
+
+    with :ok <- prefixed(members(entry, ~w(commit subject time)), member),
+         {:ok, _commit} <-
+           prefixed(required(entry, "commit", &result_ref?(&1, workspace)), member),
+         {:ok, _subject} <- prefixed(required(entry, "subject", &subject?/1), member),
+         {:ok, _time} <- prefixed(required(entry, "time", &utc_second?/1), member),
+         do: {:ok, entry}
+  end
+
+  defp push_commit(_entry, index, _workspace), do: invalid("commits[#{index}]")
+
+  # One line, without the null character, which the database takes in no text.
+  defp subject?(subject) do
+    is_binary(subject) and String.valid?(subject) and code_points(subject) <= @max_subject and
+      not String.contains?(subject, ["\n", "\r", "\0"])
+  end
+
+  defp utc_second?(time) do
+    is_binary(time) and Regex.match?(@utc_second, time) and
+      match?({:ok, _at, 0}, DateTime.from_iso8601(time))
+  end
 
   # A label's limits, which the table holds too, then the form of the workspace's domain.
   defp result_ref?(value, workspace),

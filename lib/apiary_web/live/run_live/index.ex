@@ -63,6 +63,7 @@ defmodule ApiaryWeb.RunLive.Index do
   alias Apiary.Runs
   alias Apiary.Runs.Filters
   alias Apiary.Runs.{Record, Run}
+  alias ApiaryWeb.MemberComponents
   alias ApiaryWeb.Narrowing
   alias ApiaryWeb.PreparationComponents
   alias ApiaryWeb.RunLive.Ending
@@ -1233,7 +1234,7 @@ defmodule ApiaryWeb.RunLive.Index do
     |> Map.values()
     |> Enum.flat_map(fn
       %{started_by: {kind, _attempt, _of, id}} when kind in [:answers, :comment] -> [id]
-      %{started_by: {_kind, id}} -> [id]
+      %{started_by: {_kind, id}} -> List.wrap(id)
       _other -> []
     end)
     |> Enum.uniq()
@@ -1399,7 +1400,14 @@ defmodule ApiaryWeb.RunLive.Index do
             end
         end
 
-      run = run && %{run | qory_paused: Apiary.Stages.StopCause.run_paused?(run)}
+      run =
+        run &&
+          %{
+            run
+            | qory_paused: Apiary.Stages.StopCause.run_paused?(run),
+              freed_by: if(Run.freed?(run), do: Apiary.Runs.Cancel.canceller(run))
+          }
+
       %{id: id, preview: run && preview_of(scope, run)}
     end)
   end
@@ -1408,8 +1416,11 @@ defmodule ApiaryWeb.RunLive.Index do
   # reader who may not, none is read, and the preview has no terminal. They are drawn as
   # that tab opens: the Transcript's last lines where it opens in the Transcript, else the
   # log's last lines as plain text.
+  # The run of a member (`Apiary.Runs.Run.member?/1`) has no log: its preview has the facts
+  # of its page.
   defp preview_of(scope, run) do
-    log? = Access.can?(scope, :"run.read_log", run)
+    member? = Run.member?(run)
+    log? = not member? and Access.can?(scope, :"run.read_log", run)
     {transcript, results} = if log?, do: transcript_tail(scope, run), else: {[], true}
 
     denials =
@@ -1419,6 +1430,8 @@ defmodule ApiaryWeb.RunLive.Index do
 
     %{
       run: run,
+      with: if(member?, do: MemberComponents.name(run.member_id)),
+      process: if(member?, do: Apiary.Processes.run_number(run.dispatch_run_id)),
       quiet: not is_nil(quiet_for(run)),
       log?: log?,
       transcript: transcript,

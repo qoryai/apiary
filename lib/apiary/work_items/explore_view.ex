@@ -847,7 +847,8 @@ defmodule Apiary.WorkItems.ExploreView do
     :last_heartbeat_at,
     :registration_interval_seconds,
     :attach_interval_seconds,
-    :heartbeat_interval_seconds
+    :heartbeat_interval_seconds,
+    :member_since
   ]
 
   # The fields `ApiaryWeb.RunComponents.quiet_for/2` reads, as the run's page has them, and
@@ -880,7 +881,7 @@ defmodule Apiary.WorkItems.ExploreView do
       number: step.run && step.run.number,
       # A member's cancel (`Apiary.Runs.Cancel`): whether a member can cancel the run now,
       # and whether a member cancelled it and it has not ended, so its state reads
-      # "Cancelling".
+      # "Cancelling". The run of a member is left with its work item in place of a cancel.
       cancellable: step.run != nil and Apiary.Runs.Cancel.cancellable?(step.run),
       cancelling: step.run != nil and Apiary.Runs.Cancel.cancelling?(step.run),
       workspace_id: step.dispatch_run.workspace_id,

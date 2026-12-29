@@ -77,6 +77,20 @@ defmodule ApiaryProWeb.ActivityOperatorActorTest do
       assert actor(ctx.operated.owner.user, ctx.operated.organisation, made) == expected
     end
 
+    test "the program that they acted in stays beside them", ctx do
+      operator = ctx.operator.organisation
+      entry = %Apiary.Audit.Entry{id: "e1", details: %{"via_operator_id" => operator.id}}
+      actor = %{kind: :person, text: "dana@example.com", you?: false, program: "Claude Code"}
+      names = %{organisations: %{operator.id => ctx.operator_name}}
+
+      assert ApiaryProWeb.Edition.activity_actor(entry, %{actor: actor, names: names})
+             |> rendered_to_string()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.text()
+             |> String.split()
+             |> Enum.join(" ") == "dana@example.com of #{ctx.operator_name} in Claude Code"
+    end
+
     test "an entry of the organisation's owner, and the operator's trail, are as the core shows them",
          ctx do
       # The organisation's owner renames the workspace: no operator beside them.

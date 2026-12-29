@@ -583,6 +583,61 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
         )
     end
 
+    test "says which member has its work item, on its page and in the list", %{
+      conn: conn,
+      scope: scope
+    } do
+      {work_item, queued} = queue!(scope)
+      Apiary.MemberRunsFixtures.with_member!(work_item, scope.user)
+      with_member = "With #{Apiary.Accounts.User.short_name(scope.user.email)}"
+
+      view = open(conn, workspace_path(scope, "/runs/#{record(queued).number}"))
+      assert text(view, "#prepare-machine-why") == with_member
+
+      list = open(conn, workspace_path(scope, "/runs"))
+      assert render(list) =~ "Queued"
+      assert render(list) =~ with_member
+    end
+
+    test "becomes the page of the run once a member takes it: running, with no machine", %{
+      conn: conn,
+      scope: scope
+    } do
+      {work_item, queued} = queue!(scope)
+      path = workspace_path(scope, "/runs/#{record(queued).number}")
+      view = open(conn, path)
+
+      %{run: run} =
+        Apiary.MemberRunsFixtures.member_run_fixture(
+          scope,
+          [work_item: work_item, queued: queued],
+          inserted_at: DateTime.add(DateTime.utc_now(), -2, :day)
+        )
+
+      Apiary.Runs.broadcast_changed(run)
+      _ = render(view)
+      render_async(view)
+
+      assert text(view, "#run-tab-timeline") =~ "Steps"
+      refute has_element?(view, "#run-node-run-id")
+      refute render(view) =~ "No heartbeat"
+      refute render(view) =~ "Forager has pinged"
+      # Nothing says that the run is alive between two calls of the member's program.
+      refute render(view) =~ "Alive"
+      # Its clock runs from the take, a minute ago, not from when it was queued.
+      assert text(view, "#rail-duration") =~ ~r/^1 m \d\d s/
+      list = open(conn, workspace_path(scope, "/runs"))
+      assert render(list) =~ ~r/>1 m \d\d s</
+      refute has_element?(view, "#prepare-machine-why")
+
+      # It is on no machine, so no machine type finds it.
+      link = "a[href$='/runs/#{run.number}']"
+      assert conn |> open(workspace_path(scope, "/runs")) |> has_element?(link)
+      type = Repo.get!(DispatchRun, queued.id).machine_type
+      list = open(conn, workspace_path(scope, "/runs?machine_type=#{type}"))
+      refute has_element?(list, link)
+    end
+
     test "a run that continues a paused run says when it starts in the header too, with no label",
          %{conn: conn, scope: scope} do
       {_paused_item, paused} = queue!(scope)

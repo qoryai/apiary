@@ -21,6 +21,7 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
   alias Apiary.OrganisationsFixtures, as: OF
   alias Apiary.WorkItems.WorkItem
   alias ApiaryWeb.WorkflowFake
+  alias ApiaryWeb.WorkItemLive.Decision
 
   @moduletag needs: [:factory, :workflow_model]
 
@@ -427,6 +428,35 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
       assert has_element?(tab_view, row(2), "Which booking should the check for AC-3 use?")
       assert has_element?(tab_view, row(3), "Where should the cancel button show?")
       assert has_element?(tab_view, row(4), "Does AC-1 need a change?")
+    end
+
+    test "a session's decision has them, and the criteria changed since a person's approval", %{
+      scope: scope
+    } do
+      record = change("How fast?", criterion("ac-2"), "criterion", "AC-2 said nothing of time.")
+      work_item = at_build!(scope, [record])
+
+      [%{versions: versions}] =
+        for %{type: "acceptance-criteria"} = a <- Artifacts.list(work_item), do: a
+
+      %{public_id: approved} = Enum.find(versions, &(&1.number == 1))
+      # The record links the version of the run, which counts as approved for the next run.
+      assert %{linked: true, public_id: written} = Enum.find(versions, &(&1.number == 2))
+
+      decision = Decision.read(scope, work_item)
+      said = "AC-2 said nothing of time. · AC-2"
+      assert decision.notices == [%{kind: :qory_changed, text: said}]
+      outputs = Map.new(decision.outputs, &{&1.type, &1})
+
+      assert %{
+               title: "Acceptance criteria",
+               version: %{public_id: ^written},
+               change: :changed,
+               earlier: %{public_id: ^approved, files: [_]},
+               mark: nil
+             } = outputs["acceptance-criteria"]
+
+      assert %{change: :new, earlier: nil} = outputs["build-report"]
     end
 
     test "a reader who may not decide sees the same list", %{conn: conn, scope: scope, kim: kim} do

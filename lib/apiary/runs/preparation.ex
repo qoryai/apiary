@@ -575,6 +575,10 @@ defmodule Apiary.Runs.Preparation do
     end
   end
 
+  # A run that a member has ran on no machine, also when one claimed its run of the queue
+  # before.
+  defp dispatch(_scope, %Run{member_since: %DateTime{}}), do: nil
+
   defp dispatch(scope, %Run{dispatch_id: id}) when is_binary(id),
     do: Repo.one(from d in dispatches(scope), where: d.id == ^id)
 

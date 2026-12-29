@@ -283,8 +283,9 @@ defmodule Apiary.Dispatches.WritePlace do
   @doc """
   What `ahead/3` reads of the workspace `workspace_id`, in a few queries: the ranks of its
   processes and the process that starts on a conflict (`Apiary.Stages.place_order/1`), its
-  waiting runs of a work item, oldest first, and the process of each
-  (`Apiary.Stages.run_processes/1`). Nil for a workspace with any other file.
+  waiting runs of a work item, oldest first, without those of a work item that a member
+  has, which no claim takes, and the process of each (`Apiary.Stages.run_processes/1`).
+  Nil for a workspace with any other file.
   """
   @spec order(Ecto.UUID.t()) :: order | nil
   def order(workspace_id) do
@@ -292,8 +293,13 @@ defmodule Apiary.Dispatches.WritePlace do
       waiting =
         Repo.all(
           from r in DispatchRun,
+            as: :run,
             where: r.workspace_id == ^workspace_id and r.state == :waiting,
             where: not is_nil(r.work_item_id),
+            where:
+              not exists(
+                from w in WorkItem.with_member(), where: w.id == parent_as(:run).work_item_id
+              ),
             order_by: [asc: r.queued_at, asc: r.id]
         )
 
@@ -304,6 +310,20 @@ defmodule Apiary.Dispatches.WritePlace do
         processes: Stages.run_processes(waiting)
       }
     end
+  end
+
+  @doc """
+  Whether the run of the queue `dispatch_run_id` is recorded as the run of the place of
+  `commit`, its `collection` and `write_path` (`take/2`).
+  """
+  @spec held?(Ecto.UUID.t(), Ecto.UUID.t(), map) :: boolean
+  def held?(organisation_id, dispatch_run_id, commit),
+    do: Repo.exists?(held(organisation_id, dispatch_run_id, commit))
+
+  defp held(organisation_id, dispatch_run_id, commit) do
+    from p in __MODULE__,
+      where: p.organisation_id == ^organisation_id and p.dispatch_run_id == ^dispatch_run_id,
+      where: p.collection == ^commit.collection and p.path == ^commit.write_path
   end
 
   @doc """
@@ -319,11 +339,7 @@ defmodule Apiary.Dispatches.WritePlace do
     |> Enum.reverse()
     |> Enum.uniq_by(&{&1.collection, &1.write_path})
     |> Enum.each(fn commit ->
-      Repo.update_all(
-        from(p in __MODULE__,
-          where: p.organisation_id == ^organisation_id and p.dispatch_run_id == ^dispatch_run_id,
-          where: p.collection == ^commit.collection and p.path == ^commit.write_path
-        ),
+      Repo.update_all(held(organisation_id, dispatch_run_id, commit),
         set: [pushed_head: commit.commit, pushed_at: now]
       )
     end)

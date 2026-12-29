@@ -69,6 +69,21 @@ defmodule Apiary.Runs.LivenessTest do
       assert state(fresh) == "running"
     end
 
+    @tag needs: :factory
+    test "that a member has is never lost for its silence, and counts as alive" do
+      %{scope: scope} = sign_up_fixture()
+      %{run: run} = Apiary.MemberRunsFixtures.member_run_fixture(scope)
+      machine = run_fixture(scope, %{state: "running", inserted_at: run.inserted_at})
+      later = DateTime.add(run.inserted_at, 3, :day)
+
+      assert [lost] = Liveness.check(later)
+      assert lost.id == machine.id
+      assert state(run) == "running"
+
+      assert [alive] = from(r in Run, as: :run) |> Liveness.alive(later) |> Repo.all()
+      assert alive.id == run.id
+    end
+
     test "no stored interval makes the check raise, and none holds a run for ever", %{
       scope: scope
     } do

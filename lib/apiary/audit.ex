@@ -369,7 +369,7 @@ defmodule Apiary.Audit do
           subject_id: subject_id,
           before: json(data[:before]),
           after: json(data[:after]),
-          details: edition_details(edition, scope, organisation_id, json(data[:details]))
+          details: edition_details(edition, scope, organisation_id, with_program(scope, data))
         },
         origin(scope)
       )
@@ -486,6 +486,13 @@ defmodule Apiary.Audit do
   # What the database gives back: string keys, and values as JSON has them.
   defp json(nil), do: nil
   defp json(map) when is_map(map), do: map |> Jason.encode!() |> Jason.decode!()
+
+  # What the entry says, with the program that the person acted in where the request came
+  # from one (`ApiaryWeb.Activity.Actor`).
+  defp with_program(%Scope{origin: %{program: program}}, data) when is_binary(program),
+    do: Map.put(json(data[:details]) || %{}, "program", program)
+
+  defp with_program(_scope, data), do: json(data[:details])
 
   defp origin(%Scope{origin: %{worker: worker}}), do: %{worker: cut(worker, @worker_max)}
 

@@ -48,7 +48,7 @@ defmodule Apiary.RunEventsFixtures do
   keeps its id, its `rn_` id, its number and its `inserted_at` unless the changeset changes
   it. A run of the queue gets a registration, as a claim writes one
   (`Apiary.Runs.Run.registered?/1`), at the changeset's `registered_at`, else its
-  `inserted_at`, else now.
+  `inserted_at`, else now; a run that a member has gets none.
   `queued: true` in `opts` leaves it out, for a record no claim registered.
   """
   def insert_run!(%Ecto.Changeset{data: %Run{}} = changeset, opts \\ []) do
@@ -74,7 +74,8 @@ defmodule Apiary.RunEventsFixtures do
 
   defp registered(changeset, false) do
     if is_nil(Ecto.Changeset.get_field(changeset, :dispatch_run_id)) or
-         Ecto.Changeset.get_field(changeset, :registered_at) do
+         not is_nil(Ecto.Changeset.get_field(changeset, :registered_at)) or
+         not is_nil(Ecto.Changeset.get_field(changeset, :member_since)) do
       changeset
     else
       at = Ecto.Changeset.get_change(changeset, :inserted_at) || DateTime.utc_now()

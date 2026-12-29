@@ -166,9 +166,9 @@ defmodule ApiaryWeb.InstanceLive.Features do
   def handle_event("toggle", %{"feature" => name}, socket) when is_binary(name) do
     %{env: env, locks: locks, wanted: wanted} = socket.assigns
 
-    feature = Enum.find(listed(), &(Atom.to_string(&1) == name))
+    feature = Enum.find(Features.all(), &(Atom.to_string(&1) == name))
 
-    # A name that is no feature of the page, a locked one, or any while the variable applies, turns
+    # A name that is no feature, a locked one, or any while the variable applies, turns
     # nothing.
     # A switch turned off also turns off, in the form, every feature that needs it,
     # directly or through another; turned back on, it leaves them off.
@@ -249,15 +249,11 @@ defmodule ApiaryWeb.InstanceLive.Features do
       if Saved.close(current, wanted) != current, do: Saved.running_runs(), else: 0
 
     assign(socket,
-      rows: Enum.map(listed(), &row(&1, wanted, locks, env)),
+      rows: Enum.map(Features.all(), &row(&1, wanted, locks, env)),
       preview: preview(current, wanted),
       running: running
     )
   end
-
-  # The features the page lists: every one but those not released, which only
-  # `QORY_FEATURES` turns on (`Apiary.Features.unreleased/0`).
-  defp listed, do: Features.all() -- Features.unreleased()
 
   # The preview lines: each row that changes others, but a row turned off with another
   # row turned off, whose line already lists it.

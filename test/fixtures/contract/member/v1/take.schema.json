@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qory.dev/contracts/member/v1/take.schema.json",
+  "title": "Take",
+  "description": "The body of the signed POST /v1/work-items/take, application/json: a member takes a work item into a program on the member's computer. work_item_number or ticket says which work item, exactly one of them; a ticket that nobody took in is taken in first. The member then has the work item, and no machine starts a run for it. Qory Apiary answers a signed 200 with the body of take-answer.schema.json, and otherwise with the body of refusal.schema.json. A take of a work item that the member already has gets the live run again. The request is signed with a member key, as https://qory.dev/contracts/integration/v1/definitions.schema.json describes for a POST. Version 1 changes only by adding members, so Qory Apiary ignores a member this schema does not define.",
+  "type": "object",
+  "required": [
+    "version",
+    "time",
+    "runtime"
+  ],
+  "properties": {
+    "version": {
+      "description": "The document format. Qory Apiary refuses a version it does not read.",
+      "const": 1
+    },
+    "time": {
+      "description": "When qory built the body, RFC 3339 in UTC with whole seconds. Qory Apiary refuses a time more than 300 seconds from its clock, either way, with an unsigned 401. A request sent again needs a new time.",
+      "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/time"
+    },
+    "work_item_number": {
+      "description": "The number of the work item in its workspace, from 1.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9223372036854775807
+    },
+    "ticket": {
+      "description": "The key of the ticket, such as SHOP-12, or its address, as the member typed it, 1 to 2048 characters.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048
+    },
+    "workspace": {
+      "description": "The workspace to look in, as <organisation>/<workspace>, the slug of the organisation, a slash and the slug of the workspace, such as example-org/example. Absent when the member named none.",
+      "type": "string",
+      "pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?/[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+    },
+    "address": {
+      "description": "The address of the place that the member works in, as address of a target: for a repository, the host and the path of the checkout's remote. It narrows the workspaces and the tickets that fit, and selects the run when the work item has several targets. When it is absent or fits no target, Qory Apiary gives the run that a machine would get first. Absent when qory reads no address.",
+      "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/target/properties/address"
+    },
+    "runtime": {
+      "description": "The program that the member works in, in the form of runtime of the run documents, such as claude.",
+      "$ref": "https://qory.dev/contracts/forager/v1/descriptor.schema.json#/properties/runtime"
+    },
+    "cancel_run": {
+      "description": "The run_id of the refusal run_active: the run on a machine that the member agreed to cancel. qory sends it with each take until the answer has no waits_for. Qory Apiary cancels only the run that run_active names. Any other value cancels nothing and changes no answer, and a refused take cancels nothing.",
+      "$ref": "https://qory.dev/contracts/forager/v1/enrolment.schema.json#/$defs/run_answer/properties/run_id"
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "work_item_number"
+      ]
+    },
+    {
+      "required": [
+        "ticket"
+      ]
+    }
+  ]
+}

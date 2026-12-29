@@ -617,15 +617,15 @@ defmodule ApiaryWeb.WorkItemLive.Index do
 
   ## People
 
-  # The people the rows name, their owners and who ended them, and the one owner the list
-  # is filtered to (`one_owner/1`), whom Confirm's line names, by account id, with the
-  # owners the Filter menu offers: `%{id => address}`.
+  # The people the rows name, their owners, who has them and who ended them, and the one
+  # owner the list is filtered to (`one_owner/1`), whom Confirm's line names, by account
+  # id, with the owners the Filter menu offers: `%{id => address}`.
   defp people(rows, owner, offered, approvers) do
     known = Map.new(offered, &{&1.key, &1.label})
 
     ids =
       rows
-      |> Enum.flat_map(&[&1.owner_id, &1.ended_by_id])
+      |> Enum.flat_map(&[&1.owner_id, &1.member_id, &1.ended_by_id])
       |> Enum.concat([owner | approvers])
       |> Enum.reject(&(is_nil(&1) or Map.has_key?(known, &1)))
       |> Enum.uniq()
@@ -669,6 +669,7 @@ defmodule ApiaryWeb.WorkItemLive.Index do
       stage: Explore.stage(row.status),
       run: if(row.of, do: %{attempt: row.attempt, of: row.of, start_run: row.start_run == true}),
       owner: person(people, row.owner_id, scope),
+      member: person(people, row.member_id, scope),
       ended_by: person(people, row.ended_by_id, scope),
       ended_at: row.ended_at,
       ended_reason: reason(row.ended_reason),

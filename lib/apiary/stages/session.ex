@@ -10,7 +10,8 @@ defmodule Apiary.Stages.Session do
   # members, or `end`. A row with a `response` is not written again. A session of a run of
   # a stage without `shared_run` (`Apiary.Stages.claim_sessions!/5`) has no `response`,
   # `state` or `reason`, unless a question to a person follows it (`ask!/2`): its end
-  # steps nothing, and the run's end steps the stage.
+  # steps nothing, and the run's end steps the stage. In a run that a member has, it keeps
+  # `state` and `reason`, for an end of the run that names none.
   #
   # `draft_version`, `base` and `base_version` are those of the next-session request that
   # reported the session's end, each nil where the request had none: the version of the

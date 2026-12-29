@@ -185,12 +185,12 @@
           }
         },
         "gateway": {
-          "description": "The gateway the run went through, ng_ and 16 lower-case Crockford base32 characters; absent when the run went through no gateway.",
+          "description": "The gateway the run went through, ng_ and 16 lower-case Crockford base32 characters; absent when the run went through no gateway, as a run with member_session.",
           "type": "string",
           "pattern": "^ng_[0-9a-hjkmnp-tv-z]{16}$"
         },
         "machine": {
-          "description": "The machine type that the run used, one of the machine types of the instance: type and name, with at least one member; absent when Qory Apiary has no record of the machine type.",
+          "description": "The machine type that the run used, one of the machine types of the instance: type and name, with at least one member; absent when Qory Apiary has no record of the machine type, and for a run with member_session.",
           "type": "object",
           "minProperties": 1,
           "properties": {
@@ -207,7 +207,7 @@
           }
         },
         "model_keys": {
-          "description": "The model keys the run was given, in the order they were given. The list does not show which key a session used. Absent in a document written before this member existed; an empty list for a run given no key. Qory Apiary writes no part of a key's value, no email of a sign-in and no account id into an item; provider and name are text a person typed. An item has no provider when the provider no longer exists, and no name when the key or the provider no longer exists. For a reader who is a person, an item has no provider and no name when the provider does not belong to the run's organisation.",
+          "description": "The model keys the run was given, in the order they were given. The list does not show which key a session used. Absent in a document written before this member existed, and for a run with member_session; an empty list for a run given no key. Qory Apiary writes no part of a key's value, no email of a sign-in and no account id into an item; provider and name are text a person typed. An item has no provider when the provider no longer exists, and no name when the key or the provider no longer exists. For a reader who is a person, an item has no provider and no name when the provider does not belong to the run's organisation.",
           "type": "array",
           "items": {
             "type": "object",
@@ -239,7 +239,7 @@
           }
         },
         "variables": {
-          "description": "The names of the run's variables, each at most once, with no values. A name is a letter or an underscore, then letters, digits and underscores, 1 to 128 characters in all.",
+          "description": "The names of the run's variables, each at most once, with no values. Absent for a run with member_session. A name is a letter or an underscore, then letters, digits and underscores, 1 to 128 characters in all.",
           "type": "array",
           "uniqueItems": true,
           "items": {
@@ -248,14 +248,32 @@
           }
         },
         "qory_version": {
-          "description": "The qory version the run reported.",
+          "description": "The qory version the run reported. Absent for a run with member_session.",
           "type": ["string", "null"],
           "minLength": 1
         },
         "forager_version": {
-          "description": "The Forager version the run reported.",
+          "description": "The Forager version the run reported. Absent for a run with member_session.",
           "type": ["string", "null"],
           "minLength": 1
+        },
+        "member_session": {
+          "description": "The member's session that the run is in: a program on a member's computer, which got the run with POST /v1/work-items/take (https://qory.dev/contracts/member/v1/take-answer.schema.json). Absent for a run on a machine. It does not say which member. Such a run has no machine, no gateway and no events. So run has no gateway, machine, model_keys, variables, qory_version and forager_version, the document has no log, machine_logs, events and events_omitted, and dispatches and the steps of preparation are empty lists. exit_state, exit_reason and exited_at are those of the end that qory sent with POST /v1/runs/<run id>/end.",
+          "type": "object",
+          "required": [
+            "since",
+            "runtime"
+          ],
+          "properties": {
+            "since": {
+              "description": "When the member took the work item, RFC 3339 in UTC with whole seconds.",
+              "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/time"
+            },
+            "runtime": {
+              "description": "The program that the member works in, such as claude, as runtime in https://qory.dev/contracts/member/v1/take.schema.json.",
+              "$ref": "https://qory.dev/contracts/member/v1/take.schema.json#/properties/runtime"
+            }
+          }
         }
       }
     },
@@ -298,7 +316,7 @@
       }
     },
     "dispatches": {
-      "description": "The run's dispatch: the claim at which Qory Apiary registered the run, https://qory.dev/contracts/provisioner/v1/claim.schema.json. Each claim registers a new run, so the array has at most one entry, and is empty for a run that Qory Apiary registered without a claim.",
+      "description": "The run's dispatch: the claim at which Qory Apiary registered the run, https://qory.dev/contracts/provisioner/v1/claim.schema.json. Each claim registers a new run, so the array has at most one entry, and is empty for a run that Qory Apiary registered without a claim, as a run with member_session.",
       "type": "array",
       "maxItems": 1,
       "items": {
@@ -313,7 +331,7 @@
       ],
       "properties": {
         "steps": {
-          "description": "The steps of the preparation, in step order.",
+          "description": "The steps of the preparation, in step order; an empty list for a run with member_session.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/step"
@@ -329,7 +347,7 @@
       }
     },
     "events": {
-      "description": "The run's last events, at most 5000, in the order of their sequence. Present exactly when events_omitted is present, and absent when the retention of Qory Apiary removed the run's events.",
+      "description": "The run's last events, at most 5000, in the order of their sequence. Present exactly when events_omitted is present, and absent when the retention of Qory Apiary removed the run's events, and for a run with member_session.",
       "type": "array",
       "maxItems": 5000,
       "items": {
@@ -342,7 +360,7 @@
       "minimum": 0
     },
     "log": {
-      "description": "The run's terminal output that belongs to no step. The output of a step appears only in output of that step in preparation, so no output appears twice. Absent when the retention of Qory Apiary removed the run's log.",
+      "description": "The run's terminal output that belongs to no step. The output of a step appears only in output of that step in preparation, so no output appears twice. Absent when the retention of Qory Apiary removed the run's log, and for a run with member_session.",
       "type": "object",
       "required": [
         "text",
@@ -362,7 +380,7 @@
       }
     },
     "machine_logs": {
-      "description": "The machine logs that starters uploaded for the run's dispatches, https://qory.dev/contracts/provisioner/v1/machine-log.schema.json: one entry for each dispatch that has a machine log. Present only for an instance admin and for a request signed with a diagnostics key.",
+      "description": "The machine logs that starters uploaded for the run's dispatches, https://qory.dev/contracts/provisioner/v1/machine-log.schema.json: one entry for each dispatch that has a machine log. Absent for a run with member_session. Otherwise present only for an instance admin and for a request signed with a diagnostics key.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/machine_log"
@@ -397,6 +415,91 @@
       "events"
     ]
   },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "run"
+        ],
+        "properties": {
+          "run": {
+            "required": [
+              "member_session"
+            ]
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "log"
+              ]
+            },
+            {
+              "required": [
+                "machine_logs"
+              ]
+            },
+            {
+              "required": [
+                "events"
+              ]
+            }
+          ]
+        },
+        "properties": {
+          "run": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "gateway"
+                  ]
+                },
+                {
+                  "required": [
+                    "machine"
+                  ]
+                },
+                {
+                  "required": [
+                    "model_keys"
+                  ]
+                },
+                {
+                  "required": [
+                    "variables"
+                  ]
+                },
+                {
+                  "required": [
+                    "qory_version"
+                  ]
+                },
+                {
+                  "required": [
+                    "forager_version"
+                  ]
+                }
+              ]
+            }
+          },
+          "dispatches": {
+            "maxItems": 0
+          },
+          "preparation": {
+            "properties": {
+              "steps": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
   "if": {
     "not": {
       "required": [

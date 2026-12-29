@@ -12,6 +12,9 @@ defmodule ApiaryWeb.RunDiagnosticsControllerTest do
   alias Apiary.{DiagnosticsSchema, Repo}
   alias Apiary.Runs.{LogChunk, Run}
 
+  # The document's schema refers to Forager's (`Apiary.DiagnosticsSchema`).
+  @moduletag :contract
+
   setup :register_and_log_in_user
 
   setup %{scope: scope} do

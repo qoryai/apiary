@@ -99,7 +99,8 @@ defmodule Apiary.Runs do
   again, for the scope's person (`run.cancel`), so it changes nothing more: it writes the
   mark (`Apiary.Runs.Run.cancel_requested?/1`). `{:error, :forbidden}` for a person who
   may not, `{:error, :not_found}` for a run the workspace does not have,
-  `{:error, :not_running}` for a run that is neither.
+  `{:error, :not_running}` for a run that is neither, or that a member has in a
+  program on their computer.
   """
   @spec cancel(Scope.t(), Run.t()) ::
           {:ok, Run.t()} | {:error, :forbidden | :not_found | :not_running}
@@ -336,7 +337,9 @@ defmodule Apiary.Runs do
   workflow's, else nil; `work_item` its work item, `%{number:, public_id:, title:, here:,
   target_system:, target_path:}`, where the work item moved to another workspace `here`
   false and the number and the target nil, else nil; `started_by` how it started: `:direct` (a run of no queue),
-  `:image_requeue`, `:process` (any other run the stage runner placed), `{:test_run, person}`,
+  `:image_requeue`, `{:member, person}` (any other run the stage runner placed that a member
+  has or had, `person` nil once their account is deleted), `:process` (any other run the
+  stage runner placed), `{:test_run, person}`,
   `{:taken_in, person}`, `{:taken_in_again, person}`, `{:explore_again, person, stage}`,
   `{:answers, attempt, of, person}` or `{:comment, attempt, of, person}`, `person` an
   account id; nil where no record says. A
@@ -1130,12 +1133,13 @@ defmodule Apiary.Runs do
     where(query, [r], r.node_id in subquery(nodes))
   end
 
-  # A machine type by its key: the runs whose run of the queue was queued on it.
+  # A machine type by its key: the runs whose run of the queue was queued on it, without
+  # those that a member has, which are on no machine.
   defp where_machine_type(query, nil), do: query
 
   defp where_machine_type(query, key) do
     queued = from d in DispatchRun, where: d.machine_type == ^key, select: d.id
-    where(query, [r], r.dispatch_run_id in subquery(queued))
+    where(query, [r], r.dispatch_run_id in subquery(queued) and is_nil(r.member_since))
   end
 
   # A work item by its number in the scope's workspace: the runs of its runs of the queue,
