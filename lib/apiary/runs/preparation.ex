@@ -126,9 +126,9 @@ defmodule Apiary.Runs.Preparation do
 
   # The kinds of step that stay in `steps` but whose failure is no failed preparation, as
   # for `@after_kinds`: a session's After, the command that runs once the agent's runtime
-  # exits, such as the full test suite, which the run page puts under Save the outputs;
-  # and the start of the app container between sessions, as qory goes on to the next pass
-  # after a failed one.
+  # exits, such as the full test suite, which the run page puts under Save the outputs, or
+  # among the host's steps in a run with a commit or a merge; and the start of the app
+  # container between sessions, as qory goes on to the next pass after a failed one.
   @no_stop_kinds ~w(after app)
 
   # The codes of a failed build whose cause is on Qory's side, for support to fix.

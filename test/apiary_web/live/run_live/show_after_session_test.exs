@@ -712,6 +712,33 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
       assert_every_row_listed(lv)
     end
 
+    test "tests that fail on an open page get a new row, open, after the merge", ctx do
+      steps =
+        host_step(6, 1, "commit", @push) ++
+          host_step(8, 2, "merge", "merge main into work/3") ++
+          [{10, "run.step_started", %{"step" => 3, "name" => "after", "kind" => "after"}}]
+
+      run = session_over(ctx.scope, steps)
+      lv = open(ctx.conn, ctx.scope, run)
+      assert has_element?(lv, "#prepare-machine-session #prepare-machine-step-3[open]")
+
+      arrive!(lv, run, [
+        {11, "run.step_exited",
+         %{"step" => 3, "state" => "failed", "exit_code" => 1, "duration_ms" => 100}}
+      ])
+
+      refute has_element?(lv, "#prepare-machine-step-3")
+
+      assert has_element?(
+               lv,
+               "#prepare-machine-session #prepare-machine-step-3-failed[open][phx-mounted]"
+             )
+
+      refute has_element?(lv, "#prepare-machine-session-outputs-failed")
+      refute has_element?(lv, "#prepare-machine-cause")
+      assert_every_row_listed(lv)
+    end
+
     test "the commit, the merge and the push stay in the session while the run is alive, then end the run",
          ctx do
       steps =

@@ -2666,9 +2666,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
      `machine` Start machine (a run no pool claimed has this step here),
      `build_join` Build the environment image, `commit` Record the changes, `merge`
      Update from the base (Commit the changes and Merge the base in a software workspace),
-     `after` Run the checks, the session's After under its Save the outputs, and `app`
-     Start the app, the start of the app container between sessions, of which a failed
-     one is no failed preparation;
+     `after` Run the checks, the session's After, and `app` Start the app, the start of the
+     app container between sessions, of which a failed one is no failed preparation;
      a step of kind `compose`, such as Compose the harness and install Claude Code, or
      Compose the harness where qory installs no runtime, of kind `wall`, such as Start the
      wall or Remove the setup container, of kind `host`, such as qory's stop before a session, or of any other kind has the name that
@@ -2713,8 +2712,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        starts; else to the last session that started before it. Any other step that runs
        after the first session's start belongs to the last session that started before
        it; a step with only its exit recorded, to the last session that started before
-       its exit. The session's After is under its Save the outputs.
-       Prepare the session is running on a live run until its session starts.
+       its exit. The session's After is under its Save the outputs, or among the host's
+       steps that follow it. Prepare the session is running on a live run until its session starts.
      - **Run the agent**: from the session's `dev.qory.session.started` to its last
        `dev.qory.session.exited`, with the exit's state: Stopped, with the ring of a paused
        run, for an exit `paused`, or `cancelled` with the reason `model_key_limit` from a
@@ -2777,15 +2776,16 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        above the timeline.
      - In a run with a `commit` or a `merge` step, the host's steps after the session
        follow Save the outputs, in the order they ran: **Record the changes** (`commit`),
-       **Update from the base** (`merge`) and the push. Save the outputs then has the
-       versions and the `after` step alone. A merge that stopped on a conflict ended with exit code 0, so it is
-       green, and its output names the files. A failed commit or merge has its line under
-       its output, such as "Record the changes failed with exit code 1.", with no name in
-       parentheses, as qory names a commit as its push; a failed push has none, as in Save
-       the outputs. No merge or push step follows a failed commit. The host's steps before
-       the first agent session, qory's merge of the base and the push of its merge commit,
-       are the step **Bring the work item up to date**, between Start run and the first
-       Start session; a run with no agent session has them there too. Once the run has
+       **Update from the base** (`merge`), **Run the checks** (`after`), the steps of kind
+       `host`, such as a hook at the session's end, and the push. Save the outputs then has
+       the versions alone. A merge that stopped on a conflict ended with exit code 0, so
+       it is green, and its output names the files. A failed commit or merge has its line
+       under its output, such as "Record the changes failed with exit code 1.", with no name
+       in parentheses, as qory names a commit as its push; a failed push or After has none,
+       as in Save the outputs. No merge or push step follows a failed commit. The host's
+       steps before the first agent session, qory's merge of the base, the tests of its merge
+       commit and the push of it, are the step **Bring the work item up to date**, between
+       Start run and the first Start session; a run with no agent session has them there too. Once the run has
        ended with Run ended, those after the last agent session are the step **Before the run
        ends**, after the last Start session, unless a session that has not started has a
        step; while the run is alive they stay in that session, as another may follow, and
@@ -3023,8 +3023,9 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   browser (`<.duration elapsed_seconds= elapsed_at= id=>`), from the row's start, or, for
   Start machine before the starter's `dispatched`, from the claim. A run's exit closes
   a step without an exit as Cancelled; on a lost run such a step keeps the word Running,
-  with no clock and no pulse, except a commit, a merge or a push in a run with a
-  `commit` or a `merge` step, which is Cancelled. A step's row opens on a click to its
+  with no clock and no pulse, except a commit, a merge, the checks after a session, a
+  hook at a session's end or a push in a run with a `commit` or a `merge` step, which is
+  Cancelled. A step's row opens on a click to its
   output, for a reader who may read the run's log (`run.read_log`), or the run's
   log-pruned sentence with its date once retention deleted the log lines. The output is
   its lines, each with its number in the step's whole output and its time to a tenth of a
@@ -3040,7 +3041,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   `machine` step runs or once that step failed; the others are closed, and a person's
   open or close stays. A push step's row, and Save the outputs, open when the push fails
   on an open page, as their `id` changes to a new one that ends in `-failed`, so the page
-  mounts them again; so does the row of a commit or a merge that fails.
+  mounts them again; so does the row of a commit, a merge or the checks after a session
+  that fail.
 
   A failed step has one cause line under its output and its events that states what
   happened, with no advice. It has none once the run went on after it, as after a failed

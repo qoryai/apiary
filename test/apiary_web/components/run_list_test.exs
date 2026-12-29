@@ -502,7 +502,7 @@ defmodule ApiaryWeb.RunListTest do
              )
     end
 
-    test "After of the only session is in its Save the outputs, and Commit and Merge follow" do
+    test "After, Commit, Merge and the push of the only session are in Before the run ends" do
       # After fails from 380 s, before the session's exit at 382 s; Commit, Merge and the
       # push run after it; no other session starts, and the run ends at 399 s.
       steps =
@@ -521,11 +521,10 @@ defmodule ApiaryWeb.RunListTest do
 
       assert children(html, "prepare-machine-session-prepare") == ["prepare-machine-step-2"]
 
-      assert children(html, "prepare-machine-session-outputs-failed") == [
-               "prepare-machine-step-11"
-             ]
+      assert children(html, "prepare-machine-session-outputs") == []
 
       assert children(html, "prepare-machine-run-end") == [
+               "prepare-machine-step-11-failed",
                "prepare-machine-step-12",
                "prepare-machine-step-13",
                "prepare-machine-step-3"
@@ -818,14 +817,10 @@ defmodule ApiaryWeb.RunListTest do
 
       assert children(html, "prepare-machine-session-prepare") == ["prepare-machine-step-2"]
 
-      assert children(html, "prepare-machine-session-outputs-failed") == [
-               "prepare-machine-step-11"
-             ]
-
       assert children(html, "prepare-machine-session") == [
                "prepare-machine-session-prepare",
                "prepare-machine-session-agent",
-               "prepare-machine-session-outputs-failed",
+               "prepare-machine-step-11-failed",
                "prepare-machine-step-12",
                "prepare-machine-step-13"
              ]
