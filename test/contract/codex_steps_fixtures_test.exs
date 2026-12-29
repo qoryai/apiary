@@ -80,6 +80,8 @@ defmodule Apiary.Contract.CodexStepsFixturesTest do
     calls = Enum.filter(items, &(&1.kind == :tool))
     assert Enum.map(calls, & &1.tool) == ~w(Bash apply_patch view_image mcp__docs__search)
     assert Enum.all?(calls, &(&1.status == :finished))
+    # Codex reports no time for a call: it is the time between the call's two events.
+    assert Enum.all?(calls, &is_integer(&1.duration_ms))
     assert Enum.all?(calls, &match?([%{label: "input"}, %{label: "response"}], &1.wells))
   end
 

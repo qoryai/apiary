@@ -2184,12 +2184,13 @@ defmodule ApiaryWeb.RunLive.ShowTest do
 
       project_more(run, [
         {5, "runtime.tool_finished",
-         %{"tool" => "Bash", "tool_use_id" => "t1", "response" => "ok", "duration_ms" => 9000},
-         time: now}
+         %{"tool" => "Bash", "tool_use_id" => "t1", "response" => "ok"}, time: now}
       ])
 
       html = flush(lv)
       refute has_element?(lv, "#e-3 .q-running")
+      # The end reports no time: Took is the time since the call's start.
+      assert has_element?(lv, "#e-3 summary .q-tc2", "28.0 s")
       assert has_element?(lv, "#e-3 .q-well", "response")
       assert item_ids(html) == ["e-1", "e-2", "main-session", "e-3"]
       refute has_element?(lv, "#new-events.q-newpill-show")
