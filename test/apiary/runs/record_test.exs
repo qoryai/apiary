@@ -996,7 +996,7 @@ defmodule Apiary.Runs.RecordTest do
       assert %{
                tool: "tool",
                summary: nil,
-               duration_ms: nil,
+               duration_ms: 1000,
                wells: [%{label: "response", format: :json, text: "12"}]
              } =
                Enum.find(items, &(&1.kind == :tool))

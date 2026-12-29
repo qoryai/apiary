@@ -1093,6 +1093,22 @@ defmodule Apiary.Runs.Record.TimelineTest do
              } = item
     end
 
+    test "a call took what its end reports, else the time between its start and its end" do
+      took = fn events ->
+        [item] = build(events)
+        item.duration_ms
+      end
+
+      start = tool(1, "started", "a")
+      assert took.([start, tool(3, "finished", "a", %{"duration_ms" => 1200})]) == 1200
+      assert took.([start, tool(3, "finished", "a")]) == 2000
+      assert took.([start, tool(3, "failed", "a", %{"error" => "Exit code 1"})]) == 2000
+
+      # A denied call never ran, and an end alone has no start to count from.
+      assert took.([start, tool(3, "denied", "a")]) == nil
+      assert took.([tool(3, "finished", "a")]) == nil
+    end
+
     test "a payload over the cap is cut on a character, and given whole when asked" do
       big = String.duplicate("é", 5000)
       events = [tool(1, "started", "a"), tool(2, "finished", "a", %{"response" => big})]

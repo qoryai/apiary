@@ -1078,7 +1078,8 @@ defmodule Apiary.Runs.Record.Timeline do
 
   defp body(%{kind: :tool} = item, event, events, limit) do
     # An item made of an end alone has no start: the one event is both.
-    source = (item[:start_seq] && events[item.start_seq]) || event
+    started = item[:start_seq] && events[item.start_seq]
+    source = started || event
     ended = if item.end_seq, do: events[item.end_seq]
     result = item[:result_seq] && events[item.result_seq]
 
@@ -1099,7 +1100,7 @@ defmodule Apiary.Runs.Record.Timeline do
       summary: source.summary || (ended && ended.summary),
       status: status,
       interrupted: status == :failed and ended.interrupted == true,
-      duration_ms: ended && ended.duration_ms,
+      duration_ms: call_ms(started, ended, status),
       in_background: source.in_background == true,
       connections: connections,
       connections_count: item.inner_count,
@@ -1286,6 +1287,15 @@ defmodule Apiary.Runs.Record.Timeline do
       mode: event.mode
     }
   end
+
+  # How long a call took: what its end reports, else the time between its two events. A
+  # denied call never ran.
+  defp call_ms(_started, %{duration_ms: ms}, _status) when is_integer(ms), do: ms
+
+  defp call_ms(%{time: from}, %{time: to}, status) when status in [:finished, :failed],
+    do: max(DateTime.diff(to, from, :millisecond), 0)
+
+  defp call_ms(_started, _ended, _status), do: nil
 
   defp failed?(%{type: type}), do: type == @prefix <> "runtime.tool_failed"
   defp denied?(%{type: type}), do: type == @prefix <> "runtime.tool_denied"
