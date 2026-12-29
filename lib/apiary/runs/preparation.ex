@@ -508,7 +508,7 @@ defmodule Apiary.Runs.Preparation do
               spec: queued.machine_spec
             }
           ),
-        reason: Waiting.reason(queued),
+        reason: Waiting.reason(queued, DateTime.utc_now(), scope.user),
         continues: not is_nil(queued.continues_id),
         organisation: scope.organisation,
         workspace: scope.workspace,
@@ -574,6 +574,10 @@ defmodule Apiary.Runs.Preparation do
       nil -> queued_at
     end
   end
+
+  # A run that a member has ran on no machine, also when one claimed its run of the queue
+  # before.
+  defp dispatch(_scope, %Run{member_since: %DateTime{}}), do: nil
 
   defp dispatch(scope, %Run{dispatch_id: id}) when is_binary(id),
     do: Repo.one(from d in dispatches(scope), where: d.id == ^id)

@@ -59,7 +59,6 @@ defmodule ApiaryPro.Features do
     :registry,
     :model_proxies,
     :workflow_model,
-    :member_sessions,
     :feature_visibility
   ]
 

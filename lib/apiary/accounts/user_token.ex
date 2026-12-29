@@ -213,11 +213,12 @@ defmodule Apiary.Accounts.UserToken do
     end
   end
 
-  # build_login_code/2 is the emailed code of a log-in from the terminal, for the 32 random
-  # bytes `attempt` of the terminal that asked for it: the code as the email shows it,
-  # `K7QM-2XVD`, and its row. The row stores the hash of the attempt and the code
-  # together, so whoever reads the table can try no codes against it.
-  @doc false
+  @doc """
+  build_login_code/2 is the emailed code of a log-in from the terminal, for the 32 random
+  bytes `attempt` of the terminal that asked for it: the code as the email shows it,
+  `K7QM-2XVD`, and its row. The row stores the hash of the attempt and the code
+  together, so whoever reads the table can try no codes against it.
+  """
   def build_login_code(user, <<_::binary-size(32)>> = attempt) do
     <<first::binary-size(4), second::binary>> =
       code = EnrolmentCode.random_characters(@login_code_length)
@@ -231,10 +232,11 @@ defmodule Apiary.Accounts.UserToken do
      }}
   end
 
-  # verify_login_code_query/3 is the query of `{user, token}` for the code as a person
-  # typed it, of the attempt and of the address `email` it was sent to, or `:error` for a
-  # text that is no code.
-  @doc false
+  @doc """
+  verify_login_code_query/3 is the query of `{user, token}` for the code as a person typed
+  it, of the attempt and of the address `email` it was sent to, or `:error` for a text that
+  is no code.
+  """
   def verify_login_code_query(email, <<_::binary-size(32)>> = attempt, typed) do
     with true <- String.valid?(email) and not String.contains?(email, <<0>>),
          {:ok, code} <- EnrolmentCode.read_characters(typed, @login_code_length) do
@@ -252,7 +254,7 @@ defmodule Apiary.Accounts.UserToken do
     end
   end
 
-  @doc false
+  @doc "How long the emailed code of a log-in from the terminal works, in minutes."
   def login_code_validity_in_minutes, do: @login_code_validity_in_minutes
 
   defp login_code_hash(attempt, code), do: :crypto.hash(@hash_algorithm, attempt <> code)

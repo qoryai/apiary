@@ -671,6 +671,172 @@ defmodule ApiaryWeb.PreparationComponents do
         do: {version, list}
   end
 
+  # member_steps/1 is the steps of `run`, one that a member has or had in a program on their
+  # computer (`Apiary.Runs.Run.member?/1`): a step for each of its `sessions`
+  # (`Apiary.Stages.member_sessions/1`), by the name of its workflow, with the versions
+  # (`outputs`) and the `commits` it pushed at their times, and the run's result under the
+  # last. What came in a session's time is that session's.
+  @doc false
+  attr :run, :map, required: true
+  attr :sessions, :list, required: true
+  attr :outputs, :list, required: true, doc: "`outputs` of `Apiary.Runs.Preparation`"
+  attr :commits, :list, required: true, doc: "`Apiary.Runs.PushedCommit.of_run/1`"
+  attr :names, :map, required: true, doc: "the workspace's workflow names"
+  attr :cancelling, :boolean, default: false
+
+  def member_steps(assigns) do
+    %{run: run, sessions: sessions} = assigns
+    alive = alive?(run)
+    items = Enum.group_by(member_items(assigns), &session_at(sessions, &1.place))
+
+    names =
+      sessions
+      |> Enum.map(&(&1.workflow && Apiary.Stages.workflow_name(assigns.names, &1.workflow)))
+      |> Apiary.Runs.Sessions.names()
+
+    nodes =
+      for {{session, name}, n} <- Enum.with_index(Enum.zip(sessions, names), 1) do
+        entry(
+          key: n,
+          kind: :member_session,
+          name: name || session_name(nil, n),
+          state: session.state || member_state(run.state),
+          at: session.started_at,
+          ended_at: session.ended_at || member_ended_at(run),
+          # No clock beside a running step: the run's counts.
+          since: nil,
+          open: true,
+          items: Map.get(items, session, [])
+        )
+      end
+
+    assigns =
+      assign(assigns,
+        alive: alive,
+        nodes: nodes,
+        heading: heading(nil, {run.state, false}, alive, assigns.cancelling)
+      )
+
+    ~H"""
+    <section id="member-steps" class="q-prep" aria-labelledby="member-steps-h">
+      <div class="q-prep-hd">
+        <h2 id="member-steps-h">{@heading}</h2>
+        <.duration
+          :if={@run.duration_ms}
+          id="member-steps-total"
+          ms={@run.duration_ms}
+          class="q-prep-total"
+        />
+        <.duration
+          :if={@alive}
+          id="member-steps-total"
+          elapsed_seconds={0}
+          elapsed_at={@run.started_at}
+          so_far
+          class="q-prep-total"
+        />
+      </div>
+      <.time_legend first={gettext("Time")} second={gettext("Took")} />
+      <ol class="q-prep-steps">
+        <li :for={node <- @nodes}>
+          <.flow id={"member-step-#{node.key}"} node={node} alive={@alive}>
+            <ol :if={node.items != []} class="q-tl q-lanes-1">
+              <RunPageComponents.timeline_item
+                :for={item <- on_rail(node.items)}
+                id={"member-#{item.id}"}
+                item={item}
+                started_at={@run.started_at}
+                seq_path={nil}
+              />
+            </ol>
+          </.flow>
+        </li>
+      </ol>
+    </section>
+    """
+  end
+
+  # What the run sent, in time order, as rows of the Timeline
+  # (`ApiaryWeb.RunPageComponents.timeline_item/1`), each at its `time`. `place` is the
+  # time that it is sorted by, which differs only for a commit (`pushed_commits/1`).
+  defp member_items(%{run: run, outputs: outputs, commits: commits}) do
+    pushed =
+      for output <- outputs,
+          do:
+            Map.merge(output, %{kind: :pushed, id: "push-" <> output.public_id, time: output.at})
+
+    committed =
+      for {commit, n} <- commits |> Enum.flat_map(&pushed_commits/1) |> Enum.with_index(1),
+          do: Map.merge(commit, %{kind: :committed, id: "commit-#{n}"})
+
+    ended =
+      if run.exited_at && run.state in ~w(completed failed cancelled),
+        do: [%{kind: :member_end, id: "end", time: run.exited_at, state: run.state}],
+        else: []
+
+    lane = %{index: 0, id: "main", type: nil, rail: 0, color: :main, overflow: false}
+
+    (pushed ++ committed ++ ended)
+    |> Enum.map(&Map.put_new(&1, :place, &1.time))
+    |> Enum.sort_by(& &1.place, DateTime)
+    |> Enum.map(&Map.merge(&1, %{sequence: nil, lane: lane, link: nil, who: false}))
+  end
+
+  # The commits of one push, in git's order, in which the time does not always rise: none
+  # has a place before the commit it follows, and none a place after the push. A push
+  # reported without them is its newest commit alone, when Qory Apiary stored it.
+  defp pushed_commits(%{commits: [_ | _] = commits, at: at}) do
+    commits
+    |> Enum.map_reduce(nil, fn entry, last ->
+      {:ok, time, 0} = DateTime.from_iso8601(entry["time"])
+      place = Enum.max([last || time, time], DateTime)
+
+      {%{
+         commit: entry["commit"],
+         subject: entry["subject"],
+         time: time,
+         place: Enum.min([place, at], DateTime)
+       }, place}
+    end)
+    |> elem(0)
+  end
+
+  defp pushed_commits(%{commit: commit, at: at}),
+    do: [%{commit: commit, subject: nil, time: at}]
+
+  # The session of `sessions` that ran at `time`: the last that had started, else the first.
+  defp session_at([first | _rest] = sessions, time) do
+    sessions
+    |> Enum.reverse()
+    |> Enum.find(first, &(DateTime.compare(&1.started_at, time) != :gt))
+  end
+
+  # `items`, each with its part of the line that joins them; one alone has none.
+  defp on_rail([item]), do: [Map.put(item, :rails, [])]
+
+  defp on_rail(items) do
+    last = length(items) - 1
+
+    for {item, n} <- Enum.with_index(items) do
+      part = if(n == 0, do: :from, else: if(n == last, do: :to, else: :through))
+      Map.put(item, :rails, [%{rail: 0, color: :main, part: part}])
+    end
+  end
+
+  # The state of a session that no report ended: its run's.
+  defp member_state("completed"), do: "succeeded"
+  defp member_state(state) when state in ~w(running cancelled paused), do: state
+  defp member_state(_state), do: "failed"
+
+  # When a run that a member had ended: its exit, or, for one that the member left, with no
+  # exit, its start and how long it took.
+  defp member_ended_at(%{exited_at: %DateTime{} = at}), do: at
+
+  defp member_ended_at(%{started_at: at, duration_ms: ms}) when is_integer(ms),
+    do: DateTime.add(at, ms, :millisecond)
+
+  defp member_ended_at(_run), do: nil
+
   attr :id, :string, required: true
   attr :node, :map, required: true
   attr :alive, :boolean, required: true
@@ -1601,6 +1767,8 @@ defmodule ApiaryWeb.PreparationComponents do
   target's name a link to its Secrets and variables tab in `organisation` and `workspace`.
   Nil for any other reason.
   """
+  # For a run whose work item a member has, "With sam", or "With you" for that member
+  # (`with_member/1`).
   @spec starts_words(term, map | nil, map | nil) :: term
   def starts_words(reason, organisation, workspace \\ nil)
 
@@ -1608,8 +1776,9 @@ defmodule ApiaryWeb.PreparationComponents do
       when kind in [:cooldown, :cooldown_or_new_key, :sign_in, :refreshing, :restart, :new_key],
       do: reason |> with_key_page(organisation) |> waiting_words()
 
-  def starts_words({:report_wait, _until} = reason, _organisation, _workspace),
-    do: waiting_words(reason)
+  def starts_words({kind, _value} = reason, _organisation, _workspace)
+      when kind in [:report_wait, :member],
+      do: waiting_words(reason)
 
   def starts_words({:variables, _target, _names} = reason, organisation, workspace),
     do: reason |> with_variables_page(organisation, workspace) |> waiting_words()
@@ -1719,10 +1888,19 @@ defmodule ApiaryWeb.PreparationComponents do
   defp pool_words(:instance), do: gettext("Qory Pool")
   defp pool_words(pool), do: ExternalText.line(pool)
 
+  # with_member/1 is who has a run or the work item it waits for: "With dana", or "With you"
+  # where that is the reader.
+  @doc false
+  @spec with_member(Apiary.Runs.Waiting.member()) :: String.t()
+  def with_member(%{you: true}), do: gettext("With you")
+  def with_member(%{name: name}), do: gettext("With %{member}", member: name)
+
   # Why a queued run waits (`Apiary.Runs.Waiting`), in one sentence whose first words are
   # the reason. A pool's name came from a person and is shown as a text an external
   # system sent. The instance's pool has no numbers: its count covers the runs of other
   # organisations.
+  defp waiting_words({:member, member}), do: with_member(member)
+
   defp waiting_words(:harness), do: gettext("Waiting until Qory Apiary reads the harness.")
 
   defp waiting_words(:no_pool), do: gettext("Waiting: no pool can take the run")

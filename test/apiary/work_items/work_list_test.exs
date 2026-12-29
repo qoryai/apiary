@@ -111,6 +111,7 @@ defmodule Apiary.WorkItems.WorkListTest do
                start_run: nil,
                stage_id: ctx.open.stage_id,
                owner_id: ctx.scope.user.id,
+               member_id: nil,
                taken_in_at: ctx.open.taken_in_at,
                inserted_at: ctx.open.inserted_at,
                updated_at: ctx.open.updated_at,

@@ -526,11 +526,12 @@ defmodule ApiaryWeb.WorkItemListComponents do
   shown), the mark Test for a test work item (`:test`), its ticket's key with the
   integration's mark (the mark alone without a key; neither for a test work item), or the
   ref of the change request it was taken in from with that one's icons,
-  its status in words (You confirm next the one strong status), its owner's
-  mark, and when it last changed. The whole row is a link to
-  the work item (`navigate`). Under the title, a line for each of `processes`: its mark,
-  name and state. In a narrow list the number and the status go under the
-  title. Questions, and a take in that used its runs, wait for the reader with `can_act`.
+  its status in words (You confirm next the one strong status), with who has a running one
+  in place of a machine (`:member`, nil for nobody), its owner's mark, and when it last
+  changed. The whole row is a link to the work item (`navigate`). Under the title, a line
+  for each of `processes`: its mark, name and state. In a narrow list the number and the
+  status go under the title. Questions, and a take in that used its runs, wait for the
+  reader with `can_act`.
   """
   attr :id, :string, required: true, doc: "the row's DOM id, with the work item's number"
 
@@ -574,6 +575,8 @@ defmodule ApiaryWeb.WorkItemListComponents do
     stage_status = assigns.stage_status
     work_item = Map.put(assigns.work_item, :explore_name, stage_status[:explore_name])
     owner = work_item.owner
+    words = stage_status[:words] || ApiaryWeb.WorkItemComponents.status_words(work_item)
+    mark = stage_status[:mark] || ApiaryWeb.WorkItemComponents.mark(work_item, assigns.can_act)
 
     assigns =
       assign(assigns,
@@ -581,8 +584,8 @@ defmodule ApiaryWeb.WorkItemListComponents do
         owner: owner,
         title: shown_title(work_item),
         hot: ApiaryWeb.WorkItemComponents.hot?(work_item),
-        words: stage_status[:words] || ApiaryWeb.WorkItemComponents.status_words(work_item),
-        mark: stage_status[:mark] || ApiaryWeb.WorkItemComponents.mark(work_item, assigns.can_act)
+        words: if(mark == :run, do: with_member(words, work_item[:member]), else: words),
+        mark: mark
       )
 
     ~H"""
@@ -634,6 +637,13 @@ defmodule ApiaryWeb.WorkItemListComponents do
     </li>
     """
   end
+
+  # The words of a running work item, with the member who has it in place of a machine.
+  defp with_member(words, nil), do: words
+  defp with_member(words, %{you: true}), do: gettext("%{state} · with you", state: words)
+
+  defp with_member(words, %{name: name}),
+    do: gettext("%{state} · with %{member}", state: words, member: name)
 
   # The title a row shows, as a page shows a text from an external system; nil for one
   # with nothing left to show, or only whitespace (`Apiary.ExternalText.present/1`), which

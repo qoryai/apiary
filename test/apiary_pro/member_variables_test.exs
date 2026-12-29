@@ -27,7 +27,7 @@ defmodule ApiaryPro.MemberVariablesTest do
 
   setup do
     %{scope: owner} = sign_up_fixture()
-    %{access_key: key, secret: seed} = member_key_fixture(owner)
+    %{access_key: key, secret: seed} = login_key_fixture(owner)
     %{owner: owner, key: key, seed: seed, query: "scope=" <> owner.organisation.slug}
   end
 
@@ -136,14 +136,15 @@ defmodule ApiaryPro.MemberVariablesTest do
 
   test "a member who may not edit the organisation's variables is forbidden", ctx do
     %{scope: member} = member_fixture(ctx.owner, :member)
-    %{access_key: key, secret: seed} = member_key_fixture(member)
+    %{access_key: key, secret: seed} = login_key_fixture(member)
     ctx = %{ctx | key: key, seed: seed}
 
     assert refusal!(set(ctx, "REGION", false, "eu"), 403) == %{"error" => "forbidden"}
     assert variable(ctx.owner, "REGION") == nil
   end
 
-  test "a suspended account's key is refused, and works again once it is activated", ctx do
+  test "a suspended account's key is refused, and the person logs in again once it is activated",
+       ctx do
     admin = instance_admin_fixture().instance_scope
     {:ok, _} = Suspensions.suspend_account(admin, ctx.owner.user.id)
 
@@ -152,6 +153,8 @@ defmodule ApiaryPro.MemberVariablesTest do
     assert unsigned_answer?(conn)
 
     {:ok, _} = Suspensions.activate_account(admin, ctx.owner.user.id)
-    done!(set(ctx, "REGION", false, "eu"))
+    assert set(ctx, "REGION", false, "eu").status == 401
+    %{access_key: key, secret: seed} = login_key_fixture(ctx.owner)
+    done!(set(%{ctx | key: key, seed: seed}, "REGION", false, "eu"))
   end
 end

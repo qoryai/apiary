@@ -211,6 +211,11 @@ defmodule Apiary.Runs.Run do
     # stored: the run page loads it with the run.
     field :escalate_variables, :map, virtual: true
 
+    # The name of the person who freed the run's work item from the member who had it
+    # (`freed?/1`, `Apiary.Runs.Cancel.canceller/1`), which reads as the run's end reason;
+    # nil for none. Not stored: a page that shows the reason sets it.
+    field :freed_by, :string, virtual: true
+
     # Whether the run stopped on a fault in Qory, or as the provider refused every model
     # key it had (`Apiary.Stages.StopCause.paused_condition/0`): stored failed, it reads
     # Stopped. Not stored: a list selects it with the run.
@@ -369,10 +374,21 @@ defmodule Apiary.Runs.Run do
 
     # A member's cancel (`Apiary.Runs.cancel/2`): when they pressed Cancel run, and who,
     # nil once their account is deleted. From that moment the run changes nothing more
-    # (`cancel_requested?/1`), whatever its exit. Nil for every other run. Not folded: a
-    # rebuild keeps them.
+    # (`cancel_requested?/1`), whatever its exit. Nil for every other run, but for one of a
+    # work item freed from the member who had it (`member_since`): who freed it, with no
+    # time, as what that run gave counts. Not folded: a rebuild keeps them.
     field :cancel_requested_at, :utc_datetime_usec
     belongs_to :cancel_requested_by, Apiary.Accounts.User
+
+    # A run that a member has in a program on their computer, in place of a machine: the
+    # member, nil once their account's row is gone; when they took it, nil for every other
+    # run; and the program, such as `claude`. Its access key is that of the computer
+    # (`access_key_id`). Such a run has no node, no gateway, no registration, no run key,
+    # no run code and no deadline of a machine's run, which the database checks
+    # (`runs_member_check`). Not folded: a rebuild keeps them.
+    belongs_to :member, Apiary.Accounts.User
+    field :member_since, :utc_datetime_usec
+    field :member_program, :string
 
     has_many :events, Apiary.Runs.Event
     has_many :log_chunks, Apiary.Runs.LogChunk
@@ -476,16 +492,34 @@ defmodule Apiary.Runs.Run do
           is_nil(r.registered_at)
       )
 
+  # member?/1 is whether a member has the run in a program on their computer, in place of a
+  # machine (`member_since`): it has no node, no gateway, no events and no heartbeat.
+  @doc false
+  @spec member?(t() | map()) :: boolean()
+  def member?(%{member_since: %DateTime{}}), do: true
+  def member?(_run), do: false
+
+  # freed?/1 is whether the run of a member (`member?/1`) ended as a person freed its work
+  # item from them: `cancel_requested_by_id` is that person, with no `cancel_requested_at`,
+  # as nobody cancelled the run. False once that person's row is gone.
+  @doc false
+  @spec freed?(t() | map()) :: boolean()
+  def freed?(%{cancel_requested_at: nil, cancel_requested_by_id: id} = run) when is_binary(id),
+    do: member?(run)
+
+  def freed?(_run), do: false
+
   @doc """
   Whether a claim or a registration wrote the run: it has a registration time or a node.
   The record of a run of the queue that no claim registered, waiting or ended while it
   waited (`queued?/1`), has neither. A reader of "the run a claim registered" for a run
   of the queue reads only such a run (`registered/0`).
   """
+  # Or a member took it (`member?/1`): it has the time they took it.
   @spec registered?(t() | map()) :: boolean()
   def registered?(%{registered_at: %DateTime{}}), do: true
   def registered?(%{node_id: id}) when is_binary(id), do: true
-  def registered?(_run), do: false
+  def registered?(run), do: member?(run)
 
   @doc """
   The runs `registered?/1` is true of, as a query to read or join from.
@@ -493,7 +527,9 @@ defmodule Apiary.Runs.Run do
   @spec registered() :: Ecto.Query.t()
   def registered do
     import Ecto.Query, only: [from: 2]
-    from r in __MODULE__, where: not is_nil(r.registered_at) or not is_nil(r.node_id)
+
+    from r in __MODULE__,
+      where: not is_nil(r.registered_at) or not is_nil(r.node_id) or not is_nil(r.member_since)
   end
 
   @doc """

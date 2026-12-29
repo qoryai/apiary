@@ -182,29 +182,75 @@ defmodule Apiary.AccessKeysFixtures do
   end
 
   @doc """
-  member_key_fixture/2 is a member key of the scope's person, made as their account page
-  makes it (`Apiary.AccessKeys.create_member_code/2`, signed in just now) and enrolled
-  with the code (`Apiary.AccessKeys.enrol_member/2`): `%{access_key: key, secret: seed}`,
-  the key as enrolled, with its node, and the raw 32-byte seed that signs as it.
+  login_key_fixture/2 is a member key of the scope's person, made by a log-in from the
+  terminal on `computer`: a code as the log-in makes it
+  (`Apiary.AccessKeys.create_login_code/3`), enrolled with
+  (`Apiary.AccessKeys.enrol_member/2`): `%{access_key: key, secret: seed}`, the key as
+  enrolled, with its node, and the raw 32-byte seed that signs as it.
   """
-  def member_key_fixture(scope, attrs \\ %{}) do
-    scope = put_in(scope.user.authenticated_at, DateTime.utc_now())
-    {:ok, _row, code} = AccessKeys.create_member_code(scope, attrs)
-    {request, pair} = member_enrolment(code)
+  def login_key_fixture(scope, computer \\ "laptop") do
+    {request, pair} = scope |> login_code_fixture(computer) |> member_enrolment("another-name")
     {:ok, key} = AccessKeys.enrol_member(request)
     %{access_key: key, secret: pair.secret}
   end
 
-  @doc """
-  login_key_fixture/2 is a member key of the scope's person made by a log-in from the
-  terminal on `computer`, with the feature `member_sessions` on: a code as the log-in
-  makes it (`Apiary.AccessKeys.create_login_code/3`), enrolled as in
-  `member_key_fixture/2`, whose answer it has.
-  """
-  def login_key_fixture(scope, computer \\ "laptop") do
+  @doc "login_code_fixture/2 is the code of a log-in from the terminal, in clear, not yet used."
+  def login_code_fixture(scope, computer \\ "laptop") do
     {:ok, code} = AccessKeys.create_login_code(scope.user.id, computer, fn _user -> true end)
-    {request, pair} = member_enrolment(code, "another-name")
-    {:ok, key} = AccessKeys.enrol_member(request)
+    code
+  end
+
+  @doc """
+  old_member_key_fixture/1 is a member key as the account page's code made it, before the
+  log-in from the terminal, which nothing makes any more: `arrived_by: :code`, on the member
+  node of the scope's person, written here as `installed_key_fixture/2` writes a key.
+  Returns `%{access_key: key, secret: seed}`.
+  """
+  def old_member_key_fixture(scope) do
+    # The member node, made with a log-in's code.
+    hash = scope |> login_code_fixture() |> EnrolmentCode.login_hash()
+    %{node_id: node_id} = Repo.get_by!(EnrolmentCode, code_sha256: hash)
+    key_id = AccessKey.generate_key_id()
+    pair = ed25519_key_pair()
+    now = DateTime.utc_now()
+
+    code_row =
+      %EnrolmentCode{
+        id: Ecto.UUID.generate(),
+        node_id: node_id,
+        created_by_id: scope.user.id,
+        code_sha256: EnrolmentCode.hash(EnrolmentCode.generate(:member)),
+        expires_at: DateTime.add(now, 15, :minute),
+        used_at: now,
+        used_by_key_id: key_id,
+        public_key: pair.public_key
+      }
+      |> Ecto.Changeset.change()
+      |> EnrolmentCode.put_integrity()
+      |> Repo.insert!()
+
+    key =
+      %AccessKey{
+        id: Ecto.UUID.generate(),
+        node_id: node_id,
+        key_id: key_id,
+        public_key: pair.public_key,
+        arrived_by: :code,
+        enrolment_code_id: code_row.id,
+        received_at: now,
+        created_by_id: scope.user.id
+      }
+      |> AccessKey.changeset(%{label: "laptop"})
+      |> AccessKey.put_integrity()
+      |> Repo.insert!()
+
+    Repo.insert!(%PublicKey{
+      public_key: pair.public_key,
+      key_id: key_id,
+      state: :current,
+      received_at: now
+    })
+
     %{access_key: key, secret: pair.secret}
   end
 end

@@ -14,6 +14,9 @@ defmodule ApiaryWeb.AttemptLimits do
       set-up page (`ApiaryWeb.SetupLive`): 20 per client address, then 1 every 3 seconds,
       the pages together. Each load of the page counts, and so does its live connection.
 
+  The log-in from the terminal (`ApiaryWeb.Contract.LoginController`) spends the same
+  buckets: `password_log_in_wait/2` and `link_request_wait/2`.
+
   An address is keyed by the SHA-256 hash of a form at least as coarse as the accounts
   table's comparison (lowercased, NFKD, without combining marks), never by the address
   itself. Every attempt counts, before anything is looked up: an address with an account
@@ -60,9 +63,10 @@ defmodule ApiaryWeb.AttemptLimits do
   @spec password_log_in(String.t() | nil, String.t() | nil) :: :ok | :limited
   def password_log_in(email, client), do: limited(password_log_in_wait(email, client))
 
-  # password_log_in_wait/2 is `password_log_in/2` with the seconds until the bucket has
-  # its next token, for a caller that is told when to try again.
-  @doc false
+  @doc """
+  password_log_in_wait/2 is `password_log_in/2` with the seconds until the bucket has its
+  next token, for a caller that is told when to try again.
+  """
   @spec password_log_in_wait(String.t() | nil, String.t() | nil) :: :ok | {:error, pos_integer}
   def password_log_in_wait(email, client) do
     with :ok <- spend(:password_client, client_key(client)) do
@@ -80,8 +84,7 @@ defmodule ApiaryWeb.AttemptLimits do
   @spec link_request(String.t(), String.t() | nil) :: :ok | :limited
   def link_request(email, client), do: limited(link_request_wait(email, client))
 
-  # `link_request/2` with the seconds, as `password_log_in_wait/2` gives them.
-  @doc false
+  @doc "link_request_wait/2 is `link_request/2` with the seconds, as `password_log_in_wait/2`."
   @spec link_request_wait(String.t(), String.t() | nil) :: :ok | {:error, pos_integer}
   def link_request_wait(email, client),
     do: spend_address(:link_address, :link_address_total, email, client)

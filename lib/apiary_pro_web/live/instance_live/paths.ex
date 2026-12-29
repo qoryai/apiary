@@ -46,7 +46,7 @@ defmodule ApiaryProWeb.InstanceLive.Paths do
 
   @doc """
   account/2 is an act on the account of the id, confirmed in place on its row: its
-  suspension (`:suspend`) or the revocation of its keys for qory (`:revoke_keys`).
+  suspension (`:suspend`) or the log-out of its computers (`:revoke_keys`).
   """
   @spec account(String.t(), :suspend | :revoke_keys) :: String.t()
   def account(id, :suspend), do: ~p"/instance/accounts/#{id}/suspend"

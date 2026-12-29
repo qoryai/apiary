@@ -4,10 +4,9 @@ defmodule ApiaryWeb.UserLive.Settings do
   pages under Your settings (`ApiaryWeb.Layouts`): Account, `/users/settings` (`:edit`),
   their email address, which a link sent to the new one confirms, so that it cannot be
   changed while the instance sends no email (`Apiary.Mail.configured?/0`), their password,
-  their keys for qory on an instance with the feature `secrets`
-  (`ApiaryWeb.UserLive.MemberKeysPart`, its command at
-  `/users/settings/member-keys/new-code` and its revoke at
-  `/users/settings/member-keys/:key_id/revoke`) and, last, its danger zone
+  the computers they logged in from in the terminal, on an instance with the feature
+  `secrets` (`ApiaryWeb.UserLive.ComputersPart`, a log-out at
+  `/users/settings/computers/:key_id/log-out`) and, last, its danger zone
   (`ApiaryWeb.SettingsComponents.danger_zone/1`), deleting their account, confirmed inline
   in it, its line expanded in place at `/users/settings/delete` (`:delete`), where they
   type their email to confirm, once nothing stops the deletion; and Preferences, `/users/settings/preferences` (`:preferences`), their language
@@ -26,7 +25,7 @@ defmodule ApiaryWeb.UserLive.Settings do
   alias Apiary.{Accounts, Organisations}
   alias Apiary.Accounts.Preferences
   alias ApiaryWeb.{SettingsComponents, UserAuth}
-  alias ApiaryWeb.UserLive.{ComputersPart, MemberKeysPart}
+  alias ApiaryWeb.UserLive.ComputersPart
 
   @impl true
   def render(assigns) do
@@ -210,14 +209,6 @@ defmodule ApiaryWeb.UserLive.Settings do
           </.switch>
         </SettingsComponents.part>
 
-        <MemberKeysPart.part
-          :if={@live_action != :preferences and @member_keys?}
-          keys={@member_keys}
-          full={@member_full}
-          issued={@member_issued}
-          asked={@member_key}
-        />
-
         <ComputersPart.part
           :if={@live_action != :preferences and @computers?}
           computers={@computers}
@@ -353,7 +344,6 @@ defmodule ApiaryWeb.UserLive.Settings do
       |> assign(sole_owned: nil, marked_alone: [])
       |> assign_confirm()
       |> load_sole_owned()
-      |> MemberKeysPart.mount()
       |> ComputersPart.mount()
 
     {:ok, socket}
@@ -370,7 +360,7 @@ defmodule ApiaryWeb.UserLive.Settings do
       {:noreply, reauthenticate(socket)}
     else
       socket = if socket.assigns.live_action == :delete, do: socket, else: assign_confirm(socket)
-      {:noreply, socket |> MemberKeysPart.params(params) |> ComputersPart.params(params)}
+      {:noreply, ComputersPart.params(socket, params)}
     end
   end
 
@@ -405,8 +395,7 @@ defmodule ApiaryWeb.UserLive.Settings do
     do: SettingsComponents.page_title(nil, :person, [gettext("Account")])
 
   @impl true
-  def handle_info(message, socket),
-    do: MemberKeysPart.info(message, ComputersPart.info(message, socket))
+  def handle_info(message, socket), do: {:noreply, ComputersPart.info(message, socket)}
 
   @impl true
   def handle_async(:sole_owned, {:ok, {sole_owned, marked_alone}}, socket),
@@ -431,9 +420,6 @@ defmodule ApiaryWeb.UserLive.Settings do
   end
 
   @impl true
-  def handle_event("member_" <> _ = event, params, socket),
-    do: MemberKeysPart.event(event, params, socket)
-
   def handle_event("computer_" <> _ = event, params, socket),
     do: ComputersPart.event(event, params, socket)
 

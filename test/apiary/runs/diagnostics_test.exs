@@ -26,6 +26,9 @@ defmodule Apiary.Runs.DiagnosticsTest do
   alias Apiary.Runs.{Diagnostics, LogChunk, Run}
   alias Apiary.Secrets.Value
 
+  # The document's schema refers to Forager's (`Apiary.DiagnosticsSchema`).
+  @moduletag :contract
+
   @secret "qak_AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA"
   @code "qecn_7K3M9P2Q4R6S8T0V1W5X3Y9Z2A"
   @run_key "qrk_eyJ2ZXJzaW9uIjoxfQ.c2lnbmF0dXJlLWJ5dGVz"
@@ -75,7 +78,7 @@ defmodule Apiary.Runs.DiagnosticsTest do
           ])
         )
 
-      assert length(valid) == 10 and length(invalid) == 34
+      assert length(valid) == 11 and length(invalid) == 38
 
       for file <- valid do
         assert DiagnosticsSchema.validate(schema, file |> File.read!() |> Jason.decode!()) ==
@@ -1131,6 +1134,49 @@ defmodule Apiary.Runs.DiagnosticsTest do
       assert document["run"]["work_item"] == work_item.public_id
       assert document["queue"] == %{"state" => "waiting"}
       assert document["dispatches"] == []
+    end
+
+    test "that a member took has the member's session, and nothing of a machine's run", %{
+      schema: schema
+    } do
+      Apiary.EditionKit.hide_instance_organisation()
+      %{scope: scope} = sign_up_fixture()
+      workspace_gateway!(scope)
+      pool = Apiary.NodesFixtures.pool_fixture(scope)
+      %{access_key: key} = Apiary.AccessKeysFixtures.enrolled_key_fixture(scope, pool)
+
+      # A machine claimed the row before, and gave it back.
+      %{dispatch_run: queued, run: claimed} = handed_over_fixture(scope, key)
+      Repo.delete!(claimed)
+      Repo.update!(Ecto.Changeset.change(queued, state: :waiting))
+
+      {:ok, [_record]} =
+        Repo.transact(fn ->
+          {:ok, Dispatches.Queued.requeue!([queued.id], Dispatches.now())}
+        end)
+
+      work_item = Repo.get!(Apiary.WorkItems.WorkItem, queued.work_item_id)
+
+      %{run: run} =
+        Apiary.MemberRunsFixtures.member_run_fixture(scope, work_item: work_item, queued: queued)
+
+      document = valid!(schema, Diagnostics.document(run, :instance))
+
+      assert document["run"]["member_session"] == %{
+               "since" => run.member_since |> DateTime.truncate(:second) |> DateTime.to_iso8601(),
+               "runtime" => "claude"
+             }
+
+      assert document["dispatches"] == []
+      assert document["preparation"] == %{"steps" => []}
+      refute Jason.encode!(document) =~ scope.user.email
+      assert %{machine: nil, stopped: nil} = Apiary.Runs.Preparation.read(scope, run)
+
+      for member <- ~w(gateway machine model_keys variables qory_version forager_version),
+          do: refute(is_map_key(document["run"], member))
+
+      for member <- ~w(log machine_logs events events_omitted),
+          do: refute(is_map_key(document, member))
     end
 
     @tag needs: [:factory, :secrets]

@@ -355,10 +355,10 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
 
   # Whether the work item stays at a gate `none`, which asks no person for changes, in a stage
   # with no run to run again.
-  defp asks_nothing?(%{state: :at_gate, at_explore: false, gate_kind: "none"} = flow),
+  def asks_nothing?(%{state: :at_gate, at_explore: false, gate_kind: "none"} = flow),
     do: not Enum.any?(flow.runs, &(&1.stage_id == flow.stage.id))
 
-  defp asks_nothing?(_flow), do: false
+  def asks_nothing?(_flow), do: false
 
   # listed/2 is the comments of the page's `drafts` on the stage `stage_id`: `%{id:, n:, words:,
   # text:, change:, lock:, version:, spot:, type:, name:, old:, link:}`, `version` the public

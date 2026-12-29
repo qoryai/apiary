@@ -118,8 +118,8 @@ defmodule Apiary.Dispatches.WireTest do
     "reason" => "The job could not start."
   }
   # The vendored contracts are at one integrations commit, @integrations_ref: the
-  # provisioner, run, explore, integration and diagnostics contracts, and the run
-  # contract's documents.schema.json in lib/apiary/stacks/, which the harness save reads.
+  # provisioner, run, explore, integration and diagnostics contracts. The run contract's
+  # documents.schema.json in lib/apiary/stacks/, which the harness save reads, is at it too.
   # At f00e38ad:
   # - The provisioner, run and integration contracts are open: a reader ignores a member
   #   that a schema does not define unless must_understand lists it. The fixtures with
@@ -342,13 +342,20 @@ defmodule Apiary.Dispatches.WireTest do
   # At 97b64446 (#171 to #173), for the run contract only:
   # - documents.schema.json: unfinished_held, optional. qory pushes no unfinished work of a
   #   run that has it true.
-  @integrations_ref "97b644461579ec806d7ed2018df241f2169b4392"
+  # At 99e945f7 (#174 to #176), for the run and diagnostics contracts only:
+  # - documents.schema.json: a workflow of a stack has reviewers, and not beside review_group.
+  # - A run that a member has: a next session with no time_limit_minutes and a refusal with
+  #   no from, and diagnostics.schema.json with the member who has the run.
+  # At 73ff7606 (#177), no copy changes: the refusal run_active of the member contract, which
+  # is not copied, has workspace.
+  @integrations_ref "73ff7606e5ee5fd5da8a569488a0879779ca33cb"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},
           {"run/v1", @integrations_ref},
           {"explore/v1", @integrations_ref},
           {"diagnostics/v1", @integrations_ref},
+          {"member/v1", @integrations_ref},
           {"integration/v1", @integrations_ref}
         ] do
       assert File.read!(Path.join([@vendored, dir, ".contract-ref"])) == ref <> "\n", dir
@@ -380,14 +387,14 @@ defmodule Apiary.Dispatches.WireTest do
     counts = %{
       "documents" => 64,
       "next-session-request" => 16,
-      "next-session-answer" => 13,
-      "next-session-refusal" => 9,
+      "next-session-answer" => 14,
+      "next-session-refusal" => 10,
       "outcome" => 33,
       "findings" => 5,
       "findings-post" => 12,
       "findings-post-answer" => 2,
-      "findings-refusal" => 5,
-      "invalid" => 356,
+      "findings-refusal" => 6,
+      "invalid" => 358,
       "closed" => 55,
       "check" => 16
     }
@@ -418,12 +425,11 @@ defmodule Apiary.Dispatches.WireTest do
   test "the run contract that saves a harness document is the copy of its commit" do
     lib = Path.expand("../../../lib/apiary/stacks", __DIR__)
 
-    assert File.read!(Path.join(lib, ".contract-ref")) ==
-             @integrations_ref <> "\n"
+    assert File.read!(Path.join(lib, ".contract-ref")) == @integrations_ref <> "\n"
 
     assert :crypto.hash(:sha256, File.read!(Path.join(lib, "documents.schema.json")))
            |> Base.encode16(case: :lower) ==
-             "1d9644c8514c88e57004d57b7c0dc4a037ef7e34998b035aa4fee9eef06fb7b5"
+             "41d302194b3f3593768bf8cbc5213db6cc24d071540e071b7bc12b7449a4e1cb"
   end
 
   @tag :contract

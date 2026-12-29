@@ -348,6 +348,15 @@ defmodule Apiary.StacksTest do
                Stacks.put_stack(ctx.scope, {:workspace, ctx.scope.workspace}, document)
     end
 
+    test "take a workflow with reviewers", ctx do
+      document =
+        "modules: [{source: {git: #{@stacks}, ref: v1}}]\n" <>
+          "workflows:\n  explore: {reviewers: [proposal-reviewer, legal-reviewer]}\n"
+
+      assert {:ok, %Stack{harness: ^document}} =
+               Stacks.put_stack(ctx.scope, {:workspace, ctx.scope.workspace}, document)
+    end
+
     test "take a member the run contract does not define below the top level", ctx do
       base = "extends: {git: #{@stacks}, ref: v2}\n"
       modules = "modules: [{source: {git: #{@stacks}, ref: v1}}]\n"
@@ -726,6 +735,8 @@ defmodule Apiary.StacksTest do
             {"modules: [{source: {git: #{@stacks}, ref: v1}}]\n" <>
                "workflows: {build: {access: write, docker: \"yes\"}}\n",
              "#/workflows/build/docker"},
+            {"modules: [{source: {git: #{@stacks}, ref: v1}}]\n" <>
+               "workflows: {build: {reviewers: []}}\n", "#/workflows/build/reviewers"},
             {base <> "modules: [{name: lint}]\n", "#/modules/0"},
             {base <> "modules: [{source: {path: ./m}}]\n", "#/modules/0"},
             {base <> "modules: []\n", "#/modules"}
@@ -747,6 +758,14 @@ defmodule Apiary.StacksTest do
                ],
                access
       end
+    end
+
+    test "refuse a workflow's review_group beside its reviewers", ctx do
+      document =
+        "modules: [{source: {git: #{@stacks}, ref: v1}}]\n" <>
+          "workflows:\n  build: {review_group: reviewers, reviewers: [legal-reviewer]}\n"
+
+      assert refused(ctx, document) == ["Remove review_group or reviewers from workflow build."]
     end
 
     test "refuse a document the reader refuses", ctx do

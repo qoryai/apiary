@@ -43,7 +43,7 @@ defmodule ApiaryWeb.RunLive.Show do
   import ApiaryWeb.RunPageComponents
   import ApiaryWeb.PolicyComponents, only: [short_digest: 1]
   import ApiaryWeb.TargetComponents, only: [state_mark: 1, target_path: 2]
-  import ApiaryWeb.PreparationComponents, only: [run_list: 1]
+  import ApiaryWeb.PreparationComponents, only: [member_steps: 1, run_list: 1]
   import ApiaryWeb.RunCancelComponents
 
   alias Apiary.Access
@@ -56,13 +56,15 @@ defmodule ApiaryWeb.RunLive.Show do
   alias Apiary.Policy
   alias Apiary.Policy.RequiredHosts
   alias Apiary.Runs
-  alias Apiary.Runs.{Cancel, Preparation, Record, Run, Sessions, TargetWrite}
+  alias Apiary.Runs.{Cancel, Preparation, PushedCommit, Record, Run, Sessions, TargetWrite}
   alias Apiary.Targets
   alias Apiary.Runs.Record.{Overview, Timeline}
   alias Apiary.Stages.StopCause
+  alias Apiary.WorkItems
   alias ApiaryWeb.ConnectionLive.Rules
   alias ApiaryWeb.RunLive.{Concealed, Ending}
   alias ApiaryWeb.MachineTypeWords
+  alias ApiaryWeb.MemberComponents
   alias ApiaryWeb.PauseWords
   alias ApiaryWeb.PreparationComponents
   alias ApiaryWeb.RunComponents
@@ -187,9 +189,14 @@ defmodule ApiaryWeb.RunLive.Show do
                   id="run-cancel"
                   event="ask_cancel_run"
                 />
+                <MemberComponents.leave_button
+                  :if={@with_member}
+                  id="run-leave"
+                  member={@with_member}
+                />
                 <.end_reason run={@run} id="run-reason" scope={@current_scope} />
                 <.alive
-                  :if={Run.shown_state(@run) in ~w(pending running)}
+                  :if={Run.shown_state(@run) in ~w(pending running) and not Run.member?(@run)}
                   state={@run.state}
                   last_heartbeat_at={@run.last_heartbeat_at}
                   last_event_at={@run.last_event_at}
@@ -198,8 +205,9 @@ defmodule ApiaryWeb.RunLive.Show do
                   run={@run}
                 />
                 <span :if={program_exit(@run)}>{program_exit(@run)}</span>
+                <span :if={@with} id="run-with">{PreparationComponents.with_member(@with)}</span>
                 <.link
-                  :if={target_link(@target_page) && shown_target_path(@run)}
+                  :if={!@with && target_link(@target_page) && shown_target_path(@run)}
                   id="run-target"
                   navigate={target_link(@target_page)}
                   class="q-run-target"
@@ -210,7 +218,7 @@ defmodule ApiaryWeb.RunLive.Show do
                   />
                 </.link>
                 <span
-                  :if={!target_link(@target_page) && shown_target_path(@run)}
+                  :if={!@with && !target_link(@target_page) && shown_target_path(@run)}
                   id="run-target"
                 >
                   <.target_name path={@run.target_path} system={@run.target_system} />
@@ -335,6 +343,7 @@ defmodule ApiaryWeb.RunLive.Show do
               >
               </p>
               <.run_menu
+                :if={!@with}
                 run={@run}
                 diagnostics={
                   Access.can?(@current_scope, :"run.read_log", @run) &&
@@ -416,7 +425,16 @@ defmodule ApiaryWeb.RunLive.Show do
           <.icon name="hero-chevron-down-micro" class="q-run-dtoggle-i size-4" />
         </button>
 
+        <.member_rail
+          :if={@with}
+          run={@run}
+          with={@with}
+          cancelling={cancelling?(@run)}
+          scope={@current_scope}
+        />
+
         <.details_rail
+          :if={!@with}
           scope={@current_scope}
           run={@run}
           names={@workflow_names}
@@ -441,14 +459,14 @@ defmodule ApiaryWeb.RunLive.Show do
             key={:timeline}
             patch={tab_path(@current_scope, @run, :timeline, @timeline_query)}
             icon="hero-queue-list"
-            count={timeline_count(@overview)}
+            count={timeline_count(if(@with, do: @member_sessions, else: @overview))}
           >
-            {if PreparationComponents.shown?(@preparation, @clean_up),
+            {if @with || PreparationComponents.shown?(@preparation, @clean_up),
               do: gettext("Steps"),
               else: gettext("Timeline")}
           </:tab>
           <:tab
-            :if={Access.can?(@current_scope, :"run.read_log", @run)}
+            :if={!@with && Access.can?(@current_scope, :"run.read_log", @run)}
             key={:terminal}
             patch={tab_path(@current_scope, @run, :terminal)}
             icon="hero-command-line"
@@ -456,6 +474,7 @@ defmodule ApiaryWeb.RunLive.Show do
             {gettext("Terminal")}
           </:tab>
           <:tab
+            :if={!@with}
             key={:connections}
             patch={tab_path(@current_scope, @run, :connections)}
             icon="hero-globe-alt"
@@ -477,6 +496,15 @@ defmodule ApiaryWeb.RunLive.Show do
               >
                 <span :for={width <- ~w(w-2/3 w-1/2 w-3/5 w-2/5 w-1/2)} class={["q-skel", width]}></span>
               </div>
+            <% @with -> %>
+              <.member_steps
+                run={@run}
+                sessions={@member_sessions}
+                outputs={@outputs}
+                commits={@member_commits}
+                names={@workflow_names}
+                cancelling={cancelling?(@run)}
+              />
             <% @run.state == "pending" and @index.items == [] and @tab == :timeline and
                  PreparationComponents.shown?(@preparation, @clean_up) -> %>
               <.run_list
@@ -538,6 +566,7 @@ defmodule ApiaryWeb.RunLive.Show do
           <% end %>
         </div>
       </div>
+      <MemberComponents.leave_dialog :if={@leaving} leaving={@leaving} return_to="run-leave" />
     </Layouts.app>
     """
   end
@@ -1152,6 +1181,73 @@ defmodule ApiaryWeb.RunLive.Show do
     """
   end
 
+  # The details of a run that a member has or had (`Run.member?/1`): what Qory Apiary knows
+  # of it, with nothing of a machine.
+  attr :scope, :map, required: true
+  attr :run, :map, required: true
+  attr :with, :map, required: true, doc: "`ApiaryWeb.MemberComponents.person/2`"
+  attr :cancelling, :boolean, required: true
+
+  defp member_rail(assigns) do
+    assigns =
+      assign(assigns, :process_version, Apiary.Processes.run_number(assigns.run.dispatch_run_id))
+
+    ~H"""
+    <aside id="run-details" class="q-run-rail" aria-label={gettext("Details")}>
+      <h2 class="q-rail-title">{gettext("Details")}</h2>
+
+      <section class="q-rail-sec" aria-labelledby="rail-run">
+        <h3 id="rail-run">{gettext("Run")}</h3>
+        <dl id="run-facts" class="q-rail-kv">
+          <dt>{gettext("State")}</dt>
+          <dd>
+            <.state_mark
+              state={Run.shown_state(@run)}
+              qory_paused={@run.qory_paused}
+              cancelling={@cancelling}
+              word
+            />
+            <.end_reason
+              run={@run}
+              id="rail-reason"
+              class="q-rail-sub q-rail-sub-wrap"
+              scope={@scope}
+            />
+          </dd>
+          <dt>{gettext("With")}</dt>
+          <dd id="rail-with">{@with.name}</dd>
+          <dt>{gettext("Started")}</dt>
+          <dd><.clock at={@run.started_at} id="run-started-clock" /></dd>
+          <dt>{gettext("Duration")}</dt>
+          <dd><.run_duration id="rail-duration" run={@run} quiet={false} /></dd>
+          <dt>{gettext("Runtime")}</dt>
+          <dd><.external_text text={@run.runtime} /></dd>
+          <dt :if={@process_version}>{gettext("Process")}</dt>
+          <dd :if={@process_version} id="rail-process">
+            {gettext("Version %{version}", version: Format.number(@process_version))}
+          </dd>
+        </dl>
+      </section>
+
+      <section class="q-rail-sec" aria-labelledby="rail-record">
+        <h3 id="rail-record">{gettext("Record")}</h3>
+        <dl class="q-rail-kv">
+          <dt>{gettext("Run id")}</dt>
+          <dd>
+            <span id="run-id">{@run.public_id}</span>
+            <.copy_button
+              id="copy-run-id"
+              target="#run-id"
+              icon_only
+              label={gettext("Copy the run id")}
+            />
+          </dd>
+        </dl>
+      </section>
+    </aside>
+    """
+  end
+
   # The details of the run, one element: the right column beside every tab from 1280 px;
   # below that, the same element opened in place by the Details button, its sections as
   # cards, so the two never disagree and no id is rendered twice. Key and value lines
@@ -1700,9 +1796,9 @@ defmodule ApiaryWeb.RunLive.Show do
   end
 
   # Whether the run has a run on a machine: any run but a run of a workspace's queue that
-  # no claim registered (`Run.registered?/1`).
+  # no claim registered (`Run.registered?/1`), and a run that a member has (`Run.member?/1`).
   defp on_machine?(%Run{dispatch_run_id: nil}), do: true
-  defp on_machine?(%Run{} = run), do: Run.registered?(run)
+  defp on_machine?(%Run{} = run), do: Run.registered?(run) and not Run.member?(run)
 
   defp na(assigns \\ %{}), do: ~H|<span class="text-faint">{gettext("n/a")}</span>|
 
@@ -1761,6 +1857,11 @@ defmodule ApiaryWeb.RunLive.Show do
        cancellable: false,
        cancel_confirm: false,
        write_run: false,
+       with: nil,
+       member_sessions: [],
+       member_commits: [],
+       with_member: nil,
+       leaving: nil,
        canceller: nil,
        canceller_of: nil,
        projected_at: nil,
@@ -1869,9 +1970,13 @@ defmodule ApiaryWeb.RunLive.Show do
   # The terminal tab is `run.read_log`'s: for a reader who may not, it is a path that does
   # not exist, as the tab is not shown.
   defp refuse_terminal(%{assigns: %{live_action: :terminal, run: %Run{} = run}} = socket) do
-    unless Access.can?(socket.assigns.current_scope, :"run.read_log", run),
-      do: raise(ApiaryWeb.NotFound)
+    unless terminal?(socket.assigns.current_scope, run), do: raise(ApiaryWeb.NotFound)
   end
+
+  # A run that a member has or had has no terminal and no connections: it sends none.
+  defp refuse_terminal(%{assigns: %{live_action: :connections, with: with_member}})
+       when is_map(with_member),
+       do: raise(ApiaryWeb.NotFound)
 
   defp refuse_terminal(_socket), do: :ok
 
@@ -1881,12 +1986,22 @@ defmodule ApiaryWeb.RunLive.Show do
   defp leave_terminal(%{assigns: %{tab: :terminal, run: %Run{} = run}} = socket) do
     scope = socket.assigns.current_scope
 
-    if Access.can?(scope, :"run.read_log", run),
+    if terminal?(scope, run),
       do: socket,
       else: push_patch(socket, to: tab_path(scope, run, :timeline), replace: true)
   end
 
+  # An open Network access tab of a queued run that a member then took.
+  defp leave_terminal(%{assigns: %{tab: :connections, with: with_member}} = socket)
+       when is_map(with_member) do
+    %{current_scope: scope, run: run} = socket.assigns
+    push_patch(socket, to: tab_path(scope, run, :timeline), replace: true)
+  end
+
   defp leave_terminal(socket), do: socket
+
+  defp terminal?(scope, run),
+    do: not Run.member?(run) and Access.can?(scope, :"run.read_log", run)
 
   # An open Timeline whose reader may no longer read the log builds its rows again in
   # place, and the header's ending, so that no text of the session stays on the page.
@@ -1987,7 +2102,8 @@ defmodule ApiaryWeb.RunLive.Show do
       run
       | qory_paused:
           run.exit_reason in ~w(harness_invalid model_key_unauthorized) and
-            StopCause.run_paused?(run)
+            StopCause.run_paused?(run),
+        freed_by: if(Run.freed?(run), do: Cancel.canceller(run))
     }
 
     socket
@@ -2003,6 +2119,55 @@ defmodule ApiaryWeb.RunLive.Show do
     )
     |> assign_cancellable()
     |> assign_canceller(run)
+    |> assign_member(run)
+  end
+
+  # Who has or had the run in a program on their computer (`with`,
+  # `ApiaryWeb.MemberComponents.person/2`), nil for a run on a machine; and, once the
+  # socket is connected, what its Steps show
+  # (`ApiaryWeb.PreparationComponents.member_steps/1`): its sessions, one of the run's
+  # workflow for a run that keeps none, and, in a workspace that works on code, the commits
+  # it pushed.
+  defp assign_member(socket, %Run{} = run) do
+    if Run.member?(run) do
+      socket
+      |> assign(:with, MemberComponents.person(socket.assigns.current_scope, run.member_id))
+      |> assign_member_steps()
+      |> assign_with_member(run)
+    else
+      assign(socket, with: nil, with_member: nil, leaving: nil)
+    end
+  end
+
+  # Who has the work item of the live run of a member (`ApiaryWeb.MemberComponents.of/2`),
+  # with the open dialog read again; nil once the run ended.
+  defp assign_with_member(%{assigns: %{work_item: %{number: number}}} = socket, run)
+       when is_integer(number) do
+    if member_running?(run) do
+      scope = socket.assigns.current_scope
+      with_member = MemberComponents.of(scope, WorkItems.get_by_number(scope, number))
+      socket |> assign(:with_member, with_member) |> MemberComponents.again(number)
+    else
+      assign(socket, with_member: nil, leaving: nil)
+    end
+  end
+
+  defp assign_with_member(socket, _run), do: assign(socket, with_member: nil, leaving: nil)
+
+  defp assign_member_steps(%{assigns: %{run: run, current_scope: scope}} = socket) do
+    if connected?(socket) do
+      sessions =
+        with [] <- Apiary.Stages.member_sessions(run.dispatch_run_id) do
+          workflow = Sessions.workflows(run, [1])[1]
+          [%{workflow: workflow, state: nil, started_at: run.started_at, ended_at: nil}]
+        end
+
+      # Only a target with files at its root, a repository, takes commits.
+      commits = if Domain.harness_file?(scope.workspace), do: PushedCommit.of_run(run), else: []
+      assign(socket, member_sessions: sessions, member_commits: commits)
+    else
+      socket
+    end
   end
 
   # The time of the last projected event (`projected_through/1`), which the live end,
@@ -2037,7 +2202,8 @@ defmodule ApiaryWeb.RunLive.Show do
 
   # Whether a member can cancel the run now (`Apiary.Runs.Cancel.cancellable?/1`), read
   # with the run and again on the quiet timer: a lost run is lost for good once its
-  # backstop passes, which changes no row and sends no broadcast.
+  # backstop passes, which changes no row and sends no broadcast. The run of a member is
+  # left with its work item in place of a cancel (`ApiaryWeb.MemberComponents`).
   defp assign_cancellable(%{assigns: %{run: %Run{} = run}} = socket) do
     cancellable = Cancel.cancellable?(run)
 
@@ -3380,7 +3546,11 @@ defmodule ApiaryWeb.RunLive.Show do
 
   # A crafted event, or one for a page without a run: nothing to do.
   # Cancel run: the inline confirm opens, and Don't cancel closes it.
-  def handle_event("ask_cancel_run", _params, %{assigns: %{run: %Run{} = run}} = socket) do
+  def handle_event(
+        "ask_cancel_run",
+        _params,
+        %{assigns: %{with: nil, run: %Run{} = run}} = socket
+      ) do
     write = Cancel.write_run?(socket.assigns.current_scope.workspace, run)
     {:noreply, assign(socket, cancel_confirm: true, write_run: write)}
   end
@@ -3390,7 +3560,7 @@ defmodule ApiaryWeb.RunLive.Show do
 
   # The cancel, then the run read again. A refusal closes the confirm too: the run's
   # state shows why there is nothing to cancel.
-  def handle_event("cancel_run", _params, %{assigns: %{run: %Run{} = run}} = socket) do
+  def handle_event("cancel_run", _params, %{assigns: %{with: nil, run: %Run{} = run}} = socket) do
     scope = socket.assigns.current_scope
     _cancelled = Runs.cancel(scope, run)
     socket = assign(socket, cancel_confirm: false)
@@ -3400,6 +3570,23 @@ defmodule ApiaryWeb.RunLive.Show do
       nil -> {:noreply, socket}
     end
   end
+
+  # Free work item, or Hand back for the member who has the run: its dialog, for the run's
+  # work item.
+  def handle_event("ask_leave", _params, %{assigns: %{with_member: %{number: number}}} = socket) do
+    socket = MemberComponents.ask(socket, number)
+    {:noreply, if(socket.assigns.leaving, do: socket, else: read_queued(socket))}
+  end
+
+  def handle_event("keep_with_member", _params, socket),
+    do: {:noreply, assign(socket, :leaving, nil)}
+
+  def handle_event(
+        "leave_member",
+        _params,
+        %{assigns: %{with_member: %{number: number}}} = socket
+      ),
+      do: {:noreply, socket |> MemberComponents.leave(number) |> read_queued()}
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
@@ -3870,8 +4057,10 @@ defmodule ApiaryWeb.RunLive.Show do
   # While the run is queued, a change of its workspace's queue, or a key a machine enrolled
   # on a pool that serves the workspace, may change why it waits, or end it: the run and
   # its preparation are read again.
+  # A run that a member has ends with the hold on its work item, or with the work item,
+  # which its workspace's queue tells.
   def handle_info({Apiary.Dispatches, :changed}, %{assigns: %{run: %Run{} = run}} = socket) do
-    if socket.assigns[:loaded] && Run.queued?(run),
+    if socket.assigns[:loaded] && (Run.queued?(run) or member_running?(run)),
       do: {:noreply, read_queued(socket)},
       else: {:noreply, socket}
   end
@@ -3942,6 +4131,13 @@ defmodule ApiaryWeb.RunLive.Show do
 
         socket = socket |> assign(quiet_for: now) |> read_machine_start() |> assign_cancellable()
 
+        # A member's run tells no page of its next session, which an open
+        # dialog reads too, or of a commit it pushed.
+        socket =
+          if member_running?(run),
+            do: socket |> assign_member_steps() |> assign_with_member(run),
+            else: socket
+
         # The run as `read_machine_start/1` may have read it again.
         {:noreply,
          if(socket.assigns.tab == :timeline and socket.assigns.window_loaded,
@@ -4003,6 +4199,8 @@ defmodule ApiaryWeb.RunLive.Show do
   # choices lead to, as the work item page listens while no pool can take its run. A
   # topic the scope may not read is not listened to.
   defp listen_to_queue(scope, %Run{} = run) do
+    if member_running?(run), do: Apiary.Dispatches.subscribe(run.workspace_id)
+
     if Run.queued?(run) do
       Apiary.Dispatches.subscribe(run.workspace_id)
 
@@ -4014,6 +4212,8 @@ defmodule ApiaryWeb.RunLive.Show do
 
     :ok
   end
+
+  defp member_running?(%Run{} = run), do: Run.member?(run) and run.state == "running"
 
   defp listenable?(%{workspace: %{id: id}}, %{workspace_id: id}), do: true
 
@@ -4035,12 +4235,19 @@ defmodule ApiaryWeb.RunLive.Show do
         |> assign(:instance, Nodes.instance_of(scope, run))
         |> assign_preparation()
         |> refresh_outputs()
+        |> member_limit()
+        |> leave_terminal()
         |> schedule_flush()
 
       nil ->
         socket
     end
   end
+
+  # The run that a member took has started, and sends no first event that would read the
+  # note above its Timeline again.
+  defp member_limit(%{assigns: %{run: run, index: index}} = socket),
+    do: if(Run.member?(run), do: assign(socket, :limit, limit_reason(run, index)), else: socket)
 
   # A heartbeat changes nothing here. What the run reports, what it applied and whether it
   # is alive do: then, and only then, the facts are read again.

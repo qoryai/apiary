@@ -856,13 +856,15 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   # and the run's number and the path of its place on the run page, where the reader may
   # read the run. A run of another process (`list`) is one, with `process`, the process it
   # ran (`list_entries/1`). A waiting run that continues a run that paused has its wait on
-  # its model keys (`starts`, `Apiary.Runs.Waiting.starts_all/2`), read once for them all.
+  # its model keys (`starts`, `Apiary.Runs.Waiting.starts_all/3`), read once for them all.
   defp ran(scope, runs) do
     ids = for %{id: id} when is_binary(id) <- runs, do: id
 
     waits =
       Waiting.starts_all(
-        for(%{status: :waiting, continues: true, dispatch_run_id: id} <- runs, do: id)
+        for(%{status: :waiting, continues: true, dispatch_run_id: id} <- runs, do: id),
+        DateTime.utc_now(),
+        scope.user
       )
 
     sessions = Stages.run_sessions(ids)

@@ -398,8 +398,11 @@ defmodule Apiary.WorkItems do
   @spec explore(Scope.t(), WorkItem.t(), DateTime.t()) :: map | nil
   def explore(%Scope{} = scope, %WorkItem{} = work_item, now \\ DateTime.utc_now()) do
     case readable(scope, work_item) do
-      {:ok, row} -> ExploreView.explore(row, now, Apiary.Stages.StopCause.reader(scope))
-      :error -> nil
+      {:ok, row} ->
+        ExploreView.explore(row, now, Apiary.Stages.StopCause.reader(scope), scope.user)
+
+      :error ->
+        nil
     end
   end
 
@@ -646,15 +649,8 @@ defmodule Apiary.WorkItems do
   # has, in place of a malformed one. `Apiary.Access.can?/3` then checks in that scope
   # whether the person may read it, with no read.
   @spec locate(Scope.t(), term) :: {:ok, WorkItem.t(), Scope.t()} | :error
-  def locate(%Scope{user: %Apiary.Accounts.User{} = user} = scope, public_id) do
-    scopes =
-      for %{organisation: %Organisation{} = organisation} <-
-            Apiary.Organisations.list_places(user),
-          {:ok, reached} <- [Apiary.Organisations.put_reach(scope, organisation)],
-          {workspace_id, there} <- Apiary.Organisations.workspace_scopes(reached),
-          into: %{},
-          do: {workspace_id, there}
-
+  def locate(%Scope{user: %Apiary.Accounts.User{}} = scope, public_id) do
+    scopes = person_scopes(scope)
     id = if Apiary.PublicId.valid?(WorkItem.prefix(), public_id), do: public_id, else: ""
     workspace_ids = Map.keys(scopes)
 
@@ -674,6 +670,18 @@ defmodule Apiary.WorkItems do
   end
 
   def locate(_scope, _public_id), do: :error
+
+  @doc false
+  # person_scopes/1 is the scope of the person of `scope` in each workspace of each
+  # organisation they reach, by the workspace's id (`locate/2`).
+  @spec person_scopes(Scope.t()) :: %{Ecto.UUID.t() => Scope.t()}
+  def person_scopes(%Scope{user: %Apiary.Accounts.User{} = user} = scope) do
+    for %{organisation: %Organisation{} = organisation} <- Apiary.Organisations.list_places(user),
+        {:ok, reached} <- [Apiary.Organisations.put_reach(scope, organisation)],
+        {workspace_id, there} <- Apiary.Organisations.workspace_scopes(reached),
+        into: %{},
+        do: {workspace_id, there}
+  end
 
   @doc false
   # get_for_ticket/2 is the work item of the ticket `item_id` (`tk_…`) of a collection
@@ -1333,7 +1341,14 @@ defmodule Apiary.WorkItems do
       {count, _rows} =
         Repo.update_all(
           from(w in WorkItem, where: w.id in ^ids and w.state == :exploring),
-          set: [state: :closed, closed_at: now, closed_by_id: closed_by_id, updated_at: now]
+          set: [
+            state: :closed,
+            closed_at: now,
+            closed_by_id: closed_by_id,
+            member_id: nil,
+            member_since: nil,
+            updated_at: now
+          ]
         )
 
       # Each one was read live under the caller's lock, so each one closes.
@@ -1369,6 +1384,23 @@ defmodule Apiary.WorkItems do
     else
       {:error, :not_live}
     end
+  end
+
+  @doc false
+  # clear_member/1 takes back each work item that the person `user_id` has, in the
+  # transaction that deletes their account: its live run ends, and a machine may take its
+  # runs again (`Apiary.Dispatches.MemberRun.leave!/3`). What to tell once the transaction
+  # commits (`Apiary.Dispatches.MemberRun.told_left/1`).
+  @spec clear_member(Ecto.UUID.t()) :: [Apiary.Dispatches.MemberRun.left()]
+  def clear_member(user_id) do
+    in_transaction!("clear_member/1")
+
+    held =
+      Repo.all(
+        from w in WorkItem, where: w.member_id == ^user_id, order_by: w.id, lock: "FOR UPDATE"
+      )
+
+    Enum.map(held, &Apiary.Dispatches.MemberRun.leave!(&1, :taken_back, Dispatches.now()))
   end
 
   @doc false

@@ -305,7 +305,22 @@ defmodule Apiary.Runs.ListFactsTest do
 
       assert [%{attempt: 1, stage_id: "st_6ns22c4pav"} = queued] = queued_of(work_item)
 
-      assert facts(scope, run_of!(scope, queued)).started_by == :process
+      run = run_of!(scope, queued)
+      assert facts(scope, run).started_by == :process
+
+      # The same run, once a member has it in place of a machine, and with their account gone.
+      run =
+        Repo.update!(
+          Ecto.Changeset.change(run,
+            member_id: scope.user.id,
+            member_since: DateTime.utc_now(),
+            member_program: "claude"
+          )
+        )
+
+      assert facts(scope, run).started_by == {:member, scope.user.id}
+      run = Repo.update!(Ecto.Changeset.change(run, member_id: nil))
+      assert facts(scope, run).started_by == {:member, nil}
     end
   end
 

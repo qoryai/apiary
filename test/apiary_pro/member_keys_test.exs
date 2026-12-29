@@ -1,9 +1,8 @@
 defmodule ApiaryPro.MemberKeysTest do
   # A member key and its person's account's suspension (`ApiaryPro.Suspensions`): the key
-  # is refused from the suspension on, as its account is out of use
-  # (`c:Apiary.Edition.active_accounts/2`), its code enrols nothing, and both work again
-  # once the account is activated. Nothing is revoked, but for the keys of a log-in from
-  # the terminal: the person logs in again.
+  # is refused while the account is out of use (`c:Apiary.Edition.active_accounts/2`), and
+  # the suspension revokes it and cancels its code: the person logs in from the terminal
+  # again once the account is activated.
   # Not async: its tests write through the suite's instance organisation, committed once
   # outside the sandbox, whose row and owners they lock (docs/conventions.md, Tests).
   use Apiary.DataCase, async: false
@@ -15,6 +14,7 @@ defmodule ApiaryPro.MemberKeysTest do
   alias Apiary.{AccessKeys, Accounts, Repo}
   alias Apiary.AccessKeys.AccessKey
   alias ApiaryPro.Suspensions
+  alias ApiaryPro.Suspensions.AccountSuspension
 
   @moduletag needs: :secrets
 
@@ -23,45 +23,15 @@ defmodule ApiaryPro.MemberKeysTest do
     %{scope: scope, admin: instance_admin_fixture().instance_scope}
   end
 
-  test "a suspended account's key is refused at once, and works again once it is activated",
+  test "a suspension ends the log-ins from the terminal and their codes",
        %{scope: scope, admin: admin} do
-    %{access_key: key} = member_key_fixture(scope)
-    assert {:ok, %AccessKey{}} = AccessKeys.fetch_member_key_for_verification(key.key_id)
-
-    {:ok, _} = Suspensions.suspend_account(admin, scope.user.id)
-    assert AccessKeys.fetch_member_key_for_verification(key.key_id) == :error
-    assert %AccessKey{revoked_at: nil} = Repo.get!(AccessKey, key.id)
-
-    {:ok, _} = Suspensions.activate_account(admin, scope.user.id)
-    assert {:ok, %AccessKey{}} = AccessKeys.fetch_member_key_for_verification(key.key_id)
-  end
-
-  test "a suspended account's code enrols nothing, and it makes none",
-       %{scope: scope, admin: admin} do
-    scope = put_in(scope.user.authenticated_at, DateTime.utc_now())
-    {:ok, _row, code} = AccessKeys.create_member_code(scope)
-
-    {:ok, _} = Suspensions.suspend_account(admin, scope.user.id)
-
-    {request, _pair} = member_enrolment(code)
-    assert AccessKeys.enrol_member(request) == {:error, :unauthorized}
-    assert AccessKeys.create_member_code(scope) == {:error, :not_found}
-  end
-
-  # `needs: nil` in place of the module's: it runs under the features it lists.
-  @tag needs: nil, with_features: Apiary.Features.all(), unreleased: true
-  test "a suspension ends the log-ins from the terminal and their codes, and pauses the other keys",
-       %{scope: scope, admin: admin} do
-    features = Application.get_env(:apiary, :features)
-    Application.put_env(:apiary, :features, features -- [:member_sessions])
-    %{access_key: page} = member_key_fixture(scope)
-    Application.put_env(:apiary, :features, features)
-
+    %{access_key: page} = old_member_key_fixture(scope)
     %{access_key: login} = login_key_fixture(scope)
-    {:ok, code} = AccessKeys.create_login_code(scope.user.id, "laptop", fn _user -> true end)
-    {request, _pair} = member_enrolment(code)
+    assert {:ok, %AccessKey{}} = AccessKeys.fetch_member_key_for_verification(login.key_id)
+    {request, _pair} = scope |> login_code_fixture() |> member_enrolment()
 
     {:ok, _} = Suspensions.suspend_account(admin, scope.user.id)
+    assert AccessKeys.fetch_member_key_for_verification(login.key_id) == :error
 
     assert AccessKeys.create_login_code(scope.user.id, "laptop", fn _user -> true end) ==
              {:error, :unauthorized}
@@ -75,7 +45,19 @@ defmodule ApiaryPro.MemberKeysTest do
     assert %AccessKey{revoked_at: nil} = Repo.get!(AccessKey, page.id)
   end
 
-  @tag needs: nil, with_features: Apiary.Features.all(), unreleased: true
+  # As a suspension without the revocation would leave it: the account alone is out of use.
+  test "a key is refused while its account is suspended", %{scope: scope, admin: admin} do
+    %{access_key: key} = login_key_fixture(scope)
+
+    Repo.insert!(%AccountSuspension{
+      user_id: scope.user.id,
+      suspended_at: DateTime.utc_now(),
+      suspended_by_id: admin.user.id
+    })
+
+    assert AccessKeys.fetch_member_key_for_verification(key.key_id) == :error
+  end
+
   test "a suspended account logs in from no terminal, nor with a code emailed before",
        %{scope: scope, admin: admin} do
     password = "a pass phrase of dana"

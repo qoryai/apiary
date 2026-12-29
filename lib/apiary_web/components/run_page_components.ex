@@ -799,8 +799,11 @@ defmodule ApiaryWeb.RunPageComponents do
   defp node_look(%{kind: :main_session}),
     do: %{glyph: "hero-command-line-micro", shape: :round, tone: nil}
 
-  defp node_look(%{kind: :pushed}),
+  defp node_look(%{kind: kind}) when kind in [:pushed, :committed],
     do: %{glyph: "hero-arrow-up-tray-micro", shape: :round, tone: :info}
+
+  defp node_look(%{kind: :member_end}),
+    do: %{glyph: "hero-flag-micro", shape: :round, tone: :info}
 
   # A failed call or turn is marked only where the run ended on it (`ended_run`, set by the
   # run page): what the run went on from has the look of a finished one.
@@ -1398,6 +1401,37 @@ defmodule ApiaryWeb.RunPageComponents do
     """
   end
 
+  # A commit that a member's run pushed, and that run's end
+  # (`ApiaryWeb.PreparationComponents.member_steps/1`).
+  defp item_body(%{item: %{kind: :committed}} = assigns) do
+    ~H"""
+    <.head
+      item={@item}
+      started_at={@started_at}
+      seq_path={@seq_path}
+      terminal_path={@terminal_path}
+      kind={gettext("Committed")}
+    >
+      <bdi>{@item.commit |> ExternalText.sent() |> String.slice(0, 7)}</bdi>
+      <.external_text text={@item.subject} />
+    </.head>
+    """
+  end
+
+  defp item_body(%{item: %{kind: :member_end}} = assigns) do
+    ~H"""
+    <.head
+      item={@item}
+      started_at={@started_at}
+      seq_path={@seq_path}
+      terminal_path={@terminal_path}
+      kind={gettext("Result")}
+    >
+      {member_end_word(@item.state)}
+    </.head>
+    """
+  end
+
   defp item_body(%{item: %{kind: :result}} = assigns) do
     ~H"""
     <.head
@@ -1962,6 +1996,10 @@ defmodule ApiaryWeb.RunPageComponents do
     do: gettext("exit %{code}", code: code)
 
   defp exit_code_words(_item), do: nil
+
+  defp member_end_word("completed"), do: gettext("success")
+  defp member_end_word("failed"), do: gettext("failed")
+  defp member_end_word("cancelled"), do: gettext("cancelled")
 
   @doc "A result's head, `success · 6 turns · 14 s · $0.09`: what is known of it."
   def result_words(item) do

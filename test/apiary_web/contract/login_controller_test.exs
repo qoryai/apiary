@@ -18,9 +18,8 @@ defmodule ApiaryWeb.Contract.LoginControllerTest do
   alias Apiary.Accounts.{User, UserToken}
   alias Apiary.Audit.Entry
   alias ApiaryWeb.AttemptLimits
-  alias ApiaryWeb.Contract.SignedRequest
 
-  @moduletag with_features: Apiary.Features.all(), unreleased: true
+  @moduletag needs: :secrets
 
   @password "example-password"
   @attempt "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
@@ -721,10 +720,7 @@ defmodule ApiaryWeb.Contract.LoginControllerTest do
       %{access_key: revoked, secret: revoked_seed} = login_key_fixture(ctx.scope)
       {:ok, _key} = AccessKeys.revoke_member_key(ctx.scope, revoked)
 
-      features = Application.get_env(:apiary, :features)
-      Application.put_env(:apiary, :features, features -- [:member_sessions])
-      %{access_key: page, secret: page_seed} = member_key_fixture(ctx.scope)
-      Application.put_env(:apiary, :features, features)
+      %{access_key: page, secret: page_seed} = old_member_key_fixture(ctx.scope)
 
       for {key, seed} <- [{revoked, revoked_seed}, {page, page_seed}] do
         conn = signed_get(build_conn(), key.key_id, seed, "/v1/member")
@@ -740,37 +736,15 @@ defmodule ApiaryWeb.Contract.LoginControllerTest do
       assert conn.resp_body == @unauthorized
       assert unsigned_answer?(conn)
     end
-
-    test "its pipeline takes the key of a log-in alone, whatever the feature says", ctx do
-      features = Application.get_env(:apiary, :features)
-      Application.put_env(:apiary, :features, features -- [:member_sessions])
-      %{access_key: key, secret: seed} = member_key_fixture(ctx.scope)
-
-      verified = fn opts ->
-        timestamp = Integer.to_string(SignedRequest.now())
-        target = "/v1/member"
-        signature = sign_request(seed, key.key_id, instance_id(), "GET", target, timestamp)
-
-        build_conn(:get, target)
-        |> put_req_header("x-qory-access-key-id", key.key_id)
-        |> put_req_header("x-qory-instance-id", instance_id())
-        |> put_req_header("x-qory-timestamp", timestamp)
-        |> put_req_header("x-qory-signature-ed25519", signature)
-        |> put_req_header("x-qory-contract-version", "1")
-        |> SignedRequest.call(SignedRequest.init([kinds: [:member]] ++ opts))
-      end
-
-      refute verified.([]).halted
-      assert verified.(login: true).status == 401
-      assert_raise ArgumentError, fn -> SignedRequest.init(login: true) end
-    end
   end
 
-  describe "with the feature off" do
+  describe "without the feature secrets" do
+    @tag :feature_sets
     test "each call is answered as an unknown path, signed or not", ctx do
       %{access_key: key, secret: seed} = login_key_fixture(ctx.scope)
-      features = Application.get_env(:apiary, :features)
-      Application.put_env(:apiary, :features, features -- [:member_sessions])
+      previous = Application.get_env(:apiary, :features)
+      on_exit(fn -> Application.put_env(:apiary, :features, previous) end)
+      Application.put_env(:apiary, :features, Apiary.Features.enabled() -- [:secrets])
 
       not_found = fn fun ->
         %{status: 404} = conn = fun.()

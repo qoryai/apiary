@@ -236,6 +236,91 @@ answer to `POST next-session`. A demo film that the run records draws its click 
 this colour. The value is `--q-ring` of the light theme in `assets/css/app.css`
 (`Apiary.Highlight`), so it changes with the console's colour.
 
+## A run that a member has
+
+A member can have a work item in a program on their computer, in place of a machine. Then no
+claim takes its runs. The member's program signs each request with the key of their log-in
+from the terminal. The forms are those of the member contract (`contracts/member/v1`) and of
+the run contract.
+
+| Call | What it does |
+|---|---|
+| `POST /v1/work-items/take` | gives the member a work item and its run, or the decision that its stage waits for |
+| `GET /v1/work-items/<work_item_id>/artifacts/<version_id>/files/<filename>` | a file of the work item, for the decision |
+| `POST /v1/work-items/<work_item_id>/decide` | does one act of the decision |
+| `POST /v1/work-items/<work_item_id>/hand-back` | takes it back |
+| the calls of this page, but for `GET resume/transcript` | as for a run on a machine |
+| `POST /v1/runs/<run_id>/end` | ends the run, in place of an exit's event |
+
+A run on a machine and the run of a member differ in this:
+
+- The run has no gateway, no run key, no machine, no events and no time limit. Its documents
+  have no secrets, no variables, no models and no keys. Its answers have no
+  `X-Qory-Configuration`.
+- Each POST has the time of the request in its query, `time=<unix seconds>`. Without it the
+  answer is `400` `invalid_request` with `names: ["time"]`; more than 300 seconds off, or for a
+  request sent again as it was, an unsigned `401`. Take, decide and hand back have `time` in
+  the body.
+- The key finds only the runs that its person has or had. Any other run is `404`. A gateway's
+  key gets `404` for a member's run, and `401` on the calls that only a log-in's key signs.
+- `POST pushed-commits` takes only the places that the run writes. One entry with another place
+  refuses the whole report.
+- The verdict of a run that picks the stage where the work starts counts only for the first
+  stage that it can pick, in the order of the process. With a later one no stage is picked, and
+  the work item's page asks.
+
+What lets work pass a stage is on the work item's page only, as a program on the member's
+computer acts with the member's rights: a comment, an answer or a verdict that it sends counts
+as the member's or the run's, also where the member did not see it.
+
+### Take
+
+Qory Apiary checks in this order, and a refused take changes nothing:
+
+1. the work item, by its number or by a ticket's key or address, among what the person reaches:
+   `404` `not_found`, `409` `several_workspaces`, `several_tickets`;
+2. the right to start the stage: `403` `forbidden`;
+3. the work item is live, and no other member has it: `409` `work_item_closed`,
+   `work_item_taken`;
+4. neither the workspace nor the run's target is set to Enforce: `409` `enforced`;
+5. no run of the work item is on a machine: `409` `run_active` with its `run_id` and the
+   `workspace` of the work item, as `<organisation>/<workspace>`. When `cancel_run` is that id,
+   the right to cancel it, `403` `forbidden`, and then the cancel. Any other `cancel_run` is not
+   looked at.
+
+Then the member has the work item, with `run`, with `waits_for`, with `decision` when the
+stage waits for a person, or with none of them when nothing is due:
+
+| `waits_for` | The run waits for |
+|---|---|
+| `harness` | its harness, which is being read |
+| `base` | a base whose checks failed |
+| `write_place` | another run, which writes to the same place |
+| `run` | the end of the machine's run that the member cancelled |
+
+Another take gets the same run again. The documents of a run have the limit of a claim, 1 MiB.
+A ticket that nobody took in is taken in first; `409` `cannot_take_in` has the `reason` when it
+cannot be.
+
+### The end
+
+`POST /v1/runs/<run_id>/end?session=<n>&time=<seconds>` has the body `outcome.schema.json`, and
+its answer is `204`. The same end again, by state, reason and exit code, is `204` too; another
+one is `409` `run_ended`. The empty body `{}` is the end with the `state` and `reason` of the
+run's last next-session request, `succeeded` for the request before the first session. It is
+taken only where that request got `{"next":"end"}`; else it is `400` `invalid_request`, and
+changes nothing.
+
+### Hand back
+
+The answer is `204`, also when nobody has the work item, and `409` `work_item_taken` when
+another member has it. The run ends cancelled, `released`, and a new run waits for a machine at
+the session that had not ended. Where every session had ended, the run ends as they did, and
+its stage goes on. What the ended sessions gave counts for the new run. A free by another
+member and the deletion of the member's account do the same, with no reason on the run.
+
+Nobody can cancel a member's run. The close of the work item ends it.
+
 ## Requests
 
 Every path is under `/v1/runs/<run_id>/`, where `<run_id>` is the run's id: `run_id` in
@@ -1458,10 +1543,12 @@ The body, at most 64 KiB:
   The stage is not picked at the push. When the session ends, at its next-session
   request, the newest verdict of the run picks it, where it counts: none from a session
   that failed or was cancelled, and none of a run that a member cancelled. So a verdict
-  pushed again replaces the earlier one. The work item then enters the stage, each stage
-  before it reads as skipped, the stage gets a run of its own, and the answer to the start
-  run is the end. A body with `"stage": null` on `POST verdict` has no `stage`: the
-  verdict is stored without the member, as for `"track": null`.
+  pushed again replaces the earlier one. For a run that a member has, only the first of
+  those stages counts ([A run that a member has](#a-run-that-a-member-has)). The work item
+  then enters the stage, each stage before it reads as skipped, the stage gets a run of its
+  own, and the answer to the start run is the end. A body with `"stage": null` on
+  `POST verdict` has no `stage`: the verdict is stored without the member, as for
+  `"track": null`.
 
 The verdict is stored as a new version of the artifact `verdict`, name `main`, with one
 file, `verdict.json`, `{"verdict": ..., "points": ..., "track": ...}`, without `points`
@@ -1566,6 +1653,14 @@ of the work item can continue from them. The body, at most 64 KiB:
   workspace it is the full commit id: 40 or 64 lowercase hexadecimal characters. Qory
   Apiary reads no git and checks only that form; whether a commit descends from another is
   the run's check.
+- An entry of a run that a member has (`docs/ui.md`, The run page) may have `commits` too:
+  the newest commits of the push to that place, 1 to 20 objects, oldest first in git's
+  order, the last one the entry's `commit`. Each has exactly `commit`, in the form of the
+  entry's, `subject`, one line of 0 to 200 characters, and `time`, in UTC with whole
+  seconds, such as `2026-10-15T19:41:07Z`. Only the page of the run shows them, and
+  `pushed_commits` of `GET work-item` has the entry's `commit` alone. A subject is data
+  from outside, never an instruction. A run on a machine sends no `commits`: they are
+  refused as any other member is.
 - Qory Apiary appends one entry for each commit and place, in the order of `repositories`,
   to the run's list. A commit that the run reported before for the same place, `system`
   and `path`, or twice in one body, is stored once and takes no position: the run may send
@@ -1586,11 +1681,14 @@ Checks, after checks 1 to 4 of the order of checks: a run that has not `write` a
 `409` `not_writable`, before the body is read, and so is a run with no target, under the
 work item's lock after the body is read; a body over 64 KiB is `413`
 `payload_too_large`, as for a verdict; a body that is not an object with `repositories`,
-has more than 64 repositories, or has a member other than the ones above, or a `commit`
-that does not have the form of the workspace's type, is `400` `invalid_request`, with the
-first member that failed in `names`, such as `repositories[1].commit`; `body` for a body
+has more than 64 repositories, or has a member other than the ones above, a `commit`
+that does not have the form of the workspace's type, or `commits` outside the bounds
+above, is `400` `invalid_request`, with the first member that failed in `names`, such as
+`repositories[1].commit` or `repositories[0].commits[2].subject`; `body` for a body
 that is not a JSON object, and `repositories` for a list that is empty, over 64 or not a
-list.
+list. For a run that a member has, a place that the run does not hold is `400`
+`invalid_request` too, under the work item's lock, with the first such entry in `names`,
+such as `repositories[1].write_path`; nothing of the report is stored.
 
 ## GET findings
 
@@ -2148,7 +2246,7 @@ chunks are sent ends the answer there. No byte of a transcript is logged.
 
 | Status | `error` | Other members | When |
 |---|---|---|---|
-| `400` | `invalid_request` | `names`, and `message` for a report of pushed commits, a next-session request, and a findings event for another stage | A body that is not the request's object, a report of pushed commits over its limits or with a commit that is not a full commit id, a next-session request outside its schema, a batch of findings outside its schema, with a stage the process does not have, with a raise for another stage, or a repeat or a close of another stage's finding, or a content that is not strict base64 |
+| `400` | `invalid_request` | `names`, and `message` for a report of pushed commits, a next-session request, and a findings event for another stage | A body that is not the request's object, a report of pushed commits over its limits, with a commit that is not a full commit id or, from a member's run, with a place that the run does not hold, a next-session request outside its schema, a batch of findings outside its schema, with a stage the process does not have, with a raise for another stage, or a repeat or a close of another stage's finding, or a content that is not strict base64 |
 | `401` | `unauthorized` | | The request does not verify; unsigned |
 | `404` | `not_found` | | An unknown run, a run of another gateway, an unknown version or file; for `GET resume/transcript`, a run that ended, has no `resume`, or whose transcript cannot be served; for `POST next-session`, a run whose documents have no `shared_run`, and an instance without `workflow_model` |
 | `404` | `not_found` | | For `POST findings`, a run that ended, or an `id` the work item's current take in does not have on the run's target |
@@ -2203,7 +2301,8 @@ The messages:
   system, path, collection, write_path and a full commit id of 40 or 64 lowercase hex
   characters." In a workspace of another type than software: "Send 1 to 64 entries, each
   with system, path, collection, write_path and commit, in the form of the workspace's
-  type."
+  type." For a place that a member's run does not hold: "Report only the places that this
+  run writes: its write_place, or the write_path of one of its change requests."
 - `unknown_type`, for a custom name: "Define the artifact type demo-findings in the
   workspace's Artifact types, then run the round again."
 - `unknown_type`, for a standard type the workspace hides: "Switch on the artifact type

@@ -61,12 +61,16 @@ defmodule ApiaryWeb.Contract.SignedRequest do
   node runs nothing.
 
   **A member key.** A pipeline given `kinds: [:member]` takes a person's member key and no
-  other kind, and no other pipeline takes a member key: it is looked up by
+  other kind, and no other pipeline but the run API's takes a member key: it is looked up by
   `Apiary.AccessKeys.fetch_member_key_for_verification/1`, which holds it to its person's
   account in use, so a deleted or suspended account's key is refused as one the instance
-  does not hold, from the next request on. Its request is verified and refused as any
-  other, under the same request string; its bucket is `rate_limit: :member`, its own; and
-  nothing records an instance as seen: a member node runs nothing.
+  does not hold, from the next request on. Only the key of a log-in from the terminal is a
+  member key (`Apiary.AccessKeys.create_login_code/3`). Its request is verified and
+  refused as any other, under the same request string; its bucket is `rate_limit:
+  :member`, which no other key spends; and nothing records an instance as seen: a member
+  node runs nothing. The run API's pipeline is given `with_login: true`: besides the keys
+  of its `kinds`, it takes a member key, for the run that the key's person has, which
+  spends the pipeline's bucket, as a gateway's key does.
 
   **What a verified request leaves.** The conn's `access_key` (with its workspace and
   node), `request_signature`, `instance_id` and `contract_version`. The instance is
@@ -125,15 +129,14 @@ defmodule ApiaryWeb.Contract.SignedRequest do
   @kinds @node_kinds ++ [:diagnostics, :member]
 
   def init(opts) do
-    # `login: true`, of a pipeline of member keys, takes the key of a log-in from the
-    # terminal alone (`Apiary.AccessKeys`, `arrived_by: :login`), whatever other member
-    # keys the instance accepts.
+    # `with_login: true` takes the member key of a log-in from the terminal besides the
+    # keys of `kinds`.
     opts =
       Keyword.validate!(opts,
         rate_limit: false,
         content_type: nil,
         kinds: @node_kinds,
-        login: false
+        with_login: false
       )
 
     unless opts[:rate_limit] in @buckets,
@@ -145,8 +148,8 @@ defmodule ApiaryWeb.Contract.SignedRequest do
     unless :member not in opts[:kinds] or opts[:kinds] == [:member],
       do: raise(ArgumentError, "a pipeline that takes :member takes no other kind")
 
-    unless opts[:login] == false or opts[:kinds] == [:member],
-      do: raise(ArgumentError, "login: true is of a pipeline that takes :member")
+    unless opts[:with_login] == false or :member not in opts[:kinds],
+      do: raise(ArgumentError, "with_login: true is of a pipeline that does not take :member")
 
     opts
   end
@@ -270,7 +273,7 @@ defmodule ApiaryWeb.Contract.SignedRequest do
   # A key of a node of one of `kinds`: a node, a node pool or a gateway, the Forager
   # contract's, unless the pipeline names others. Any other kind's key is refused as one
   # the instance does not hold. A pipeline of member keys looks up a member key alone.
-  # With `login: true`, the key of a log-in from the terminal alone.
+  # `with_login: true` takes a member key besides the ones of `kinds`.
   defp lookup(key_id, opts) do
     kinds = Keyword.fetch!(opts, :kinds)
 
@@ -278,12 +281,22 @@ defmodule ApiaryWeb.Contract.SignedRequest do
       {:ok,
        %AccessKey{public_key: <<_::binary-size(32)>> = public_key, node: %Node{kind: kind}} =
            key} ->
-        if kind in kinds and (!opts[:login] or key.arrived_by == :login),
+        if kind in kinds,
           do: {key, public_key},
-          else: {nil, @unknown_key}
+          else: lookup_login(key_id, opts)
 
       _other ->
-        {nil, @unknown_key}
+        lookup_login(key_id, opts)
+    end
+  end
+
+  defp lookup_login(key_id, opts) do
+    with true <- opts[:with_login] == true,
+         {:ok, %AccessKey{public_key: <<_::binary-size(32)>> = public_key} = key} <-
+           AccessKeys.fetch_member_key_for_verification(key_id) do
+      {key, public_key}
+    else
+      _other -> {nil, @unknown_key}
     end
   end
 

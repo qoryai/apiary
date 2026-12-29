@@ -33,10 +33,12 @@
 # priv/contract/integration/ too, and the data descriptions of model providers,
 # descriptions/*.json at the repository's root, to priv/contract/integration/descriptions/.
 #
-# priv/contract/integration/ has no `.contract-ref`: this file covers it. The run
-# contract and the run contract's documents.schema.json in lib/apiary/stacks/ are copied
-# from this commit too, and so are the provisioner, diagnostics and explore contracts. See
-# `.contract-ref` in test/fixtures/contract/<contract>/v1/ and lib/apiary/stacks/.
+# priv/contract/integration/ has no `.contract-ref`: this file covers it. The run contract
+# is copied from this commit too, and so are the provisioner, diagnostics and explore
+# contracts, and of the member contract take.schema.json, which the diagnostics contract
+# refers to. See `.contract-ref` in test/fixtures/contract/<contract>/v1/. The run
+# contract's documents.schema.json in lib/apiary/stacks/ is copied from the commit in
+# `.contract-ref` there.
 #
 # Qory Apiary checks the bounds of a description: the 256 KiB of a fetched
 # description.json when it is fetched, and every bound, those 256 KiB included, in
@@ -45,4 +47,4 @@
 # `links` entry. Qory Apiary ignores an entry whose template has another host than its
 # system. It does not check that each system is listed once, which integrations'
 # `contracts.CheckLinks` checks.
-97b644461579ec806d7ed2018df241f2169b4392
+73ff7606e5ee5fd5da8a569488a0879779ca33cb

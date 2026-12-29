@@ -13,11 +13,12 @@ defmodule Apiary.WorkItems.MemberActionsRacesTest do
   use ExUnit.Case, async: false
 
   import Ecto.Query
+  import Apiary.MemberRunsFixtures, only: [with_member!: 2]
   import Apiary.Races
   import Apiary.StagesFixtures, only: [place_row!: 2, starts_fixture: 2]
   import Apiary.WorkItemsFixtures
 
-  alias Apiary.{Repo, Stages, WorkItems}
+  alias Apiary.{MemberSessions, Repo, Stages, WorkItems}
   alias Apiary.AccessKeys.AccessKey
   alias Apiary.Adapters.Connection
   alias Apiary.Dispatches.DispatchRun
@@ -25,6 +26,7 @@ defmodule Apiary.WorkItems.MemberActionsRacesTest do
   alias Apiary.Organisations.Organisation
   alias Apiary.Artifacts.{Artifact, Version}
   alias Apiary.WorkItems.{Confirmation, Feedback, WorkItem, WorkItemEvent}
+  alias ApiaryWeb.WorkItemLive.Decision
   alias Ecto.Adapters.SQL.Sandbox
 
   @moduletag needs: :factory
@@ -155,6 +157,24 @@ defmodule Apiary.WorkItems.MemberActionsRacesTest do
 
     assert Feedback.list(scope, work_item) == []
     assert runs(ctx) == [{1, :ended}, {2, :waiting}]
+  end
+
+  @tag needs: :workflow_model
+  test "two decisions with one mark: the second waits, then finds the stage changed", ctx do
+    %{scope: scope} = ctx
+    proposed!(ctx)
+    place = [stage_id: "st_p9w5cvh311", stage_state: :at_gate, stage_round: 0, stage_entry: 0]
+    :ok = place_row!(ctx.work_item.id, place)
+    work_item = with_member!(ctx.work_item, scope.user)
+    %{seen: seen, acts: acts} = Decision.read(scope, work_item)
+    %{id: act} = Enum.find(acts, &(&1.label == "Send"))
+    asked = %{seen: seen, act: act, answers: [], comment: "Shorter."}
+
+    decide = fn ->
+      MemberSessions.decide(scope, work_item.public_id, &Decision.decide(&1, &2, &3, asked))
+    end
+
+    assert twice(decide) == {:ok, {:error, :changed}}
   end
 
   test "two runs asked again: the second waits, then finds the run no longer the latest", ctx do

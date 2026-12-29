@@ -11,6 +11,7 @@ defmodule ApiaryProWeb.RunCancelReaderTest do
   import Phoenix.LiveViewTest
   import Apiary.AccessKeysFixtures
   import Apiary.DispatchedRunsFixtures
+  import Apiary.MemberRunsFixtures
   import Apiary.NodesFixtures
 
   alias Apiary.{Access, Repo}
@@ -36,6 +37,8 @@ defmodule ApiaryProWeb.RunCancelReaderTest do
       people: %{reader: operator.user, owner: operated.owner.user},
       reader_scope: operated.scope,
       run: run,
+      owner_scope: owner,
+      place: place,
       run_page: "#{place}/runs/#{run.number}",
       work_item_page: "#{place}/work/#{work_item.number}/explore"
     }
@@ -79,5 +82,22 @@ defmodule ApiaryProWeb.RunCancelReaderTest do
     button = "#work-item-explore-run-cancel"
     assert has_element?(open(ctx.conn, ctx.people.owner, ctx.work_item_page), button)
     refute has_element?(open(ctx.conn, ctx.people.reader, ctx.work_item_page), button)
+  end
+
+  test "a person who only reads sees who has a work item, and may not free it", ctx do
+    %{work_item: work_item, run: run} = member_run_fixture(ctx.owner_scope)
+
+    for {path, button} <- [
+          {"#{ctx.place}/work/#{work_item.number}", "#work-item-leave"},
+          {"#{ctx.place}/runs/#{run.number}", "#run-leave"}
+        ] do
+      assert has_element?(open(ctx.conn, ctx.people.owner, path), button, "Hand back")
+
+      view = open(ctx.conn, ctx.people.reader, path)
+      assert render(view) =~ "With #{Apiary.Accounts.User.short_name(ctx.people.owner.email)}"
+      refute has_element?(view, button)
+      render_click(view, "ask_leave")
+      refute has_element?(view, "#leave-dialog")
+    end
   end
 end

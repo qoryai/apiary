@@ -1,10 +1,9 @@
 defmodule Apiary.LoginKeysTest do
   # The member keys of a log-in from the terminal (`Apiary.AccessKeys.create_login_code/3`,
-  # `arrived_by: :login`) beside those of the account page's code, with the feature
-  # `member_sessions` on, off and on again: which are verified, listed, counted and named,
-  # and that neither kind's code gives the other's key. The calls of the log-in are
-  # `ApiaryWeb.Contract.LoginControllerTest`'s. Not async: the instance's features are the
-  # node's.
+  # `arrived_by: :login`), and those that a code of the account page made before, which are
+  # never verified, listed or counted. The calls of the log-in are
+  # `ApiaryWeb.Contract.LoginControllerTest`'s. Not async: one test turns the feature
+  # `secrets` off for the whole node.
   use Apiary.DataCase, async: false
 
   import Ecto.Query, only: [from: 2]
@@ -17,17 +16,11 @@ defmodule Apiary.LoginKeysTest do
   alias Apiary.Audit.Entry
   alias Apiary.Nodes.Node
 
-  @moduletag with_features: Apiary.Features.all(), unreleased: true
+  @moduletag needs: :secrets
 
   setup do
     %{scope: scope} = sign_up_fixture()
     %{scope: put_in(scope.user.authenticated_at, DateTime.utc_now())}
-  end
-
-  defp switch(state) do
-    features = Application.get_env(:apiary, :features) -- [:member_sessions]
-    features = if state == :on, do: features ++ [:member_sessions], else: features
-    Application.put_env(:apiary, :features, features)
   end
 
   defp login_code(scope, computer \\ "laptop", logged_in? \\ fn _user -> true end),
@@ -84,64 +77,43 @@ defmodule Apiary.LoginKeysTest do
     assert {:error, _expired} = AccessKeys.enrol_member(request, now: late)
   end
 
-  test "a code of the account page never gives a marked key", %{scope: scope} do
-    # Made before the feature was on, and redeemed with it on.
-    switch(:off)
-    {:ok, _row, code} = AccessKeys.create_member_code(scope)
-    switch(:on)
-    assert enrol(code) == {:error, :unauthorized}
-    assert AccessKeys.create_member_code(scope) == {:error, :not_found}
-    assert Repo.all(from k in AccessKey, where: k.created_by_id == ^scope.user.id) == []
-
-    # Off again, the code is what it was: it gives a key of the account page.
-    switch(:off)
-    assert {:ok, %AccessKey{arrived_by: :code}} = enrol(code)
-  end
-
-  test "a log-in's code gives nothing with the feature off", %{scope: scope} do
+  test "a member's code that no log-in made gives no key", %{scope: scope} do
     {:ok, code} = login_code(scope)
-    switch(:off)
-    assert enrol(code) == {:error, :unauthorized}
-    assert login_code(scope) == {:error, :unauthorized}
+    row = Repo.get_by!(EnrolmentCode, code_sha256: EnrolmentCode.login_hash(code))
 
-    switch(:on)
+    # As the account page stored a code: under the hash of the code alone.
+    page = EnrolmentCode.generate(:member)
+
+    %{row | id: Ecto.UUID.generate(), code_sha256: EnrolmentCode.hash(page)}
+    |> Ecto.Changeset.change()
+    |> EnrolmentCode.put_integrity()
+    |> Repo.insert!()
+
+    assert enrol(page) == {:error, :unauthorized}
+    assert Repo.all(from k in AccessKey, where: k.created_by_id == ^scope.user.id) == []
     assert {:ok, %AccessKey{arrived_by: :login}} = enrol(code)
   end
 
-  test "each kind works, is listed and is counted under its own state of the feature",
-       %{scope: scope} do
-    switch(:off)
-    %{access_key: page} = member_key_fixture(scope)
-    assert works?(page)
-    assert ids(AccessKeys.list_member_keys(scope)) == [page.id]
+  test "a key that no log-in made is never verified, listed or counted", %{scope: scope} do
+    %{access_key: page} = old_member_key_fixture(scope)
     admin = instance_admin_scope()
-    assert scope.user.id in AccessKeys.member_key_holders(admin)
-
-    switch(:on)
     refute works?(page)
     assert AccessKeys.list_member_keys(scope) == []
     refute scope.user.id in AccessKeys.member_key_holders(admin)
+
+    # Nor does it take the name of a computer.
     %{access_key: login} = login_key_fixture(scope)
+    assert login.label == page.label
+    assert login.node_id == page.node_id
     assert works?(login)
     assert ids(AccessKeys.list_member_keys(scope)) == [login.id]
     assert scope.user.id in AccessKeys.member_key_holders(admin)
-
-    switch(:off)
-    assert works?(page)
-    refute works?(login)
-    assert ids(AccessKeys.list_member_keys(scope)) == [page.id]
-
-    switch(:on)
     refute works?(page)
-    assert works?(login)
   end
 
-  test "the limit and the free names count one kind alone", %{scope: scope} do
-    switch(:off)
+  test "the limit counts the keys of a log-in alone", %{scope: scope} do
+    old_member_key_fixture(scope)
     limit = AccessKeys.member_key_limit()
-    for _n <- 1..limit, do: member_key_fixture(scope, %{"label_hint" => "laptop"})
-
-    switch(:on)
     assert %{access_key: %{label: "laptop"}} = login_key_fixture(scope)
     assert %{access_key: %{label: second}} = login_key_fixture(scope)
     refute second == "laptop"
@@ -180,11 +152,9 @@ defmodule Apiary.LoginKeysTest do
     assert {:error, _cancelled} = enrol(code)
   end
 
-  test "the revocation of every key of an account ends both kinds, whatever the feature",
+  test "the revocation of every key of an account ends those that no log-in made too",
        %{scope: scope} do
-    switch(:off)
-    %{access_key: page} = member_key_fixture(scope)
-    switch(:on)
+    %{access_key: page} = old_member_key_fixture(scope)
     %{access_key: login} = login_key_fixture(scope)
 
     recorder = recorder(scope)
@@ -192,20 +162,17 @@ defmodule Apiary.LoginKeysTest do
     assert Enum.sort(revoked) == Enum.sort([page.key_id, login.key_id])
   end
 
-  test "the revocation of a log-in's keys leaves the others", %{scope: scope} do
-    switch(:off)
-    %{access_key: page} = member_key_fixture(scope)
-    {:ok, _row, code} = AccessKeys.create_member_code(scope)
-    switch(:on)
+  test "the revocation of a log-in's keys ends their codes, and leaves the other keys",
+       %{scope: scope} do
+    %{access_key: page} = old_member_key_fixture(scope)
     %{access_key: login} = login_key_fixture(scope)
-    switch(:off)
-
+    {:ok, code} = login_code(scope)
     recorder = recorder(scope)
 
     assert {:ok, [login.key_id]} ==
              Repo.transact(fn -> AccessKeys.revoke_login_keys(recorder, scope.user) end)
 
-    assert works?(page)
-    assert {:ok, %AccessKey{}} = enrol(code)
+    assert %AccessKey{revoked_at: nil} = Repo.get!(AccessKey, page.id)
+    assert {:error, _cancelled} = enrol(code)
   end
 end

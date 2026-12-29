@@ -66,6 +66,8 @@ defmodule Apiary.Runs.ListFacts do
       run before it, or by a send of the review comments, by who commented or sent them;
     * `{:explore_again, person, stage}`, a run queued by Explore again, by who asked, with
       the name of its stage, nil for a run in none;
+    * `{:member, person}`, any other run the stage runner placed that a member has or had
+      in place of a machine, by that member, nil once their account is deleted;
     * `:process`, any other run the stage runner placed.
 
   `person` is the account id of the event's person; an event of the instance or an
@@ -75,6 +77,7 @@ defmodule Apiary.Runs.ListFacts do
           :direct
           | :image_requeue
           | :process
+          | {:member, Ecto.UUID.t() | nil}
           | {:test_run | :taken_in | :taken_in_again, Ecto.UUID.t()}
           | {:explore_again, Ecto.UUID.t(), String.t() | nil}
           | {:answers | :comment, pos_integer, pos_integer, Ecto.UUID.t()}
@@ -97,6 +100,8 @@ defmodule Apiary.Runs.ListFacts do
           on: true,
           select_merge: %{
             run_id: r.id,
+            member_id: r.member_id,
+            member_since: r.member_since,
             dispatch_run_id: d.id,
             step: d.step,
             take_in: d.take_in,
@@ -394,7 +399,7 @@ defmodule Apiary.Runs.ListFacts do
   # type). The first rule that holds decides, in this order: a run of no queue; a
   # prebuild, of which no record says; a run queued again after a missing image; a test
   # work item's run; the run a take in queued; a run after answers; a run of Explore
-  # again; a run the stage runner placed.
+  # again; a run the stage runner placed, a member's or a machine's.
   defp started_by(%{dispatch_run_id: nil}, _stages, _events), do: :direct
 
   defp started_by(row, stages, events) do
@@ -417,6 +422,9 @@ defmodule Apiary.Runs.ListFacts do
       again = find(events, :explore_again, row.take_in, row.attempt) ->
         with {:explore_again, id} <- person(:explore_again, again),
              do: {:explore_again, id, stage_name(row, stages)}
+
+      row.stage_id && row.member_since ->
+        {:member, row.member_id}
 
       row.stage_id ->
         :process

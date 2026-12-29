@@ -47,6 +47,7 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   alias Apiary.Findings
   alias Apiary.Harnesses.RunHarness
   alias Apiary.Lingo.Domain
+  alias Apiary.Runs.Run
   alias ApiaryWeb.Contract.RunApi.Boundary
 
   @wire_version 1
@@ -71,8 +72,7 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
 
     with {:ok, inputs} <- explore do
       status = Boundary.status(work_item, dispatch_run)
-      stage = get(status, :stage)
-      stage_id = stage_value(stage, :id)
+      stage_id = stage_value(get(status, :stage), :id)
       # The process document of the run's version, read once for the stage's slug and
       # lock; nil for a work item in no stage.
       document = if stage_id, do: Boundary.process_document(work_item, dispatch_run)
@@ -96,16 +96,7 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
               {"round", Boundary.round(dispatch_run)},
               {"can_return", Boundary.can_return?(work_item, dispatch_run)}
             ])},
-           {"stage",
-            object([
-              {"id", stage_id || Boundary.stage_id(dispatch_run)},
-              {"name", stage_value(stage, :name)},
-              {"slug", slug(document, stage_id)},
-              {"round", get(status, :round)},
-              {"rounds", get(status, :rounds)},
-              {"state", text(get(status, :state))},
-              {"criteria_locked", Boundary.criteria_locked?(document, stage_id)}
-            ])},
+           {"stage", stage(status, document, Boundary.stage_id(dispatch_run))},
            {"inputs", Enum.map(Boundary.inputs(work_item, dispatch_run) || [], &input/1)},
            {"outputs", Enum.map(get(status, :outputs) || [], &output/1)},
            {"verdict", verdict(List.first(verdicts))},
@@ -126,10 +117,29 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
     end
   end
 
+  # The stage of `status` (`Apiary.Stages.status/4`), read in the process document
+  # `document`; `placed` is the id for a work item whose status names no stage.
+  @spec stage(map | nil, map | nil, String.t() | nil) :: Jason.OrderedObject.t()
+  def stage(status, document, placed \\ nil) do
+    stage = get(status, :stage)
+    stage_id = stage_value(stage, :id)
+
+    object([
+      {"id", stage_id || placed},
+      {"name", stage_value(stage, :name)},
+      {"slug", slug(document, stage_id)},
+      {"round", get(status, :round)},
+      {"rounds", get(status, :rounds)},
+      {"state", text(get(status, :state))},
+      {"criteria_locked", Boundary.criteria_locked?(document, stage_id)}
+    ])
+  end
+
   # The commits the work item's earlier runs reported pushing, in the order of the run's
   # number and then the order the run reported them, each with the collection of the
   # reporting run's target; `[]` for none.
-  defp pushed_commits(entries) do
+  @spec pushed_commits([map]) :: [Jason.OrderedObject.t()]
+  def pushed_commits(entries) do
     Enum.map(entries, fn entry ->
       object([
         {"collection", entry.collection},
@@ -532,14 +542,24 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
     end
   end
 
-  @spec next_session({:session, map} | :end) :: Jason.OrderedObject.t()
-  def next_session(:end), do: Jason.OrderedObject.new([{"next", "end"}])
+  # What a session on a machine has and the session of a run that a member has does not: it
+  # runs on the member's program and model, with no time limit.
+  @machine_only ~w(model_choice model_provider_credential_name time_limit_minutes)a
 
-  def next_session({:session, next}) do
+  # The answer to a next-session request, of `run` when given.
+  @spec next_session({:session, map} | :end, Run.t() | nil) :: Jason.OrderedObject.t()
+  def next_session(next, run \\ nil)
+
+  def next_session(:end, _run), do: Jason.OrderedObject.new([{"next", "end"}])
+
+  def next_session({:session, next}, run) do
+    left_out = if run && Run.member?(run), do: @machine_only, else: []
+
     members =
       for key <-
             ~w(session workflow model_choice model_provider_credential_name time_limit_minutes
                     type_settings inputs)a,
+          key not in left_out,
           (value = Map.fetch!(next, key)) != nil,
           do: {Atom.to_string(key), value}
 
@@ -632,7 +652,10 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
     ])
   end
 
-  defp finding(finding) do
+  @doc false
+  # finding/1 is a finding in the form of the findings of a run (`findings/2`).
+  @spec finding(Apiary.Findings.Finding.t()) :: Jason.OrderedObject.t()
+  def finding(finding) do
     object([
       {"id", Apiary.Findings.Finding.id(finding)},
       {"target", Apiary.Runs.Target.document(finding.target)},

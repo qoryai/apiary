@@ -47,6 +47,76 @@ defmodule Apiary.Runs.SchemaTest do
     end
   end
 
+  describe "a run that a member has" do
+    defp member_attrs(scope) do
+      %{
+        state: "running",
+        started_at: DateTime.utc_now(),
+        member_id: scope.user.id,
+        member_since: DateTime.utc_now(),
+        member_program: "claude"
+      }
+    end
+
+    defp set!(run, assignments, params \\ []) do
+      Repo.query!("UPDATE runs SET #{assignments} WHERE id = $1", [
+        Ecto.UUID.dump!(run.id) | params
+      ])
+    end
+
+    test "has when they took it and the program, all three or none" do
+      %{scope: scope} = sign_up_fixture()
+      run = run_fixture(scope, member_attrs(scope))
+      member = Ecto.UUID.dump!(scope.user.id)
+
+      for {assignments, params} <- [
+            {"member_since = NULL", []},
+            {"member_program = NULL", []},
+            {"member_program = ''", []}
+          ] do
+        assert_raise Postgrex.Error, ~r/runs_member_check/, fn ->
+          set!(run, assignments, params)
+        end
+      end
+
+      assert_raise Postgrex.Error, ~r/runs_member_check/, fn ->
+        set!(run_fixture(scope), "member_id = $2", [member])
+      end
+
+      # The account's row is gone.
+      assert %{num_rows: 1} = set!(run, "member_id = NULL")
+    end
+
+    test "counts as registered, as a run that a claim registered does" do
+      %{scope: scope} = sign_up_fixture()
+      run = run_fixture(scope, member_attrs(scope))
+      waiting = run_fixture(scope)
+
+      assert Run.member?(run) and Run.registered?(run)
+      refute Run.member?(waiting) or Run.registered?(waiting)
+      assert [%Run{id: id}] = Repo.all(Run.registered())
+      assert id == run.id
+    end
+
+    test "has nothing of a machine's run" do
+      %{scope: scope} = sign_up_fixture()
+      node = Apiary.NodesFixtures.pool_fixture(scope)
+      run = run_fixture(scope, member_attrs(scope))
+
+      for {assignments, params} <- [
+            {"node_id = $2", [Ecto.UUID.dump!(node.id)]},
+            {"registered_at = now(), registration_labels = '{}', registration_about = '{}', " <>
+               "registration_digest = $2, registration_interval_seconds = 30, " <>
+               "registration_answer_digest = 'sha256:0'", [:binary.copy(<<0>>, 32)]},
+            {"backstop_at = now()", []}
+          ] do
+        assert_raise Postgrex.Error, ~r/runs_member_check/, fn ->
+          set!(run, assignments, params)
+        end
+      end
+    end
+  end
+
   test "the subject is unique within a workspace, and free in another" do
     %{scope: scope} = sign_up_fixture()
     %{scope: other} = sign_up_fixture()

@@ -12,9 +12,12 @@ defmodule ApiaryWeb.Contract.RawBody do
   `POST /.well-known/qory-enrolment`, and a member key's `POST /v1/variables/<name>` and
   `POST /v1/variables/<name>/unset`, whatever the content type, this plug reads the body
   itself, keeps it in `conn.assigns[:raw_body]` and leaves the body parameters empty; the
-  endpoint skips `Plug.Parsers` for such a request. Signed paths of other contracts, which
-  this documentation does not name, are read the same way where the instance serves them,
-  or where the request carries a signature. Every other request passes untouched.
+  endpoint skips `Plug.Parsers` for such a request. So are the bodies of the log-in from
+  the terminal read, `POST /v1/login` and `POST /v1/login/code`, where the feature `secrets`
+  is on, so that no password or code reaches the parameters: at most `max_bytes(:login)`,
+  8 KiB. Signed paths of other contracts, which this documentation does not name, are read
+  the same way where the instance serves them, or where the request carries a signature.
+  Every other request passes untouched.
 
   At most `max_bytes/0` of a delivery are read, 2 MiB, `max_bytes(:registration)` of a
   registration, 64 KiB, `max_bytes(:attach)` of an attach, 64 KiB, `max_bytes(:outcome)`
@@ -113,13 +116,23 @@ defmodule ApiaryWeb.Contract.RawBody do
   # most 32 MiB, base64 JSON
   # (`ApiaryWeb.Contract.RunApi.Body.max_bytes(:push)`), read the same way where the
   # feature is on or where the request has a signature. Past the first 64 KiB, only for
-  # the key id of an active gateway key.
+  # the key id of an active gateway key, or of the active member key of a log-in from the
+  # terminal, whose person has the run.
   @run_api_max_bytes 32 * 1024 * 1024
   # The log-in from the terminal, `POST /v1/login` and `POST /v1/login/code`, of the
-  # feature `member_sessions`: at most 8 KiB, the member contract's limit, read where the
+  # feature `secrets`: at most 8 KiB, the member contract's limit, read where the
   # feature is on, so no password or code reaches the request's parameters.
   @login_max_bytes 8 * 1024
+  # A member's calls about a work item from the terminal, `POST /v1/work-items/take`, and
+  # `/decide` and `/hand-back` under `/v1/work-items/<work_item_id>`, of the feature
+  # `workflow_model`: at most 1 MiB, the integration contract's limit, read where the
+  # feature is on. Past the first 64 KiB, only for the key id of a key that a log-in from
+  # the terminal made. The end of a run that the member has, `POST /v1/runs/<run_id>/end`,
+  # has an outcome's limit.
+  @member_work_items_max_bytes 1024 * 1024
   @unauthenticated_max_bytes 64 * 1024
+  # The run API's bodies are read on for a key that a log-in from the terminal made, too
+  # (`member_key?/1`).
   @run_api_actions ["artifacts", "verdict", "pushed-commits", "findings", "next-session"]
   @events_path ["v1", "events"]
   @registration_path ["v1", "runs"]
@@ -129,7 +142,8 @@ defmodule ApiaryWeb.Contract.RawBody do
   The largest body that is accepted, in bytes: of a delivery (`max_bytes/0`), of a
   registration (`max_bytes(:registration)`), of an attach (`max_bytes(:attach)`), of an
   outcome (`max_bytes(:outcome)`), of a report of a run's model keys
-  (`max_bytes(:model_keys)`), of an enrolment (`max_bytes(:enrolment)`), of a set or an
+  (`max_bytes(:model_keys)`), of an enrolment (`max_bytes(:enrolment)`), of a log-in
+  from the terminal (`max_bytes(:login)`), of a set or an
   unset of a variable (`max_bytes(:member)`), or of a run's push or verdict
   (`max_bytes(:run_api)`); of the last two, at most `max_bytes(:unauthenticated)` are read
   before the key id is looked up.
@@ -168,13 +182,23 @@ defmodule ApiaryWeb.Contract.RawBody do
           else: conn
 
       :login ->
-        if Apiary.Features.on?(:member_sessions),
+        if Apiary.Features.on?(:secrets),
           do: keep(conn, @login_max_bytes),
+          else: conn
+
+      :member_work_items ->
+        if Apiary.Features.on?(:workflow_model),
+          do: keep_of_a_key(conn, @member_work_items_max_bytes, &member_key?/1),
+          else: conn
+
+      :member_run_end ->
+        if Apiary.Features.on?(:workflow_model),
+          do: keep(conn, @outcome_max_bytes),
           else: conn
 
       :run_api ->
         if run_api_served?(conn),
-          do: keep_of_a_key(conn, @run_api_max_bytes, &gateway_key?/1),
+          do: keep_of_a_key(conn, @run_api_max_bytes, &(gateway_key?(&1) or member_key?(&1))),
           else: conn
 
       endpoint ->
@@ -204,6 +228,7 @@ defmodule ApiaryWeb.Contract.RawBody do
       path when path in @adapter_three_paths -> :adapter
       ["v1", "variables", _name] -> :member
       ["v1", "login", "code"] -> :login
+      ["v1", "work-items", "take"] -> :member_work_items
       _other -> nil
     end
   end
@@ -211,6 +236,7 @@ defmodule ApiaryWeb.Contract.RawBody do
   defp kept([_, _, _, _] = path_info) do
     case Enum.map(path_info, &decode/1) do
       path when path in @adapter_four_paths -> :adapter
+      ["v1", "work-items", _id, act] when act in ["decide", "hand-back"] -> :member_work_items
       path -> of_a_run(path)
     end
   end
@@ -221,6 +247,7 @@ defmodule ApiaryWeb.Contract.RawBody do
   defp of_a_run(["v1", "runs", _run_id, "attach"]), do: :attach
   defp of_a_run(["v1", "runs", _run_id, "outcome"]), do: :outcome
   defp of_a_run(["v1", "runs", _run_id, "model-keys"]), do: :model_keys
+  defp of_a_run(["v1", "runs", _run_id, "end"]), do: :member_run_end
   defp of_a_run(["v1", "runs", _run_id, action]) when action in @run_api_actions, do: :run_api
 
   defp of_a_run(["v1", "dispatches", _dispatch_id, action]) when action in @dispatch_actions,

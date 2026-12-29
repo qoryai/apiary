@@ -333,6 +333,15 @@ defmodule ApiaryWeb.RunComponents do
   # exit said.
   defp given_words(%{reason: "run_ended_at_issuer"}), do: gettext("stopped, no outcome given")
 
+  # The run of a member who handed the work item back ends with the reason of the next
+  # clause.
+  defp given_words(%{reason: "released", member_since: %DateTime{}}), do: gettext("handed back")
+
+  # The run of a member whose work item another person freed (`Apiary.Runs.Run.freed?/1`),
+  # by that person's name, which the page set.
+  defp given_words(%{reason: nil, freed_by: name}) when is_binary(name),
+    do: gettext("freed by %{person}", person: name)
+
   # A run its starter released after a workspace's queue handed it over, which Qory
   # recorded as cancelled with the reason `released`, no outcome given
   # (`Apiary.Runs.Fold.settle/1`), reads "the starter released it". An outcome after it
@@ -628,7 +637,10 @@ defmodule ApiaryWeb.RunComponents do
   the workspace first heard of it; a run that announced no valid interval is held to 30
   seconds.
   """
+  # A run that a member has (`Apiary.Runs.Run.member?/1`) sends nothing, and is never quiet.
   def quiet_for(run, now \\ DateTime.utc_now())
+
+  def quiet_for(%{member_since: %DateTime{}}, _now), do: nil
 
   def quiet_for(%{state: "running"} = run, now) do
     case heard_at(run) do
@@ -664,6 +676,9 @@ defmodule ApiaryWeb.RunComponents do
   before the first heartbeat, zero at the moment the workspace first heard of the run.
   Never Forager's `started_at`: its clock may be anywhere.
   """
+  # A run that a member has counts from the take, as nothing reports a heartbeat for it.
+  def elapsed(%{member_since: %DateTime{} = at}), do: {0, at}
+
   def elapsed(%{last_heartbeat_at: %DateTime{} = at, elapsed_seconds: seconds})
       when is_integer(seconds),
       do: {seconds, at}
@@ -2461,7 +2476,7 @@ defmodule ApiaryWeb.RunComponents do
         stage: facts[:stage],
         work_item: facts[:work_item],
         starts: facts[:starts],
-        started_by: started_by_words(facts[:started_by], assigns.people)
+        started_by: row_started_by(facts[:started_by], assigns.people, assigns.scope.user)
       )
 
     ~H"""
@@ -2637,6 +2652,15 @@ defmodule ApiaryWeb.RunComponents do
     """
   end
 
+  # How a row's run started, for the list's reader: the run of a member has that member,
+  # "With sam", or "With you" where that is the reader.
+  defp row_started_by({:member, id}, people, reader) do
+    member = %{name: person(people, id), you: reader != nil and reader.id == id}
+    ApiaryWeb.PreparationComponents.with_member(member)
+  end
+
+  defp row_started_by(started_by, people, _reader), do: started_by_words(started_by, people)
+
   # The stage under a run's workflow: its name, and its round inside a loop.
   defp stage_words(%{name: name, round: round}) when is_integer(round),
     do: gettext("%{stage} · round %{round}", stage: name, round: round)
@@ -2647,7 +2671,8 @@ defmodule ApiaryWeb.RunComponents do
   How a run started, as the runs list says it (`Apiary.Runs.list_facts/2`'s
   `started_by`), each person by `people`, the names by account id
   (`ApiaryWeb.People.accounts/1`), in their short form; "Former member" for an account no
-  longer there. nil where no record says.
+  longer there. nil where no record says, and for the run of a member, which the list
+  names for its reader (`row_started_by/3`).
   """
   @spec started_by_words(term, map) :: String.t() | nil
   def started_by_words(:direct, _people), do: gettext("qory run on a machine")
@@ -2688,6 +2713,7 @@ defmodule ApiaryWeb.RunComponents do
 
   def started_by_words(_none, _people), do: nil
 
+  defp person(_people, nil), do: ApiaryWeb.People.former_member()
   defp person(people, id), do: people |> ApiaryWeb.People.account(id) |> ApiaryWeb.People.short()
 
   attr :scope, :map, required: true
@@ -2838,7 +2864,8 @@ defmodule ApiaryWeb.RunComponents do
 
   attr :preview, :map,
     default: nil,
-    doc: "%{run:, log?:, transcript:, results:, lines:, denials:, quiet:}"
+    doc:
+      "%{run:, log?:, transcript:, results:, lines:, denials:, quiet:}, and for a run that a member has or had, `with:`, their name, and `process:`, its process version's number"
 
   attr :shared, :any, default: nil
 
@@ -2876,12 +2903,13 @@ defmodule ApiaryWeb.RunComponents do
         </div>
         <h2 class="q-pv-t"><.run_name run={@preview.run} /></h2>
         <p class="q-pv-m">
-          <.run_target run={@preview.run} shared={@shared} />
+          <span :if={@preview[:with]}>{ApiaryWeb.PreparationComponents.with_member(@preview.with)}</span>
+          <.run_target :if={!@preview[:with]} run={@preview.run} shared={@shared} />
           <span :if={@preview.run.runtime}>
             <.external_text text={@preview.run.runtime} />
             <.external_text text={@preview.run.runtime_version} />
           </span>
-          <.ran_on run={@preview.run} class="font-mono text-[12px]" />
+          <.ran_on :if={!@preview[:with]} run={@preview.run} class="font-mono text-[12px]" />
           <span :if={shown_run_title(@preview.run)}>
             <.external_text text={shown_run_title(@preview.run)} />
           </span>
@@ -2915,8 +2943,15 @@ defmodule ApiaryWeb.RunComponents do
               )}
             </span>
           </dd>
-          <dt :if={key_label(@scope, @preview.run)}>{gettext("Access key")}</dt>
-          <dd :if={key_label(@scope, @preview.run)} class="font-mono text-[12px]">
+          <dt :if={@preview[:process]}>{gettext("Process")}</dt>
+          <dd :if={@preview[:process]}>
+            {gettext("Version %{version}", version: Format.number(@preview.process))}
+          </dd>
+          <dt :if={!@preview[:with] && key_label(@scope, @preview.run)}>{gettext("Access key")}</dt>
+          <dd
+            :if={!@preview[:with] && key_label(@scope, @preview.run)}
+            class="font-mono text-[12px]"
+          >
             {key_label(@scope, @preview.run)}
           </dd>
           <dt :if={@preview.run.node_id}>{gettext("Machine or pool")}</dt>

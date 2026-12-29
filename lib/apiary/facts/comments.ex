@@ -224,15 +224,39 @@ defmodule Apiary.Facts.Comments do
   end
 
   @doc """
-  Moves the comments that went with the run `ended` to `next`, the run queued in its place
-  as `ended` ended before a session of it read them
-  (`Apiary.Dispatches.requeue_for_image/1`).
+  Moves the comments that a member started the run `ended` with to `next`, the run queued
+  in its place (`Apiary.Dispatches.requeue_for_image/1` and `requeue_for_hand_back/1`, and
+  `Apiary.Facts.Starter.taken_over/1`). A comment that `ended` read with no act of a
+  member stays with it (`read_by/3`).
   """
   @spec go_on(DispatchRun.t(), DispatchRun.t()) :: :ok
   def go_on(%DispatchRun{id: ended_id}, %DispatchRun{id: next_id}) do
     Repo.update_all(
-      from(f in Fact, where: f.kind == @kind and f.acted_dispatch_run_id == ^ended_id),
+      from(f in Fact,
+        where: f.kind == @kind and f.acted_dispatch_run_id == ^ended_id,
+        where: not is_nil(f.acted_at)
+      ),
       set: [acted_dispatch_run_id: next_id]
+    )
+
+    :ok
+  end
+
+  @doc """
+  Makes the comments of `work_item` that a member started the run `ended` with on a change
+  request linked to it wait for a run again (`waiting/1`): no run was queued in its place.
+  """
+  @spec wait_again(WorkItem.t(), DispatchRun.t()) :: :ok
+  def wait_again(%WorkItem{id: id} = work_item, %DispatchRun{id: ended_id}) do
+    linked = from c in not_owned(work_item), where: c.origin == :seen, select: c.id
+
+    Repo.update_all(
+      from(f in Fact,
+        where: f.kind == @kind and f.acted_dispatch_run_id == ^ended_id,
+        where: f.acted_work_item_id == ^id and not is_nil(f.acted_at),
+        where: f.change_request_id in subquery(linked)
+      ),
+      set: [acted_dispatch_run_id: nil]
     )
 
     :ok

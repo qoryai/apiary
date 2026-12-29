@@ -513,6 +513,8 @@ defmodule Apiary.FindingsTest do
               Findings.refusal_lines(count, "Build") ==
                 ["Write a comment and click Send. #{words}", rule]
             )
+
+      assert Findings.open_lines(2, "Build") == ["2 blocking findings are open.", rule]
     end
 
     test "gate/2 refuses a stage with an open blocking finding, and only that stage", ctx do

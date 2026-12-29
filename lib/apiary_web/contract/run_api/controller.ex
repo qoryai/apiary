@@ -6,15 +6,25 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   # findings, under `/v1/runs/<run_id>/`, as the run's gateway sends them. With the
   # feature `workflow_model`; docs/contract/run-api.md is the contract.
   #
-  # Each request comes through the run endpoint's pipeline (`:contract_registration`):
+  # Each request comes through the run API's pipeline (`:contract_run_api`):
   # `ApiaryWeb.Contract.SignedRequest` verifies it under the gateway's access key, in the
   # contract's order of refusals, spends the run endpoint's bucket of the key's rate limit
-  # and signs every answer to a verified request. Then, in order:
+  # and signs every answer to a verified request.
+  #
+  # A run that a member has in a program on their computer has no gateway: the same requests
+  # come signed with the member key of that person's log-in from the terminal, and are
+  # answered as below. A POST then has its `time` in the query, as its body has none: with
+  # none, or one that is no whole number of seconds, it is `400` `invalid_request`; more
+  # than 300 seconds from the contract's clock, or sent again, an unsigned `401`
+  # (`ApiaryWeb.Contract.MemberRequest`).
+  #
+  # Then, in order:
   #
   #   1. where the instance does not have `workflow_model`, `404` with the error page,
   #      signed: the same body and type as a path the router does not know; for a
   #      next-session request, `404` `not_found`;
-  #   2. a run whose gateway is not the key's (`ApiaryWeb.Contract.RunApi.Run`) is `404`
+  #   2. a run whose gateway is not the key's, or, for a member key, that its person does
+  #      not have (`ApiaryWeb.Contract.RunApi.Run`) is `404`
   #      `not_found`, and so is, for a file, a version id or a filename the run's
   #      work item does not have: another run's version, another work item's and an
   #      unknown one get the same answer;
@@ -58,9 +68,10 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   #      withdrawal `409` `already_withdrawn`, then a `decision` as for a push, `422`
   #      `unknown_decision`.
   #
-  # A file is sent from the store, with `send_file` or in chunks, and signed over the
-  # SHA-256 Qory Apiary computed from its bytes when it stored them. It is served as a
-  # download (`Content-Disposition: attachment`) with
+  # A file (`ApiaryWeb.Contract.RunApi.FileAnswer`) is sent from the store, with
+  # `send_file` or in chunks, and signed over the SHA-256 Qory Apiary computed from its
+  # bytes when it stored them. It is served as a download
+  # (`Content-Disposition: attachment`) with
   # `X-Content-Type-Options: nosniff` and the directive `sandbox` added to its
   # `Content-Security-Policy`, and HTML, SVG, XML and script types as
   # `application/octet-stream`, so no artifact is shown inline from Qory Apiary's origin.
@@ -80,18 +91,14 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   alias Apiary.Findings
   alias Apiary.Findings.Finding
   alias Apiary.Processes
-  alias Apiary.PublicId
   alias Apiary.Runs.{PushedCommit, Target}
-  alias ApiaryWeb.Contract.Configuration
-  alias ApiaryWeb.Contract.RunApi.{Body, Boundary, FindingsBody, Run, Wire}
+  alias ApiaryWeb.Contract.{Configuration, MemberRequest}
+  alias ApiaryWeb.Contract.RunApi.{Body, Boundary, FileAnswer, FindingsBody, Run, Wire}
 
   # The message of a next-session request outside the run contract.
   @next_session_body "Send session, state and reason as the run contract's next-session request has them."
 
-  # Types a browser could run as a page or a script: served as plain bytes.
-  @unsafe_type ~r/html|xml|svg|javascript|ecmascript/i
-  @content_type ~r/\A[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}(; charset=utf-8)?\z/
-
+  plug :member_time
   plug :workflow_model
 
   @doc false
@@ -149,16 +156,8 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
 
   def file(conn, %{"run_id" => run_id, "version_id" => version_id, "filename" => filename}) do
     with {:ok, run} <- run(conn, run_id),
-         {:ok, version} <- version(run.work_item, version_id),
-         {:ok, file} <- file_of(version, filename),
-         {:ok, source} <- opened(file) do
-      conn
-      |> put_resp_header("content-disposition", disposition(filename))
-      |> put_resp_header("x-content-type-options", "nosniff")
-      |> put_resp_header("content-security-policy", sandboxed(conn))
-      |> put_resp_content_type(served_type(field(file, :content_type)), nil)
-      |> put_private(:qory_body_sha256, field(file, :sha256))
-      |> send_stored(source)
+         %Plug.Conn{} = sent <- FileAnswer.serve(conn, run.work_item, version_id, filename) do
+      sent
     else
       {:error, :not_found} -> error(conn, 404, "not_found")
       {:error, :unreadable} -> error(conn, 503, "unavailable")
@@ -423,23 +422,17 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   # ended is `409` `run_ended`, a run whose access is not `write` `409` `not_writable`
   # (`Apiary.Runs.Cancel.pushes?/2`), then the body (`400` `invalid_request`), then
   # `Apiary.Runs.PushedCommit.record/3`, which reads the run of the queue again under the
-  # work item's lock and refuses a run with no target with `409` `not_writable`. A cancel
-  # that a member requested does not refuse the report.
+  # work item's lock and refuses a run with no target with `409` `not_writable`, and a
+  # member's report of a place that their run does not hold with `400` `invalid_request`. A
+  # cancel that a member requested does not refuse the report.
   def pushed_commits(conn, %{"run_id" => run_id}) do
     with {:ok, run} <- run(conn, run_id),
          :ok <- reporting(run),
          :ok <- writable(run),
-         {:ok, repositories} <- reported_commits(conn, run.work_item.workspace),
+         {:ok, repositories} <-
+           reported_commits(conn, run.work_item.workspace, Apiary.Runs.Run.member?(run.run)),
          :ok <- PushedCommit.record(run.work_item, run.run, repositories) do
-      send_resp(
-        put_resp_header(
-          conn,
-          "x-qory-configuration",
-          Configuration.digest(conn.assigns.access_key)
-        ),
-        204,
-        ""
-      )
+      conn |> with_configuration() |> send_resp(204, "")
     else
       {:error, :not_writable} ->
         error(conn, 409, "not_writable",
@@ -453,6 +446,13 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
             "Start a new run to record pushed commits. This run ended, so it records no more commits."
         )
 
+      {:error, {:not_held, index}} ->
+        error(conn, 400, "invalid_request",
+          names: ["repositories[#{index}].write_path"],
+          message:
+            "Report only the places that this run writes: its write_place, or the write_path of one of its change requests."
+        )
+
       error ->
         write_error(conn, error)
     end
@@ -462,9 +462,9 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
 
   # The body of a report of pushed commits, or its refusal with a message in the words of
   # the run's workspace.
-  defp reported_commits(conn, workspace) do
+  defp reported_commits(conn, workspace, member?) do
     with {:error, :invalid_request, member} <-
-           Body.pushed_commits(conn.assigns.raw_body, workspace) do
+           Body.pushed_commits(conn.assigns.raw_body, workspace, member?) do
       message =
         ApiaryWeb.Lingo.with_locale(%Scope{workspace: workspace}, fn ->
           gettext(
@@ -499,7 +499,7 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
     with {:ok, run} <- run(conn, run_id),
          {:ok, report} <- session_report(run, conn.assigns.raw_body),
          {:ok, next} <- stepped(run, Apiary.Stages.next_session(run.dispatch_run, report)) do
-      answer(conn, 200, Wire.next_session(next))
+      answer(conn, 200, Wire.next_session(next, run.run))
     else
       {:error, {:unformed, cause}} ->
         error(conn, 409, "run_ended", message: unformed_message(cause))
@@ -598,15 +598,6 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
       else: {:error, :not_writable}
   end
 
-  # The policy `ApiaryWeb.ContentSecurityPolicy` set for the answer, with the directive
-  # `sandbox` added.
-  defp sandboxed(conn) do
-    case get_resp_header(conn, "content-security-policy") do
-      [policy | _rest] -> policy <> "; sandbox"
-      [] -> "sandbox"
-    end
-  end
-
   # The verdict's file, as the schema of the type `verdict` takes it: `points`, `track` and
   # `stage` only where the body has them, which the schema then checks.
   defp verdict_json(%{verdict: verdict} = body) do
@@ -624,6 +615,21 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
 
     Jason.encode!(Jason.OrderedObject.new(members))
   end
+
+  ## A member's request
+
+  defp member_time(
+         %Plug.Conn{method: "POST", assigns: %{access_key: %{node: %{kind: :member}}}} = conn,
+         _opts
+       ) do
+    case MemberRequest.accept_query(conn) do
+      :ok -> conn
+      :unauthorized -> conn |> error(401, "unauthorized") |> halt()
+      :no_time -> conn |> error(400, "invalid_request", names: ["time"]) |> halt()
+    end
+  end
+
+  defp member_time(conn, _opts), do: conn
 
   ## The feature
 
@@ -681,62 +687,12 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
 
   ## Versions and files
 
-  # The version `version_id` (`av_...`), of the run's work item and only there: a version
-  # of another work item is not found, as an unknown or malformed id is.
-  # `Apiary.Artifacts.get_version!/1` checks no work item, so the version's artifact is
-  # compared with the run's work item here.
-  defp version(work_item, version_id) do
-    with true <- PublicId.valid?("av", version_id),
-         version = Boundary.get_version!(version_id),
-         %{work_item_id: work_item_id} when work_item_id == work_item.id <-
-           field(version, :artifact) do
-      {:ok, version}
-    else
-      _other -> {:error, :not_found}
-    end
-  rescue
-    Ecto.NoResultsError -> {:error, :not_found}
-  end
-
-  # The file of `version` whose filename is exactly `filename`: the name is compared, never
-  # used as a path.
-  defp file_of(version, filename) do
-    case Enum.find(files(version), &(field(&1, :filename) === filename)) do
-      nil -> {:error, :not_found}
-      file -> {:ok, file}
-    end
-  end
-
   # The files of a version, which every read of `Apiary.Artifacts` loads.
   defp files(version) do
     case field(version, :files) do
       files when is_list(files) -> files
       _not_loaded -> []
     end
-  end
-
-  # The stored copy of a file, a path on disk or a stream of its bytes; one that cannot be
-  # opened is not the run's error.
-  defp opened(file) do
-    case Boundary.open_file(file) do
-      {:ok, path} when is_binary(path) -> {:ok, {:path, path}}
-      {:ok, stream} -> {:ok, {:stream, stream}}
-      _error -> {:error, :unreadable}
-    end
-  end
-
-  # The file sent from the store, never read into one binary: a path with `send_file`, a
-  # stream in chunks. The answer is signed over the stored SHA-256
-  # (`ApiaryWeb.Contract.SignedAnswer`, `conn.private[:qory_body_sha256]`).
-  defp send_stored(conn, {:path, path}), do: send_file(conn, 200, path)
-
-  defp send_stored(conn, {:stream, stream}) do
-    Enum.reduce_while(stream, send_chunked(conn, 200), fn data, conn ->
-      case chunk(conn, data) do
-        {:ok, conn} -> {:cont, conn}
-        {:error, :closed} -> {:halt, conn}
-      end
-    end)
   end
 
   defp read(file) do
@@ -762,22 +718,6 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
 
       {version, content}
     end
-  end
-
-  defp served_type(type) when is_binary(type) do
-    if Regex.match?(@content_type, type) and not Regex.match?(@unsafe_type, type),
-      do: String.downcase(type),
-      else: "application/octet-stream"
-  end
-
-  defp served_type(_type), do: "application/octet-stream"
-
-  # A download under the file's name: an ASCII fallback, and the name itself encoded as
-  # RFC 6266 has it.
-  defp disposition(filename) do
-    fallback = String.replace(filename, ~r/[^A-Za-z0-9._-]/u, "_")
-    encoded = URI.encode(filename, &URI.char_unreserved?/1)
-    ~s(attachment; filename="#{fallback}"; filename*=UTF-8''#{encoded})
   end
 
   ## Pushes
@@ -1360,9 +1300,18 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
 
   defp answer(conn, status, body) do
     conn
-    |> put_resp_header("x-qory-configuration", Configuration.digest(conn.assigns.access_key))
+    |> with_configuration()
     |> put_resp_content_type("application/json")
     |> send_resp(status, Jason.encode_to_iodata!(body))
+  end
+
+  # The digest of the configuration of the gateway that sent the request. A member's program
+  # reads no configuration, so an answer to a member key has none.
+  defp with_configuration(%Plug.Conn{assigns: %{access_key: %{node: %{kind: :member}}}} = conn),
+    do: conn
+
+  defp with_configuration(conn) do
+    put_resp_header(conn, "x-qory-configuration", Configuration.digest(conn.assigns.access_key))
   end
 
   defp error(conn, status, code, members \\ []) do

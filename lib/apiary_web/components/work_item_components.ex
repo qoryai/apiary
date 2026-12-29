@@ -96,6 +96,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   alias ApiaryWeb.BacklogComponents
   alias ApiaryWeb.ChangeRequestComponents
   alias ApiaryWeb.HarnessComponents
+  alias ApiaryWeb.MemberComponents
   alias ApiaryWeb.OutputComponents
   alias ApiaryWeb.PauseWords
   alias ApiaryWeb.RunCancelComponents
@@ -857,6 +858,11 @@ defmodule ApiaryWeb.WorkItemComponents do
     doc:
       "while questions wait or at Confirm, `ApiaryWeb.WorkItemLive.Feedback.column/1`'s; nil for none"
 
+  attr :with_member, :map,
+    default: nil,
+    doc:
+      "who has the work item (`ApiaryWeb.MemberComponents.of/2`), where the card is the stage's one card; nil for none"
+
   def step_card(%{work_item: %{status: status}} = assigns) when status in @ended, do: ~H""
 
   def step_card(assigns) do
@@ -900,6 +906,7 @@ defmodule ApiaryWeb.WorkItemComponents do
           run={@run}
         />
       </div>
+      <MemberComponents.with_line :if={@with_member} member={@with_member} now={@now} />
       <.step_body
         id={@id}
         work_item={@work_item}
@@ -1084,7 +1091,7 @@ defmodule ApiaryWeb.WorkItemComponents do
       no_pool={@no_pool}
       stage={explore_name(@work_item)}
     />
-    <p :if={!@no_pool} id={"#{@id}-run"}><.rich text={@queued} /></p>
+    <p :if={!@no_pool and !member_waits?(@run)} id={"#{@id}-run"}><.rich text={@queued} /></p>
     """
   end
 
@@ -1199,25 +1206,7 @@ defmodule ApiaryWeb.WorkItemComponents do
 
     assigns =
       assign(assigns,
-        line:
-          if(run[:outcome] == :questions,
-            do:
-              rich_ngettext(
-                "%{number} question is still open after %{attempt}, the last attempt of this take in.",
-                "%{number} questions are still open after %{attempt}, the last attempt of this take in.",
-                length(run.questions),
-                number: Format.number(length(run.questions)),
-                attempt:
-                  place_ref(
-                    run,
-                    gettext("attempt %{attempt} of %{of}",
-                      attempt: shown_number(run[:attempt]),
-                      of: Format.number(run.of)
-                    )
-                  )
-              ),
-            else: run[:id] && used_up_line(run, explore_name(assigns.work_item))
-          )
+        line: ended_line(:used_up, run, explore_name(assigns.work_item))
       )
 
     ~H"""
@@ -1250,7 +1239,7 @@ defmodule ApiaryWeb.WorkItemComponents do
 
     assigns =
       assign(assigns,
-        line: no_result_line(status, run, explore_name(assigns.work_item)),
+        line: ended_line(status, run, explore_name(assigns.work_item)),
         next:
           next_run?(run) &&
             gettext("Run %{stage} again starts attempt %{attempt}.",
@@ -1471,6 +1460,37 @@ defmodule ApiaryWeb.WorkItemComponents do
     do: gettext("The agent is writing a reply to the line.")
 
   defp test_line(_assigns), do: nil
+
+  @doc false
+  # explore_line/1 is the step card's line of a work item whose latest run of Explore gave
+  # no result, also at the take in's last run, as plain text; nil for none.
+  @spec explore_line(map) :: String.t() | nil
+  def explore_line(work_item) do
+    %{status: status, run: run} = at_limit(work_item)
+
+    with line when line != nil <- ended_line(status, run, explore_name(work_item)),
+         do: plain_text(line)
+  end
+
+  defp ended_line(:used_up, %{outcome: :questions} = run, _stage) do
+    rich_ngettext(
+      "%{number} question is still open after %{attempt}, the last attempt of this take in.",
+      "%{number} questions are still open after %{attempt}, the last attempt of this take in.",
+      length(run.questions),
+      number: Format.number(length(run.questions)),
+      attempt:
+        place_ref(
+          run,
+          gettext("attempt %{attempt} of %{of}",
+            attempt: shown_number(run[:attempt]),
+            of: Format.number(run.of)
+          )
+        )
+    )
+  end
+
+  defp ended_line(:used_up, run, stage), do: if(run[:id], do: used_up_line(run, stage))
+  defp ended_line(status, run, stage), do: no_result_line(status, run, stage)
 
   # What happened to a run that gave no result, as one sentence with its attempt; none
   # for a run that ended before its handover, which has no page to link.
@@ -3490,14 +3510,17 @@ defmodule ApiaryWeb.WorkItemComponents do
     queued? = queued?(run)
     whose = answers_of(Enum.map(assigns.groups, & &1.answered_by))
 
-    {heading, line} =
+    words = fn queued? ->
       cond do
         run[:sent] == true -> stage_sent_words(stage, run, item, queued?)
         run[:process] != nil -> stage_first_words(run.process, [], item, queued?)
         whose != :none -> stage_answers_words(stage, whose == :you, item, queued?)
         true -> stage_first_words(stage, types, item, queued?)
       end
+    end
 
+    {heading, line} = words.(queued?)
+    line = if member_waits?(run), do: words.(false) |> elem(1), else: line
     back = returned_run(run, whose, assigns.sent_back)
 
     %{
@@ -3534,6 +3557,10 @@ defmodule ApiaryWeb.WorkItemComponents do
     do: gettext("%{stage} is running again, sent back by %{from}.", stage: stage, from: from)
 
   defp queued?(run), do: run[:state] in [nil, :pending]
+
+  # Whether the run waits for the member who has its work item, not for a machine
+  # (`Apiary.Runs.Waiting.starts_all/3`): its line is a running run's, which names none.
+  defp member_waits?(run), do: match?({:member, _name}, run[:starts])
 
   # A stage with no outputs writes nothing the line can list.
   defp stage_first_words(stage, [], item, true) do
@@ -4234,9 +4261,41 @@ defmodule ApiaryWeb.WorkItemComponents do
   # whatever answers the take in has.
   defp explore_wait(assigns) do
     whose = answers_of(Enum.map(assigns.groups, & &1.answered_by))
+    {heading, line} = explore_wait_words(assigns, assigns.status, whose)
 
-    {heading, line} =
-      case {assigns.status, whose} do
+    line =
+      if member_waits?(assigns.run),
+        do: assigns |> explore_wait_words(:running, whose) |> elem(1),
+        else: line
+
+    back = returned_run(assigns.run, whose, assigns.sent_back)
+
+    assigns =
+      assign(assigns,
+        heading:
+          if(back,
+            do: sent_back_heading(assigns.stage, back.stage, assigns.status == :queued),
+            else: heading
+          ),
+        line: if(back, do: nil, else: line),
+        reasons: if(back, do: back.reasons, else: [])
+      )
+
+    ~H"""
+    <div id={@id} class="q-xp-wait">
+      <.icon name="hero-arrow-path" class="q-xp-wait-i size-5" />
+      <div>
+        <p id={"#{@id}-h"}><b><.rich text={place_ref(@run, @heading)} /></b></p>
+        <p :if={@line}><.rich text={@line} /></p>
+        <.wait_findings id={@id} findings={@reasons} />
+      </div>
+    </div>
+    """
+  end
+
+  defp explore_wait_words(assigns, status, whose) do
+    words =
+      case {status, whose} do
         {:queued, _whose} when assigns.test ->
           {gettext("%{stage} is queued.", stage: assigns.stage),
            gettext(
@@ -4286,36 +4345,11 @@ defmodule ApiaryWeb.WorkItemComponents do
            )}
       end
 
-    {heading, line} =
-      if assigns.run[:sent] == true and not assigns.test,
-        do:
-          {sent_heading(assigns.stage, assigns.run, assigns.status == :queued),
-           sent_line(assigns.status, assigns.run, assigns.stage, assigns.item)},
-        else: {heading, line}
-
-    back = returned_run(assigns.run, whose, assigns.sent_back)
-
-    assigns =
-      assign(assigns,
-        heading:
-          if(back,
-            do: sent_back_heading(assigns.stage, back.stage, assigns.status == :queued),
-            else: heading
-          ),
-        line: if(back, do: nil, else: line),
-        reasons: if(back, do: back.reasons, else: [])
-      )
-
-    ~H"""
-    <div id={@id} class="q-xp-wait">
-      <.icon name="hero-arrow-path" class="q-xp-wait-i size-5" />
-      <div>
-        <p id={"#{@id}-h"}><b><.rich text={place_ref(@run, @heading)} /></b></p>
-        <p :if={@line}><.rich text={@line} /></p>
-        <.wait_findings id={@id} findings={@reasons} />
-      </div>
-    </div>
-    """
+    if assigns.run[:sent] == true and not assigns.test,
+      do:
+        {sent_heading(assigns.stage, assigns.run, status == :queued),
+         sent_line(status, assigns.run, assigns.stage, assigns.item)},
+      else: words
   end
 
   defp sent_line(:queued, run, stage, item) do

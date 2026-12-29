@@ -538,6 +538,25 @@ defmodule Apiary.Sources.Backlog do
           is_nil(k.ended_at) and is_nil(i.disconnected_at)
   end
 
+  # named/2 is the tickets of the Backlog of the scope's workspace, in any state, whose key
+  # or whose address is `text`, each with its work item, nil for none; none to a person who
+  # may not read the workspace's work items. A key is not one ticket's alone: two
+  # repositories of one workspace can each have a ticket `#12`.
+  @doc false
+  @spec named(Scope.t(), String.t()) :: [{Item.t(), WorkItem.t() | nil}]
+  def named(%Scope{organisation: %{id: organisation_id}, workspace: workspace} = scope, text)
+      when is_binary(text) do
+    if Access.can?(scope, :"work_item.read", workspace),
+      do:
+        Repo.all(
+          from [item: i, work_item: w] in backlog(organisation_id, workspace.id),
+            where: i.key == ^text or i.url == ^text,
+            order_by: i.public_id,
+            select: {i, w}
+        ),
+      else: []
+  end
+
   # With no work item the left join gives NULL, so `is_nil(w.id)`: a NOT IN would leave
   # those tickets out.
   defp view(query, :open),

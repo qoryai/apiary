@@ -32,6 +32,12 @@ defmodule Apiary.WorkItems.WorkItem do
   # `:undone`. A closed one has the time it closed, `closed_at`, and the person who closed
   # it, `closed_by_id`, where a person did; no other has them.
   #
+  # `member_id` is the member who has the work item in a program on their computer, and
+  # `member_since` when they took it, both nil for none. It counts only while the work item
+  # is `:exploring`, and only with a member: the deletion of an account clears it
+  # (`Apiary.Accounts.delete_user/2`), and so do a close and a take in again. No changeset
+  # casts them.
+  #
   # A test work item (`test` true, `test_changeset/2`) is one Qory Apiary makes from a line
   # a person types, with no ticket and no work source behind it: no `connection_id`,
   # `adapter_id`, `item_id`, `external_ref` or `url`, the line as its `title`, and the
@@ -109,6 +115,7 @@ defmodule Apiary.WorkItems.WorkItem do
     field :state, Ecto.Enum, values: State.states()
     field :taken_in_at, :utc_datetime_usec
     field :closed_at, :utc_datetime_usec
+    field :member_since, :utc_datetime_usec
     # `process_version` is the workspace's current version where a caller read it already,
     # so a check of Access on several work items reads it once; it is stored nowhere.
     field :process_version, :any, virtual: true
@@ -149,6 +156,7 @@ defmodule Apiary.WorkItems.WorkItem do
     belongs_to :owner, Apiary.Accounts.User
     belongs_to :taken_in_by, Apiary.Accounts.User
     belongs_to :closed_by, Apiary.Accounts.User
+    belongs_to :member, Apiary.Accounts.User
 
     timestamps(type: :utc_datetime_usec)
   end
@@ -157,6 +165,21 @@ defmodule Apiary.WorkItems.WorkItem do
   @doc false
   @spec prefix() :: String.t()
   def prefix, do: @prefix
+
+  # with_member?/1 is whether a member has the work item in a program on their computer,
+  # so no machine starts a run for it: it is live, and `member_id` is set.
+  @doc false
+  @spec with_member?(t) :: boolean
+  def with_member?(%__MODULE__{state: :exploring, member_id: id}) when is_binary(id), do: true
+  def with_member?(%__MODULE__{}), do: false
+
+  # with_member/0 is the work items `with_member?/1` is true of, as a query.
+  @doc false
+  @spec with_member() :: Ecto.Query.t()
+  def with_member do
+    import Ecto.Query, only: [from: 2]
+    from w in __MODULE__, where: w.state == :exploring and not is_nil(w.member_id)
+  end
 
   # target/1 is the target (`Apiary.Lingo.Domain.target/0`) of a work item, or of a map
   # of its fields `adapter_id`, `target_collection_external_ref`, `target_system` and
@@ -264,7 +287,8 @@ defmodule Apiary.WorkItems.WorkItem do
   # and address and its collection's title as that record and its collection hold them
   # now, and the target, the owner and the first instruction of this take in, each within
   # the bounds `take_in_changeset/2` holds, with the take in counted one more. Its adapter
-  # and its ref stay: they are the key the work item was found by. The state, who took it
+  # and its ref stay: they are the key the work item was found by. No member has the work
+  # item after it. The state, who took it
   # in and when, the ended fields and a move to another workspace are the caller's to put.
   # A work item taken in from a change request has no ticket record: its changeset has no
   # `item_id`.
@@ -298,6 +322,7 @@ defmodule Apiary.WorkItems.WorkItem do
     |> validate_target()
     |> validate_instruction()
     |> put_change(:take_in, take_in + 1)
+    |> change(member_id: nil, member_since: nil)
     |> check_constraint(:url, name: :work_items_url_check)
     |> check_constraint(:title, name: :work_items_title_check)
     |> check_constraint(:collection_title, name: :work_items_collection_title_check)

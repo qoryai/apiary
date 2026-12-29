@@ -10,13 +10,20 @@ defmodule ApiaryWeb.Contract.RunApi.Run do
   # work item. Every other case is `{:error, :not_found}`, the same answer whatever the
   # cause.
   #
+  # The key of a log-in from the terminal finds the run that its person has in a program on
+  # their computer, and no other: a run of a workspace that the person may still work in,
+  # also once the run ended or another member freed its work item. It goes through no
+  # gateway, so no gateway's key finds it.
+  #
   # `live?/1` is whether the run may still write: its run of the queue has not ended, and
   # the run is live now (`Apiary.Runs.Sender.live?/2`), pending or running, or lost after
   # its attach and not lost for good, with no exit and no pruned events.
 
-  alias Apiary.Repo
+  alias Apiary.{Access, Organisations, Repo}
   alias Apiary.AccessKeys.AccessKey
+  alias Apiary.Accounts.Scope
   alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Nodes.Node
   alias Apiary.Runs.{Batch, Registration, Run, RunKey, Sender}
   alias Apiary.WorkItems.WorkItem
 
@@ -35,6 +42,19 @@ defmodule ApiaryWeb.Contract.RunApi.Run do
       {:ok, %{run: run, dispatch_run: dispatch_run, work_item: work_item}}
     else
       _other -> {:error, :not_found}
+    end
+  end
+
+  defp held?(%AccessKey{node: %Node{kind: :member}, created_by: person}, run, _instance_id) do
+    %Run{organisation: organisation, workspace: workspace} =
+      Repo.preload(run, [:organisation, :workspace])
+
+    with true <- Run.member?(run) and is_binary(run.dispatch_run_id),
+         {:ok, scope} <-
+           Organisations.resolve_scope(Scope.for_user(person), organisation.slug, workspace.slug) do
+      Access.can?(scope, :"work_item.take_in", scope.workspace)
+    else
+      _other -> false
     end
   end
 

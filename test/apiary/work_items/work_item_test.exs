@@ -172,6 +172,20 @@ defmodule Apiary.WorkItems.WorkItemTest do
       assert %{num_rows: 1} = update!("work_items", item.id, "closed_by_id = NULL")
     end
 
+    test "a member has it from a time on", %{scope: scope, work_item: item} do
+      member = Ecto.UUID.dump!(scope.user.id)
+
+      refused("work_items_member_check", fn ->
+        update!("work_items", item.id, "member_id = $2", [member])
+      end)
+
+      assert %{num_rows: 1} =
+               update!("work_items", item.id, "member_id = $2, member_since = now()", [member])
+
+      # The account's row is gone.
+      assert %{num_rows: 1} = update!("work_items", item.id, "member_id = NULL")
+    end
+
     test "the snapshot keeps to its bounds", %{work_item: item} do
       for {column, value, constraint} <- [
             {"external_ref", "", "work_items_external_ref_check"},

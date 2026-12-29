@@ -44,6 +44,9 @@ defmodule Apiary.WorkItems.Feedback do
   # it is the note of Request changes, and a round has none to run again: `:no_run`.
   #
   # `plan/5` is what Send would send, and whether it could now.
+  #
+  # With `stored: false` in `given`, only what `given` has is sent: the comments that the
+  # person wrote on the page and has not sent are neither counted nor deleted.
   @moduledoc false
 
   import Ecto.Query, only: [from: 2]
@@ -92,7 +95,8 @@ defmodule Apiary.WorkItems.Feedback do
           optional(:text) => String.t() | nil,
           optional(:about) => %{version: String.t(), spot: map | nil} | nil,
           optional(:new) => attrs | nil,
-          optional(:changes) => [%{id: String.t(), text: String.t(), change_criterion: boolean}]
+          optional(:changes) => [%{id: String.t(), text: String.t(), change_criterion: boolean}],
+          optional(:stored) => boolean
         }
 
   @typedoc """
@@ -503,7 +507,7 @@ defmodule Apiary.WorkItems.Feedback do
   # What there is to send: the numbers of `t:plan/0`, and whether a comment is on the whole
   # stage (`whole?`) and whether one lets a run change its criterion (`ticked?`).
   defp counts(scope, row, answers, given) do
-    stored = Repo.all(from d in on_stage(scope, row), preload: [version: :artifact])
+    stored = Repo.all(from d in on_stage(scope, row, given), preload: [version: :artifact])
 
     with {:ok, comments} <- typed(row, stored, given),
          {:ok, counts} <- Moves.answer_counts(row, answers),
@@ -527,11 +531,14 @@ defmodule Apiary.WorkItems.Feedback do
   defp nothing?(counts),
     do: counts.answers + counts.decisions + counts.comments + counts.reopened == 0
 
-  # The person's comments on the stage the work item is in.
-  defp on_stage(scope, %WorkItem{stage_id: nil} = row),
+  # The person's comments on the stage the work item is in; none with `stored: false`.
+  defp on_stage(scope, row, %{stored: false}),
+    do: from(d in of_person(scope, row), where: false)
+
+  defp on_stage(scope, %WorkItem{stage_id: nil} = row, _given),
     do: from(d in of_person(scope, row), where: is_nil(d.stage_id))
 
-  defp on_stage(scope, %WorkItem{stage_id: stage_id} = row),
+  defp on_stage(scope, %WorkItem{stage_id: stage_id} = row, _given),
     do: from(d in of_person(scope, row), where: d.stage_id == ^stage_id)
 
   # Request changes stands for comments, so a gate with none runs a round.
@@ -630,7 +637,11 @@ defmodule Apiary.WorkItems.Feedback do
   # The comments to send, the stored ones deleted, and the criteria that they let a run change.
   defp take(scope, held, given) do
     drafts =
-      Repo.all(from d in on_stage(scope, held), lock: "FOR UPDATE", preload: [version: :artifact])
+      Repo.all(
+        from d in on_stage(scope, held, given),
+          lock: "FOR UPDATE",
+          preload: [version: :artifact]
+      )
 
     with {:ok, comments} <- typed(held, drafts, given) do
       Repo.delete_all(from d in FeedbackDraft, where: d.id in ^Enum.map(drafts, & &1.id))

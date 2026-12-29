@@ -33,6 +33,14 @@
         }
       ],
       "workflows": {
+        "analyze-request": {
+          "name": "Analyze request",
+          "access": "read",
+          "reviewers": [
+            "proposal-reviewer",
+            "questions-reviewer"
+          ]
+        },
         "review-implementation": {
           "name": "Review implementation",
           "access": "read",

@@ -203,11 +203,7 @@ defmodule ApiaryWeb.ChangeRequestComponents do
     assigns =
       assign(assigns,
         tip: Enum.join(hints, "\n"),
-        label:
-          pgettext("change request link, read aloud", "%{ref}: %{state}",
-            ref: ref,
-            state: Enum.join(hints, ". ")
-          ),
+        label: read_aloud(line, assigns.noun),
         ref: ref,
         state: Domain.change_icon(assigns.workspace, line.state),
         checks: line.checks && Domain.change_icon(assigns.workspace, line.checks),
@@ -287,6 +283,16 @@ defmodule ApiaryWeb.ChangeRequestComponents do
   defp hint(:behind), do: pgettext("change request state", "Behind its base")
   defp hint(:accepted), do: pgettext("change request state", "Accepted")
   defp hint(:closed), do: pgettext("change request state", "Closed without being accepted")
+
+  @doc false
+  # read_aloud/2 is one change request with its state in words, as its link is read aloud.
+  @spec read_aloud(map, map | nil) :: String.t()
+  def read_aloud(line, noun) do
+    pgettext("change request link, read aloud", "%{ref}: %{state}",
+      ref: ref(line.ref, noun),
+      state: Enum.join(hints(line), ". ")
+    )
+  end
 
   @doc false
   # change_request/1 is one change request's line, as Details draws it, for a list

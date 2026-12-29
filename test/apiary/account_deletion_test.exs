@@ -97,6 +97,23 @@ defmodule Apiary.AccountDeletionTest do
       assert {:ok, _} = Accounts.delete_user(scope)
     end
 
+    @tag needs: :factory
+    test "the person has no work item any more, and another member keeps theirs" do
+      %{scope: owner, user: other} = sign_up_fixture()
+      %{user: user, scope: scope} = member_fixture(owner)
+      [theirs, others] = for _n <- 1..2, do: Apiary.WorkItemsFixtures.work_item_fixture(owner)
+
+      for {work_item, person} <- [{theirs, user}, {others, other}] do
+        Repo.update!(change(work_item, member_id: person.id, member_since: DateTime.utc_now()))
+      end
+
+      {:ok, _} = Accounts.delete_user(scope)
+
+      assert %{member_id: nil, member_since: nil} = Repo.reload!(theirs)
+      assert %{member_id: kept, member_since: %DateTime{}} = Repo.reload!(others)
+      assert kept == other.id
+    end
+
     test "an account deleted already is not found" do
       %{scope: owner} = sign_up_fixture()
       %{scope: scope, user: user} = member_fixture(owner)

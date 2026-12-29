@@ -27,7 +27,9 @@ defmodule Apiary.Runs.Liveness do
       run is given one at its attach only, and a run with its exit is neither pending nor
       running, so it is left alone. When the check ends the dispatch of a run of the queue
       that went 600 seconds without a heartbeat, it moves that run's deadline back to the
-      end of that silence, so the run stays lost.
+      end of that silence, so the run stays lost;
+    * a run that a member has in a program on their computer sends no heartbeat and is never
+      lost.
 
   **A heartbeat's time.** A heartbeat counts as heard at its `time`, corrected by the
   run's clock offset, plus a tolerance of 300 seconds, and never after its arrival
@@ -258,8 +260,14 @@ defmodule Apiary.Runs.Liveness do
   # last heartbeat, its run.started's arrival or its first event; a pending run silent
   # since its first event. Either past its `backstop_at`, whatever was heard. A queued run
   # (`Apiary.Runs.Run.queued?/1`) is never silent: it waits for a machine for as long as
-  # it waits, and ends with its run of the queue.
-  defp silent(:running, now), do: dynamic(^heard(:running, now) or ^past_backstop(now))
+  # it waits, and ends with its run of the queue. Nor is a run that a member has
+  # (`Apiary.Runs.Run.member?/1`), which is never pending once they took it.
+  defp silent(:running, now),
+    do:
+      dynamic(
+        [run: r],
+        is_nil(r.member_since) and (^heard(:running, now) or ^past_backstop(now))
+      )
 
   defp silent(:pending, now),
     do: dynamic(not (^Run.queued_condition()) and (^heard(:pending, now) or ^past_backstop(now)))

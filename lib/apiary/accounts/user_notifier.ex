@@ -104,9 +104,10 @@ defmodule Apiary.Accounts.UserNotifier do
     ])
   end
 
-  # The code of a log-in from the terminal (`Apiary.Accounts.deliver_login_code/2`), as
-  # the person types it.
-  @doc false
+  @doc """
+  Deliver the code of a log-in from the terminal (`Apiary.Accounts.deliver_login_code/2`),
+  as the person types it.
+  """
   def deliver_login_code(user, code) do
     ApiaryWeb.Lingo.with_locale(nil, user, fn ->
       name = Apiary.ProductName.name()

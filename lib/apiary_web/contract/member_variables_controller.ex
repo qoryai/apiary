@@ -41,12 +41,10 @@ defmodule ApiaryWeb.Contract.MemberVariablesController do
 
   require Logger
 
-  alias Apiary.{AccessKeys, VariablesApi}
-  alias Apiary.Adapters.{SeenRequests, Wire}
-  alias Apiary.Contract.Ed25519
-  alias ApiaryWeb.Contract.SignedRequest
+  alias Apiary.Adapters.Wire
+  alias Apiary.VariablesApi
+  alias ApiaryWeb.Contract.MemberRequest
 
-  @window_seconds 300
   @name ~r/\A[A-Za-z_][A-Za-z0-9_]{0,127}\z/
   @variable_value ~r/\A[^\x00\r\n]{0,4096}\z/u
   @secret_value ~r/\A[^\x00]{1,16384}\z/u
@@ -60,7 +58,7 @@ defmodule ApiaryWeb.Contract.MemberVariablesController do
   defp write(conn, action, name) do
     with {:body, {:ok, body}} <- {:body, Wire.decode(conn.assigns.raw_body)},
          {:body, {:ok, time}} <- {:body, Wire.time(body["time"])},
-         :ok <- accept(conn, time),
+         :ok <- MemberRequest.accept(conn, DateTime.to_unix(time)),
          {:query, {:ok, place}} <- {:query, VariablesApi.parse_scope(conn.query_string)},
          {:body, true} <- {:body, Regex.match?(@name, name)},
          {:body, {:ok, change}} <- {:body, change(action, body)},
@@ -106,30 +104,6 @@ defmodule ApiaryWeb.Contract.MemberVariablesController do
 
   defp written(:set, scope, level, name, change), do: VariablesApi.set(scope, level, name, change)
   defp written(:unset, scope, level, name, nil), do: VariablesApi.unset(scope, level, name)
-
-  # Fresh, then unseen, then the key's use recorded, as an adapter's POST is accepted
-  # (`ApiaryWeb.Contract.AdapterRequest.accept/2`).
-  defp accept(conn, time) do
-    access_key = conn.assigns.access_key
-    now = SignedRequest.now()
-    time = DateTime.to_unix(time)
-
-    with true <- abs(now - time) <= @window_seconds,
-         {:ok, signature} <- Ed25519.decode(conn.assigns.request_signature, 64),
-         :ok <- SeenRequests.record(access_key, signature, time, now) do
-      touch(access_key, conn)
-    else
-      _refused -> :unauthorized
-    end
-  end
-
-  # Recording the use is bookkeeping: an error here leaves the request accepted.
-  defp touch(access_key, conn) do
-    AccessKeys.touch_delivery(access_key, %{last_contract_version: conn.assigns.contract_version})
-    :ok
-  rescue
-    _exception -> :ok
-  end
 
   defp refused(conn, %Ecto.Changeset{} = changeset) do
     {field, error} = first_error(changeset)

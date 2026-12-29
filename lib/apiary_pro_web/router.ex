@@ -58,7 +58,8 @@ defmodule ApiaryProWeb.Router do
 
     live "/instance/accounts/:id/revoke-keys",
          ApiaryProWeb.InstanceLive.Accounts,
-         :revoke_keys
+         :revoke_keys,
+         metadata: %{feature: :secrets}
   end
 
   organisation_routes do

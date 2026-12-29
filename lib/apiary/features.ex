@@ -115,12 +115,6 @@ defmodule Apiary.Features do
   # with `observability`, `security` and `secrets`, which `factory` needs: `closed/1`
   # checks only the needs listed. The served documentation is the same with it on or off
   # (`docs: false`): the Install guide lists it.
-  #
-  # `member_sessions` is the log-in from the terminal: a member key made by it, the part
-  # Computers of a person's account page, and the calls it needs. Opt-in and not released
-  # (`built: false`, `unreleased/0`): no page and no document lists it, and only
-  # `QORY_FEATURES` turns it on, by its name. It needs `workflow_model` and what that
-  # needs, as a member's session works on a stage of a process.
   @core [
     observability: [needs: [], built: true, parts: [:terminal]],
     security: [needs: [:observability], built: true],
@@ -138,12 +132,6 @@ defmodule Apiary.Features do
       needs: [:observability, :security, :secrets, :factory],
       built: true,
       docs: true
-    ],
-    member_sessions: [
-      needs: [:observability, :security, :secrets, :factory, :workflow_model],
-      built: false,
-      default: false,
-      docs: false
     ]
   ]
 
@@ -178,7 +166,6 @@ defmodule Apiary.Features do
           needs: %{feature => [feature]},
           built: [feature],
           opt_in: [feature],
-          unreleased: [feature],
           documented: [feature],
           parts: [part],
           part_of: %{part => feature | nil}
@@ -201,14 +188,6 @@ defmodule Apiary.Features do
   """
   @spec opt_in() :: [feature]
   def opt_in, do: registry().opt_in
-
-  @doc false
-  # unreleased/0 is the opt-in features listed with `built: false`: `QORY_FEATURES` alone
-  # turns one on, by its name. Instance settings › Features does not show it, and the saved
-  # list neither keeps it nor counts it as seen (`Apiary.Features.Saved`), so the release
-  # that builds it treats it as a new feature.
-  @spec unreleased() :: [feature]
-  def unreleased, do: registry().unreleased
 
   @doc "Every feature, the core's and then the edition's, in the order the instance lists them."
   @spec all() :: [feature]
@@ -320,7 +299,6 @@ defmodule Apiary.Features do
       needs: Map.new(features, fn {name, opts} -> {name, opts[:needs]} end),
       built: for({name, opts} <- features, opts[:built], name not in opt_in, do: name),
       opt_in: opt_in,
-      unreleased: for({name, opts} <- features, name in opt_in, !opts[:built], do: name),
       documented: for({name, opts} <- features, Keyword.get(opts, :docs, true), do: name),
       parts: parts,
       part_of: Map.new(part_of)

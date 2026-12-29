@@ -56,6 +56,7 @@ defmodule Apiary.MachineTypes do
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Processes.{TypeTemplate, TypeTemplates, Version}
+  alias Apiary.WorkItems.WorkItem
 
   @reserved "default"
 
@@ -203,18 +204,28 @@ defmodule Apiary.MachineTypes do
   (the pools of the Machines set-up step) can take it by its type (`serves?/2`, the
   claim's rule); nil when one can, when no pool serves them, or when no run waits.
   """
+  # Nil too while a member has the work item, as no pool takes its runs then.
   @spec unserved(%Workspace{}, Ecto.UUID.t()) :: String.t() | nil
   def unserved(%Workspace{} = workspace, work_item_id) when is_binary(work_item_id) do
     run =
       Repo.one(
         from r in DispatchRun,
           where: r.work_item_id == ^work_item_id and r.state == :waiting,
+          where: not exists(from w in WorkItem.with_member(), where: w.id == ^work_item_id),
           order_by: [desc: r.queued_at, desc: r.id],
           limit: 1
       )
 
-    with %DispatchRun{} <- run,
-         [_pool | _rest] = pools <- Apiary.WorkspaceSetup.serving_pools(workspace),
+    run && unserved_run(workspace, run)
+  end
+
+  @doc false
+  # unserved_run/2 is the key of the machine type of `run`, a run of the queue of
+  # `workspace` in any state, when no pool that serves the workspace's runs can take it by
+  # its type; nil when one can, or when no pool serves them.
+  @spec unserved_run(%Workspace{}, %DispatchRun{}) :: String.t() | nil
+  def unserved_run(%Workspace{} = workspace, %DispatchRun{} = run) do
+    with [_pool | _rest] = pools <- Apiary.WorkspaceSetup.serving_pools(workspace),
          default = default_type(),
          {key, _spec, _was_default?} = type <- run_type(run, default),
          false <- Enum.any?(pools, &takes?(&1, type, default)) do

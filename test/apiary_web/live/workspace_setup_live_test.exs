@@ -4242,6 +4242,21 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
       assert words(lv, "#set-up-test-state") == "The test run is queued for a machine."
     end
 
+    test "a queued test run whose work item a member has says who", %{conn: conn, scope: scope} do
+      :ok = Apiary.Edition.put_test_stub(Apiary.EditionStubs.SetupReady)
+      {:ok, item} = WorkItems.take_in_test(scope, @line)
+      Apiary.MemberRunsFixtures.with_member!(item, scope.user)
+      {:ok, lv, _html} = live(conn, test_path(scope))
+      assert words(lv, "#set-up-test-state") == "With you"
+
+      other = Apiary.OrganisationsFixtures.member_fixture(scope).user
+      Apiary.MemberRunsFixtures.with_member!(item, other)
+      {:ok, lv, _html} = live(conn, test_path(scope))
+
+      assert words(lv, "#set-up-test-state") ==
+               "With #{Apiary.Accounts.User.short_name(other.email)}"
+    end
+
     test "a wait past 5 minutes turns into its failure without a reload, and Run the test queues a new test",
          %{conn: conn, scope: scope} do
       :ok = Apiary.Edition.put_test_stub(Apiary.EditionStubs.SetupReady)

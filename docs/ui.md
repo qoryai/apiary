@@ -431,7 +431,7 @@ replaces the navigation it is in.
   given its `sections`): the list is in the page, never a second column.
 - **A person's** (`/users/settings`, `/users/settings/preferences`,
   `/users/organisations`), from the account menu's Settings: Account (email,
-  password, Keys for qory (with the feature `secrets`), and its danger zone), Preferences
+  password, Computers (with the feature `secrets`), and its danger zone), Preferences
   (language and time zone, kept with the account; the theme, the account menu's, and the
   keyboard shortcuts, reading preferences of the browser), Organisations. Each is a settings page (`PageComponents.settings_page/1`),
   its `<h1>` its section's title; the sidebar stays the one the person came from, and the sections are
@@ -1018,7 +1018,7 @@ version in force is exported; another version's path sends on to it.
   Queued with a hollow dot, its work item, its workflow and who started it, Started its
   queue time and Duration n/a. While the run waits on its model keys, the badge has when
   it starts after Queued and a "·", in the word's font, in plain text with no link
-  (`Apiary.Runs.Waiting.starts_all/2`): "Queued · Starts at 14:00", or "Starts when Team
+  (`Apiary.Runs.Waiting.starts_all/3`): "Queued · Starts at 14:00", or "Starts when Team
   sign-ins is valid." or "Starts after Night runs has a new value."; a long
   sentence wraps, so the State column stays narrow. The row reads only these waits, not
   the harness, the pools or the machine type, so the run's page may give another reason.
@@ -1083,7 +1083,9 @@ version in force is exported; another version's path sends on to it.
   "Attempt 2 of 3, after answers from dana", "Explore again by dana", "Test run by
   dana" ("Explore" there is the name of the run's stage; the two take in texts only for
   the run a take in queued, at the start of the first stage),
-  "The workspace's process" (any other run the stage runner placed), "Queued again after a missing image", "qory run on a machine" (a run of no
+  "The workspace's process" (any other run the stage runner placed), "With sam" in its
+  place for a run that a member has or had in a program on their computer, or "With you"
+  for that member, "Queued again after a missing image", "qory run on a machine" (a run of no
   queue), each person by the short form of their address, "Former member" for one no
   longer there, else "n/a". Target (Repository in a software workspace) shows only where
   a run of the page has a target, from its start's labels, else from its work item in this
@@ -1165,7 +1167,9 @@ version in force is exported; another version's path sends on to it.
   another value is dropped with a notice;
   the first row until the reader chooses one), with the
   last lines of its log as plain text for a reader who may read the log (`run.read_log`;
-  without it, no line is read and the preview has no terminal). The `RunList` hook tells
+  without it, no line is read and the preview has no terminal). The preview of a run that a
+  member has or had has the facts of its page: "With sam", or "With you" for that member,
+  the runtime, Started, Duration, Process and Run id, with no terminal. The `RunList` hook tells
   the page the width, turns a row's click into a choice there, and moves it with ↑ and ↓;
   Enter or a second click opens the run. Below 1920 px a row is a link to its page.
 - **Nothing to show** is an empty state with no table and no pages, in words and without
@@ -2180,6 +2184,9 @@ inverted.
   row's mark is running, it reads the runs' heartbeats again every 5 seconds, in one
   query, so a run that starts running after the list loaded gets its dot. On a work
   item's page, the dot under the title follows the run of any stage, as on the list.
+  A row whose mark is running, of a work item that a member has in a program on their
+  computer, names them after its status: "Running · with sam", "Running · with you" for
+  that member. In any other state the row reads as without them.
 - **Borders on the page, shadows in the air.** What rests on the page has a 1 px border
   and at most `shadow-xs`; only what floats (menus, toasts, tooltips, the palette, the
   drawer) has a real shadow.
@@ -2353,7 +2360,7 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   step in The Run list, the key's name a link. The stage's label on its card and in the
   page's head reads the same in plain text, "Queued · Starts at 14:00" ("Build · Queued ·
   Starts at 14:00" in the head). The Work items list keeps "Queued". These rows read only
-  the waits on model keys (`Apiary.Runs.Waiting.starts_all/2`), not the harness, the pools
+  the waits on model keys (`Apiary.Runs.Waiting.starts_all/3`), not the harness, the pools
   or the machine type, so a row and the run's page may give different reasons. For a run
   that a failed step of its preparation stopped, the "How it ended" line states what
   happened at that step, with no advice, such as "Start the wall failed with exit code
@@ -2392,6 +2399,22 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   notes on session events leave the terminal out. An old link to a run's Details tab
   (`/runs/:run_id/details`) lands on the Steps tab with Details open, and the address
   becomes that tab's.
+- **The run of a member** (`Apiary.Runs.Run.member?/1`), one that a member has or had in a
+  program on their computer, shows nothing of a machine, as it has none. The meta line has
+  "With sam", or "With you" for sam, in place of the target and the host, and there is no
+  ⋯ menu. While the run is
+  live, **Free work item**, or **Hand back** for sam, stands in place of Cancel run, with
+  its dialog (A work item that a member has). Details has
+  State, With, Started, Duration, Runtime, Process and Run id. Steps is the only tab, and
+  the addresses of the other two are not found. It lists the run's workflows by name, each
+  with when it started and how long it took, and under each what the run sent in that time:
+  "Pushed spec/main version 1"; in a workspace that works on code, "Committed 3f9c2ab Write
+  the booking list as CSV" for each commit of a push, at the commit's time and in git's
+  order; and last "Result success" (or failed, or cancelled) once its program ended it
+  (`ApiaryWeb.PreparationComponents.member_steps/1`). The tab counts the workflows. A
+  deleted account is "Former member". A run that ended as its member left the work item
+  reads "Cancelled · handed back", "Cancelled · freed by dana" where dana freed it
+  (`Apiary.Runs.Run.freed?/1`), or "Cancelled" alone where sam's account was deleted.
 - **Details is one element** (`#run-details`), after the header and before the tabs at
   every width, so the two places never disagree and no id is drawn twice; its reading and
   keyboard order is the header, Details, the tabs, then the tab's content. From 1280 px it
@@ -4336,6 +4359,37 @@ or a later one, reads the ticks. The criteria are those of the newest version of
 version is a withdrawal. With no such criteria the group is not shown. The ticks go to the
 next run with the note (`criteria` in the run API's `notes`), until a run of the stage, for an
 accept of any stage, ends with a result, and never beyond the take in they were written in.
+
+## A work item that a member has
+
+While a member has the work item in a program on their computer
+(`Apiary.WorkItems.WorkItem.with_member?/1`), the card of its stage says so in its first
+line, whether a run is live, waits or none is: "With sam since 19:37", or "With you since
+19:37" for that member, with the date before the time on any other day
+(`ApiaryWeb.MemberComponents.with_line/1`). At its right is **Free work item**, for a person
+who may take tickets in (`work_item.take_in`), or **Hand back** for the member. The rest of
+the card stays as it is: others may still approve and answer. The member's run has no
+Cancel Build and no Cancel run. A stop of it never pauses the stage
+(`Apiary.Stages.StopCause`): the page offers what it offers after any other stop.
+
+A run that then waits is the member's, so no line speaks of a machine: its state reads
+"Queued · With sam", or "Queued · With you" for that member, and the stage's tab
+keeps "Build is queued." with the line of a running one, and a dialog such as Approve's
+does not say what starts.
+
+The button opens a dialog, "Free work item #12?" or "Hand back work item #12?", with
+**Cancel** and the button's words. Its text says only what is certain
+(`Apiary.Dispatches.RunEnd.member_leaving/1`):
+
+- "sam's run is cancelled.", or "Your run is cancelled.", where the member's run is live;
+- "Build starts on the Qory Pool.", where a machine then starts the stage, one pool serves
+  the workspace's runs, and that pool is ready and fits the run, with no model key that
+  needs a person (`Apiary.Runs.Waiting.needs_person?/1`);
+- nothing at a gate, while questions wait, and where the live run lacks only its end, as it
+  then keeps its results.
+
+An open dialog is read again with its page, and closes once the member has the work item no
+more. A confirm acts only where the dialog still says what is true.
 
 ## What a person reads before an approval
 

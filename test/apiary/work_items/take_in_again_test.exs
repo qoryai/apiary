@@ -297,6 +297,25 @@ defmodule Apiary.WorkItems.TakeInAgainTest do
     assert again.take_in == 3
   end
 
+  test "a close and a take in again leave no member with the work item", ctx do
+    taken! = fn work_item ->
+      work_item
+      |> Repo.reload!()
+      |> change(member_id: ctx.scope.user.id, member_since: DateTime.utc_now())
+      |> Repo.update!()
+    end
+
+    _taken = taken!.(ctx.work_item)
+    assert %WorkItem{member_id: nil, member_since: nil} = closed!(ctx) |> Repo.reload!()
+
+    {:ok, again} = WorkItems.take_in_again(ctx.scope, ctx.ticket.public_id)
+    _taken = taken!.(again)
+    {:ok, _undone} = WorkItems.undo(ctx.scope, Repo.reload!(again))
+
+    assert {:ok, %WorkItem{state: :exploring, member_id: nil, member_since: nil}} =
+             WorkItems.take_in_again(ctx.scope, ctx.ticket.public_id)
+  end
+
   test "keeps the work item's target from its last confirmation, whatever the ticket's", ctx do
     closed!(ctx)
 

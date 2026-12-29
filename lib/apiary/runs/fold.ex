@@ -836,6 +836,21 @@ defmodule Apiary.Runs.Fold do
   def exit_state(_state, reason) when reason in @lost_reasons, do: "lost"
   def exit_state(_state, _reason), do: "failed"
 
+  # member_end/3 is what the end of a run that a member has changes of it: `data`, the
+  # members of an exit that its program sent at `time`, as an exit's event changes a run,
+  # and what every fold ends with (`settle/1`).
+  @doc false
+  @spec member_end(Apiary.Runs.Run.t(), map, DateTime.t()) :: map
+  def member_end(%Apiary.Runs.Run{started_at: started_at} = run, data, %DateTime{} = time) do
+    duration = max(DateTime.diff(time, started_at, :millisecond), 0)
+
+    run
+    |> exited(Map.put(data, "duration_ms", duration), time)
+    |> settle()
+    |> Map.take(~w(state exit_state exited_at exit_code signal reason exit_reason exit_outputs
+         exit_fault_from refused_at duration_ms lost_at)a)
+  end
+
   # The run as its exit, `data` at `time`, says it ended (`exit_state/2`).
   defp exited(run, data, time) do
     reason = code(data, "reason")

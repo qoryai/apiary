@@ -43,7 +43,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # the latest run, of any stage, is running, it also listens on that run
   # (`Apiary.Runs.subscribe/2`), and only the dot of that run and the colour of the links
   # to it change (`follow_run/1`).
-  # While the latest run waits in the queue and no pool can take it (`no_pool/2`), the
+  # While the latest run waits in the queue and no pool can take it (`no_pool/3`), the
   # header shows that at any stage, and so do Explore's tab and, where the page has it,
   # the step card for a run of Explore. A later stage's run has no block that shows a
   # queued run, so it has the header's words alone. While pools serve the workspace's runs
@@ -136,12 +136,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   alias Apiary.ChangeRequests.Links
   alias Apiary.Runs.Run
   alias Apiary.Stages.NoteCriteria
-  alias Apiary.WorkItems.{ExploreView, Group, Proposal}
+  alias Apiary.WorkItems.{ExploreView, Group, Proposal, WorkItem}
 
   alias ApiaryWeb.{
     ArtifactComponents,
     ChangeRequestComponents,
     HarnessComponents,
+    MemberComponents,
     RunPaths,
     SettingsComponents,
     SourceComponents,
@@ -304,10 +305,14 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             change_noun={@source.change_noun}
             workspace={@current_scope.workspace}
             run_path={&run_page(@current_scope, &1)}
+            with_member={@with_member}
+            now={@now}
           />
           <StageComponents.start_card
             :if={@start}
             start={@start}
+            with_member={@with_member}
+            now={@now}
             run={@start.run}
             status={status(@item)}
             error={@start_error}
@@ -337,6 +342,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             on_answers={@flow && @flow.on_answers && if(approve_off?(assigns), do: :off, else: :on)}
             error={@confirm_error}
             column={@column}
+            with_member={if !@flow || one_card?(@flow, @item), do: @with_member}
           >
             <:badge :if={one_card?(@flow, @item)}>
               <StageComponents.stage_badge page={@flow} quiet={@item[:run][:liveness] == :quiet} />
@@ -370,7 +376,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               }
             }
             workspace={@current_scope.workspace}
-            queued={queued_run(@flow, @item)}
+            queued={if !@with_member, do: queued_run(@flow, @item)}
             track={@flow && @flow.track && @flow.offers == [] && @flow.track.name}
             fold={@view.review_comments != []}
             now={@now}
@@ -777,6 +783,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         </:body>
       </.work_item_frame>
       <SpendDialog.dialog :if={@spend} spend={@spend} />
+      <MemberComponents.leave_dialog
+        :if={@leaving}
+        leaving={@leaving}
+        return_to="work-item-leave"
+      />
     </Layouts.app>
     """
   end
@@ -1115,6 +1126,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            no_fit: nil,
            pool_listened: MapSet.new(),
            spend: nil,
+           with_member: nil,
+           leaving: nil,
            may_post_again: Access.can?(scope, :"work_item.take_in", scope.workspace)
          )}
     end
@@ -1649,6 +1662,19 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     {:noreply, socket |> update(:cancel, &%{&1 | confirm: nil, write: false}) |> load()}
   end
 
+  # Free work item, or Hand back for the member who has it: its dialog
+  # (`ApiaryWeb.MemberComponents`).
+  def handle_event("ask_leave", _params, socket) do
+    socket = MemberComponents.ask(socket, socket.assigns.number)
+    {:noreply, if(socket.assigns.leaving, do: socket, else: load(socket))}
+  end
+
+  def handle_event("keep_with_member", _params, socket),
+    do: {:noreply, assign(socket, :leaving, nil)}
+
+  def handle_event("leave_member", _params, socket),
+    do: {:noreply, socket |> MemberComponents.leave(socket.assigns.number) |> load()}
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   # Cancel run's inline confirm closed, where the page has one.
@@ -1657,13 +1683,17 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp keep_running(socket), do: socket
 
-  # The run `public_id` of the reader's workspace.
+  # The run `public_id` of the reader's workspace; nil too for the run of a member, which
+  # is left with its work item (`ApiaryWeb.MemberComponents`).
   defp running_run(scope, public_id) do
-    Apiary.Repo.get_by(Run,
-      public_id: public_id,
-      organisation_id: scope.organisation.id,
-      workspace_id: scope.workspace.id
-    )
+    run =
+      Apiary.Repo.get_by(Run,
+        public_id: public_id,
+        organisation_id: scope.organisation.id,
+        workspace_id: scope.workspace.id
+      )
+
+    if not Run.member?(run), do: run
   end
 
   # The tabs' `cancel` (`ApiaryWeb.WorkItemComponents.explore_tab/1`): whether the reader
@@ -1927,7 +1957,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       SpendDialog.ask("send", params,
         title: gettext("%{send}?", send: words),
         action: words,
-        line: Enum.intersperse(lines, " "),
+        # No line while a member has the work item (`run_words/2`).
+        line: if(Enum.all?(lines), do: Enum.intersperse(lines, " ")),
         return_to: "work-item-feedback-send"
       )
     else
@@ -2229,7 +2260,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   # The line of a run of `workflow` in the stage named `stage`, nil for a run of a process
-  # that starts besides at take in, at a gate.
+  # that starts besides at take in, at a gate; nil while a member has the work item, whose
+  # runs wait for the member.
+  defp workflow_line(%{assigns: %{with_member: %{}}}, _run), do: nil
+
   defp workflow_line(socket, {:run, workflow, nil}),
     do: SpendDialog.process_line(workflow, page_names(socket))
 
@@ -2249,7 +2283,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp run_line(socket, act, noted \\ false),
     do: run_words(socket, Stages.starts_in(socket.assigns.row, act, noted))
 
-  # The line of `run`, what an act starts (`Apiary.Stages.starts_in/4`).
+  # The line of `run`, what an act starts (`Apiary.Stages.starts_in/4`); nil while a member
+  # has the work item, as `workflow_line/2`.
+  defp run_words(%{assigns: %{with_member: %{}}}, _run), do: nil
+
   defp run_words(socket, run) do
     what =
       case run do
@@ -3614,8 +3651,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       else: {:noreply, socket}
   end
 
-  def handle_info(:quiet_tick, socket),
-    do: {:noreply, socket |> show_liveness() |> quiet_timer()}
+  # A member's run tells no page of its next session, which an open dialog reads.
+  def handle_info(:quiet_tick, socket) do
+    socket = socket |> show_liveness() |> MemberComponents.again(socket.assigns.number)
+    {:noreply, quiet_timer(socket)}
+  end
 
   def handle_info(
         {:run_changed, %Run{id: id} = run},
@@ -3866,6 +3906,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         deleting_comment: Comments.still_asking(socket.assigns.deleting_comment, thread),
         can: can,
         cancel: cancel(scope, socket.assigns.cancel),
+        with_member: MemberComponents.of(scope, row),
         flow: flow,
         # A work item in no stage at the start of its take in (`Workflow.start/2`).
         start: start(scope, flow, row, page.work_item),
@@ -3879,7 +3920,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         note_locked_from: note_locked_from(flow, note_criteria, socket.assigns.stage_pick),
         artifacts: artifacts,
         spot_artifacts: if(flow, do: artifacts, else: shown_artifacts(row)),
-        no_pool: no_pool(scope, page.work_item),
+        no_pool: no_pool(scope, row, page.work_item),
         no_fit: no_fit(scope, row, page.work_item)
       )
       |> then(&Feedback.offer(&1, run_attempt(&1)))
@@ -3891,6 +3932,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       |> form_page()
       |> follow_run()
       |> listen_to_pools()
+      |> MemberComponents.again(row.number)
     else
       _gone -> gone(socket)
     end
@@ -5050,11 +5092,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp with_lines(flow, reads), do: {flow, reads}
 
+  @doc false
   # The flow on a stage with a `verification` output (`StageTab.verify?/1`) with `look_at`,
   # the lines of each verification that an approval would cover
   # (`ChangeOutcome.to_approve/3`, `look_at/1`), which the stage's tab shows and the
   # change request then gets where the verification has criteria; and `reads`.
-  defp with_look_at(%{stage: %{} = stage} = flow, artifacts, take_in, reads) do
+  @spec with_look_at(map | nil, [map], integer | nil, map) :: {map | nil, map}
+  def with_look_at(%{stage: %{} = stage} = flow, artifacts, take_in, reads) do
     if StageTab.verify?(stage) do
       versions = ChangeOutcome.to_approve(artifacts, stage.id, take_in)
       reads = Enum.reduce(versions, reads, &VerifyTab.stored_json(&2, &1.public_id, &1))
@@ -5065,7 +5109,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  defp with_look_at(flow, _artifacts, _take_in, reads), do: {flow, reads}
+  def with_look_at(flow, _artifacts, _take_in, reads), do: {flow, reads}
 
   # The flow where the card asks for an approval (`Workflow.asks_approval?/1`) with the title
   # and steps of each changed demo script (`flow.changes`, `VerifyTab.script_scenario/2`), as
@@ -5848,15 +5892,18 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     for %{decision: %{changed: kind}} = q when kind != nil <- questions, asks?, do: q
   end
 
+  @doc false
   # The changes of each acceptance criteria artifact that an approval would cover, by its
-  # name: `%{version_id:, changes:}`, the version that the approval records, else the newest,
-  # and `GateChanges.marked/1` of the versions from the one a person approved last
-  # (`Apiary.Stages.approved_and_newest/2`) to it. The mark of each follows from the note
+  # name: `%{version_id:, earlier:, changes:}`, the version that the approval records, else
+  # the newest, the version it is compared with, and `GateChanges.marked/1` of the versions
+  # from the one a person approved last (`Apiary.Stages.approved_and_newest/2`) to it. The mark of each follows from the note
   # that the version links, and not from what the note ticked. The artifacts are those that the approval records
   # (`recorded`) with a version that a person asked for (`flow.changes`), and those that the
   # `about` of a decision of `noted/2` is of. An artifact with no change to show has no entry. Each
   # document is read once (`VerifyTab.stored_json/3`). Returns the changes and `reads`.
-  defp compared(row, flow, questions, recorded, artifacts, reads) do
+  @spec compared(map, map | nil, [map], [map], [map], map) ::
+          {%{String.t() => %{version_id: String.t(), earlier: map, changes: [map]}}, map}
+  def compared(row, flow, questions, recorded, artifacts, reads) do
     changed =
       for {_id, change} <- Map.get(flow || %{}, :changes, %{}), do: {change.type, change.name}
 
@@ -5895,7 +5942,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           changes ->
             id = newest.public_id
             changes = Enum.map(changes, &Map.put(&1, :version_id, id))
-            {Map.put(compared, name, %{version_id: id, changes: changes}), reads}
+            shown = %{version_id: id, earlier: approved, changes: changes}
+            {Map.put(compared, name, shown), reads}
         end
       else
         _none -> {compared, reads}
@@ -5951,12 +5999,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # step's lines of those pools (`Apiary.WorkspaceSetup.pools/1`), each with the reason it
   # is not ready, the workspace's name, and its Machines page for a reader who may open it
   # (`node.read`). Else nil. The take in's first run before it is queued (`workspace_id`
-  # nil) is not in the queue.
-  defp no_pool(scope, %{run: %{place: :queued, state: nil, workspace_id: id}})
+  # nil) is not in the queue, and the run of a work item that a member has waits for no pool.
+  defp no_pool(scope, row, %{run: %{place: :queued, state: nil, workspace_id: id}})
        when is_binary(id) do
     workspace = scope.workspace
 
-    if is_nil(Edition.machines_ready(workspace)) do
+    if not WorkItem.with_member?(row) and is_nil(Edition.machines_ready(workspace)) do
       %{
         pools: WorkspaceSetup.pools(workspace),
         workspace: workspace.name,
@@ -5968,7 +6016,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  defp no_pool(_scope, _item), do: nil
+  defp no_pool(_scope, _row, _item), do: nil
 
   # While the work item's latest run waits in the queue, and no pool that serves the
   # workspace's runs can start its machine type, the type's name, or the key where no type

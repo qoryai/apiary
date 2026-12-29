@@ -34,6 +34,12 @@ defmodule Apiary.Runs.Diagnostics do
   variables appear by name alone. A value outside its pattern in the contract is left
   out, as a member the run has not got is.
 
+  **A run that a member has** in a program on their computer has no machine, no gateway and
+  no events. Its `run` has `member_session`, when the member took it and the program, and
+  neither the member nor the computer. The document has no machine type, no model keys, no
+  log, no machine logs, no events and no dispatch, also when a machine claimed the run's row
+  before.
+
   **The model keys.** `run.model_keys` lists the keys the run was given
   (`Apiary.Runs.ModelKey`), in their order, an empty list for a run given none. It does
   not show which key a session used. Each item has `credential`, the name the run's
@@ -198,6 +204,8 @@ defmodule Apiary.Runs.Diagnostics do
         events: events_query(run)
       )
 
+    member? = Run.member?(run)
+
     base =
       %{
         "version" => 1,
@@ -211,13 +219,13 @@ defmodule Apiary.Runs.Diagnostics do
         "outputs" => outputs(run)
       }
       |> put("queue", queue(run.dispatch_run, run))
-      |> put("log", if(is_nil(run.log_pruned_at), do: log(run)))
-      |> put("machine_logs", if(machine_logs?, do: machine_logs(machine_log)))
+      |> put("log", if(is_nil(run.log_pruned_at) and not member?, do: log(run)))
+      |> put("machine_logs", if(machine_logs? and not member?, do: machine_logs(machine_log)))
       # The events and `events_omitted` are added after the fit, in `@slack` and what is
       # left.
       |> fit(max_bytes - @slack)
 
-    if is_nil(run.events_pruned_at) do
+    if is_nil(run.events_pruned_at) and not member? do
       events(run, base, max_bytes)
     else
       base
@@ -249,8 +257,7 @@ defmodule Apiary.Runs.Diagnostics do
       "state" => run.state,
       "created_at" => time(run.inserted_at),
       "organisation" => %{"slug" => organisation_slug(run.organisation)},
-      "workspace" => %{"id" => workspace_id(run.workspace)},
-      "model_keys" => model_keys(run, reader)
+      "workspace" => %{"id" => workspace_id(run.workspace)}
     }
     |> put("reason", code(run.reason))
     |> put("exit_state", if(run.exit_state in Run.states(), do: run.exit_state))
@@ -263,10 +270,22 @@ defmodule Apiary.Runs.Diagnostics do
     |> put("work_item", work_item(run.dispatch_run))
     |> put("target", target(run))
     |> put("gateway", run.gateway && run.gateway.public_id)
-    |> put("machine", machine(dispatch, run.dispatch_run))
+    |> put_place(run, dispatch, reader)
     |> put("variables", variables(run.registration_variables))
     |> put("qory_version", nonempty(run.qory_version))
     |> put("forager_version", nonempty(run.forager_version))
+  end
+
+  # Where the run ran: the machine type and the model keys, or, for a run that a member has
+  # in a program on their computer, the member's session, which does not show the member.
+  defp put_place(member, %Run{member_since: %DateTime{} = since} = run, _dispatch, _reader),
+    do:
+      Map.put(member, "member_session", %{"since" => time(since), "runtime" => run.member_program})
+
+  defp put_place(member, run, dispatch, reader) do
+    member
+    |> Map.put("model_keys", model_keys(run, reader))
+    |> put("machine", machine(dispatch, run.dispatch_run))
   end
 
   # The machine type the run used, as `type`: the type of its dispatch's claim answer,
@@ -479,7 +498,8 @@ defmodule Apiary.Runs.Diagnostics do
   # one claimed last at or before the claim registered the run. A claim writes its run in the transaction that
   # writes the dispatch, at the claim's time, and a dispatch released or lapsed before
   # its handover takes its run with it, so no later dispatch of the row is the run's. Nil
-  # for a run registered without a claim.
+  # for a run registered without a claim, and for a run that a member has: an earlier claim
+  # of its row registered another run.
   defp dispatch(%Run{dispatch_id: id}) when is_binary(id),
     do:
       Repo.one(
@@ -494,7 +514,7 @@ defmodule Apiary.Runs.Diagnostics do
     # which no claim registered, has no dispatch.
     registered = run.registered_at || run.inserted_at
 
-    if Run.registered?(run), do: claimed_by(id, registered)
+    if Run.registered?(run) and not Run.member?(run), do: claimed_by(id, registered)
   end
 
   defp claimed_by(id, registered) do

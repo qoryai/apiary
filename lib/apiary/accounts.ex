@@ -294,6 +294,8 @@ defmodule Apiary.Accounts do
     delete(user, &(&1 |> Scope.for_instance() |> Scope.put_origin(origin)))
   end
 
+  # The work items that the person has in a program on their computer are no member's any
+  # more (`Apiary.WorkItems.clear_member/1`).
   defp delete(%User{id: id}, actor) do
     Repo.transact(fn ->
       # The lock order (docs/access.md): every organisation the person is a member of, in
@@ -320,16 +322,18 @@ defmodule Apiary.Accounts do
            {:ok, memberships} <- Organisations.end_memberships(user, actor),
            tokens = Repo.all_by(UserToken, user_id: id),
            {_count, _} = Repo.delete_all(from t in UserToken, where: t.user_id == ^id),
+           left = Apiary.WorkItems.clear_member(id),
            {:ok, tombstone} <- user |> User.delete_changeset() |> Repo.update() do
-        {:ok, {tombstone, tokens, memberships}}
+        {:ok, {tombstone, tokens, memberships, left}}
       else
         [_ | _] -> {:error, :last_owner}
         {:error, _reason} = error -> error
       end
     end)
     |> case do
-      {:ok, {tombstone, tokens, memberships}} ->
+      {:ok, {tombstone, tokens, memberships, left}} ->
         Organisations.broadcast_membership_changes(memberships)
+        :ok = Apiary.Dispatches.MemberRun.told_left(left)
         {:ok, {tombstone, tokens}}
 
       {:error, _reason} = error ->
@@ -519,17 +523,21 @@ defmodule Apiary.Accounts do
 
   ## The log-in from the terminal
 
-  # With the feature `member_sessions` (`ApiaryWeb.Contract.LoginController`), which counts
-  # each call against its limits first. A log-in's result is the code of a member key, made
+  # With the feature `secrets` (`ApiaryWeb.Contract.LoginController`), which counts each call
+  # against its limits first. A log-in's result is the code of a member key, made
   # by `Apiary.AccessKeys.create_login_code/3`; every refusal is `:unauthorized`.
 
   # The tries of one emailed code, right or wrong.
   @login_code_tries 5
 
-  # log_in_from_terminal/3 checks the password as the log-in page does, with the same work
-  # for an address with no account and one with no password, and makes the code only while
-  # the account still has the password checked.
-  @doc false
+  @doc """
+  log_in_from_terminal/3 logs in the account of `email` with its password, for the key of
+  `computer`: `{:ok, code, user}`, the code of the member key
+  (`Apiary.AccessKeys.create_login_code/3`), or `{:error, :unauthorized}`. It checks the
+  password as the log-in page does, with the same work for an address with no account and
+  one with no password, and makes the code only while the account still has the password
+  checked.
+  """
   @spec log_in_from_terminal(String.t(), String.t(), String.t()) ::
           {:ok, String.t(), %User{}} | {:error, :unauthorized}
   def log_in_from_terminal(email, password, computer) do
@@ -547,13 +555,15 @@ defmodule Apiary.Accounts do
     end
   end
 
-  # log_in_from_terminal/4 is the log-in with the emailed code `typed` of `attempt`. The
-  # try is counted before the lookup: past 5, the right code is refused too. The code is
-  # used up in the transaction that makes the key's code, under the account's lock, so a
-  # change of the password, a suspension or the deletion, which delete it, end the log-in.
-  # An address not confirmed is confirmed as by the emailed link (`confirm/2`): the
-  # account's tokens, returned, have ended, and the caller disconnects their sessions.
-  @doc false
+  @doc """
+  log_in_from_terminal/4 is the log-in with the emailed code `typed` of `attempt`
+  (`deliver_login_code/2`). The try is counted before the lookup: past 5, the right code is
+  refused too. The code is used up in the transaction that makes the key's code, under the
+  account's lock, so a change of the password, a suspension or the deletion, which delete
+  it, end the log-in. An address not confirmed is confirmed as by the emailed link
+  (`login_user_by_magic_link/1`): the account's tokens, returned, have ended, and the caller
+  disconnects their sessions.
+  """
   @spec log_in_from_terminal(String.t(), <<_::256>>, String.t(), String.t()) ::
           {:ok, String.t(), %User{}, [%UserToken{}]} | {:error, :unauthorized}
   def log_in_from_terminal(email, attempt, typed, computer) do
@@ -588,10 +598,11 @@ defmodule Apiary.Accounts do
 
   defp confirm_by_code(user, _token), do: {:ok, {user, []}}
 
-  # deliver_login_code/2 emails the account of `email` a code for a log-in from the
-  # terminal, bound to `attempt`; nothing for an address with no account in use. It answers
-  # `:ok` whatever came of it: the terminal was answered before.
-  @doc false
+  @doc """
+  deliver_login_code/2 emails the account of `email` a code for a log-in from the terminal,
+  bound to `attempt`; nothing for an address with no account in use. Returns `:ok` in both
+  cases: the terminal got its answer before.
+  """
   @spec deliver_login_code(String.t(), <<_::256>>) :: :ok
   def deliver_login_code(email, attempt) do
     with %User{} = user <- get_user_by_email(email), nil <- sign_in_refusal(user) do

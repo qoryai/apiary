@@ -295,7 +295,7 @@ defmodule Apiary.WorkItems.Explore do
       END AS place
       FROM dispatch_runs AS d
       LEFT JOIN runs AS r ON r.dispatch_run_id = d.id
-        AND (r.registered_at IS NOT NULL OR r.node_id IS NOT NULL)
+        AND (r.registered_at IS NOT NULL OR r.node_id IS NOT NULL OR r.member_since IS NOT NULL)
       WHERE d.work_item_id = ? AND d.take_in = ?
       ORDER BY d.attempt DESC
       LIMIT 1

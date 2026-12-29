@@ -18,7 +18,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
 
   alias Apiary.{Access, Adapters, Features}
   alias Apiary.ModelKeys.Identity
-  alias ApiaryWeb.{Format, SourceComponents}
+  alias ApiaryWeb.{Format, People, SourceComponents}
   alias ApiaryWeb.InstanceLive.Features, as: FeaturesPage
 
   # What `connection.write` was before its split: an integration, a service, a runtime or a
@@ -325,6 +325,16 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   # `item_nouns`), else tickets, and one from a change request names that
   # (`source_change_nouns`); a take in again is the work item's. A test work item,
   # made from a typed line, has no ticket (`Apiary.WorkItems.take_in_test/2`).
+  # A work item freed from the member who had it is an entry of this action too.
+  def sentence(
+        :"work_item.take_in",
+        %{details: %{"freed" => true, "number" => number, "user_id" => id}},
+        names
+      ) do
+    name = People.short(names[:users][id] || People.former_member())
+    gettext("Freed work item #%{number} from %{name}", number: number, name: name)
+  end
+
   def sentence(:"work_item.take_in", %{details: %{"again" => true}}, _names),
     do: gettext("Took a work item in again")
 
@@ -795,8 +805,8 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   defp said(:"access_key.create_code", %{"node_id" => "dg_" <> _}, _actor),
     do: gettext("Made a code for a diagnostics key")
 
-  # A person's member keys, whose node's public id is `mb_`
-  # (`Apiary.AccessKeys.create_member_code/2`).
+  # A person's member keys, whose node's public id is `mb_`. An entry about a key that no
+  # log-in from the terminal made has no computer: the account page made codes before.
   defp said(:"access_key.create_code", %{"node_id" => "mb_" <> _}, _actor),
     do: gettext("Made a code for a key for qory")
 

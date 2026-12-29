@@ -78,6 +78,17 @@ defmodule Apiary.WorkItems.ExploreStatusTest do
       {:cancelled, [[end_cause: :undone]], []},
       {:cancelled, [[run: %{state: "cancelled"}]], []},
       {:cancelled, [[run: %{state: "cancelled", reason: "cancelled_by_member"}]], []},
+      # A run that a member had in place of a machine.
+      {:cancelled,
+       [
+         [
+           run: %{
+             state: "cancelled",
+             member_since: DateTime.utc_now(),
+             member_program: "claude"
+           }
+         ]
+       ], []},
       {:time_limit, [[run: %{state: "cancelled", reason: "timeout"}]], []},
       # Open questions wait for answers at any count of runs.
       {:questions, at_limit(result: questions_result()), []},

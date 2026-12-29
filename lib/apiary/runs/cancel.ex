@@ -22,6 +22,10 @@ defmodule Apiary.Runs.Cancel do
   #
   # The run's state still comes from its exit. The mark is not folded: a rebuild keeps it.
   #
+  # A run that a member has in a program on their computer (`Apiary.Runs.Run.member?/1`)
+  # has no gateway that reads the mark, so nobody cancels it (`:not_running`): it ends with
+  # the hand back or the free of its work item (`Apiary.Dispatches.MemberRun`).
+  #
   # Locks: one transaction, in the order the run's end locks
   # (`Apiary.Dispatches.RunEnd`): the rows `Apiary.Dispatches.RunEnd.hold/1` locks, the
   # work item among them; then the run of the queue (`Apiary.Dispatches.RunEnd.lock/1`);
@@ -51,21 +55,53 @@ defmodule Apiary.Runs.Cancel do
   (`run.cancel`); `{:error, :not_found}` for a run the workspace does not have;
   `{:error, :not_running}` for a run that is neither running nor lost and not ended
   (`cancellable?/1`): queued, claimed and not started, ended, lost for good, with its exit
-  or its starter's outcome; or whose run of the queue ended.
+  or its starter's outcome; that a member has (`Apiary.Runs.Run.member?/1`); or whose run
+  of the queue ended.
   """
   @spec cancel(Scope.t(), Run.t()) :: {:ok, Run.t()} | {:error, refusal}
   def cancel(%Scope{} = scope, %Run{} = run) do
     with :ok <- Access.authorize(scope, :"run.cancel", run),
-         {:ok, {cancelled, written?}} <- Repo.transact(fn -> locked(scope, run) end) do
-      if written?, do: told(cancelled)
+         {:ok, {cancelled, written}} <- Repo.transact(fn -> locked(scope, run) end) do
+      :ok = tell({cancelled, written})
       {:ok, cancelled}
     end
   end
 
-  defp locked(scope, %Run{id: id, dispatch_run_id: dispatch_run_id}) do
+  # A member's start of a process on the run's work item that is open ends with the
+  # cancel of a machine's run (`Apiary.Facts.MemberStart.close/3`).
+  defp locked(scope, %Run{dispatch_run_id: dispatch_run_id} = run) do
     _held = RunEnd.hold(dispatch_run_id)
     dispatch_run = RunEnd.lock(dispatch_run_id)
 
+    with {:ok, {%Run{cancel_requested_at: at}, true}} = cancelled <-
+           cancel_held(scope, run, dispatch_run) do
+      if is_binary(dispatch_run && dispatch_run.work_item_id),
+        do: :ok = MemberStart.close([dispatch_run.work_item_id], at)
+
+      cancelled
+    end
+  end
+
+  @typep cancelled :: {Run.t(), boolean}
+
+  @doc false
+  # tell/1 tells the pages of what `cancel_held/3` wrote, once its transaction committed.
+  @spec tell(cancelled) :: :ok
+  def tell({cancelled, true}) do
+    told(cancelled)
+    :ok
+  end
+
+  def tell({_cancelled, false}), do: :ok
+
+  @doc false
+  # cancel_held/3 is `cancel/2` in the caller's transaction, which asked `run.cancel` and
+  # holds what `Apiary.Dispatches.RunEnd.hold/1` holds, then `dispatch_run`, the run of the
+  # queue of `run`: the caller tells what it wrote (`tell/1`). It closes no member's start:
+  # where a member takes the work item over, the run that takes the place of `run` reads it.
+  @spec cancel_held(Scope.t(), Run.t(), DispatchRun.t() | nil) ::
+          {:ok, cancelled} | {:error, :not_found | :not_running}
+  def cancel_held(scope, %Run{id: id}, dispatch_run) do
     held =
       Repo.one(
         from r in Run,
@@ -80,7 +116,7 @@ defmodule Apiary.Runs.Cancel do
       is_nil(held) -> {:error, :not_found}
       Run.cancel_requested?(held) -> {:ok, {held, false}}
       not running?(held, dispatch_run) -> {:error, :not_running}
-      true -> mark(scope, held, dispatch_run)
+      true -> mark(scope, held)
     end
   end
 
@@ -92,7 +128,8 @@ defmodule Apiary.Runs.Cancel do
   @doc """
   Whether a member can cancel `run`, as the pages read it: running, or lost and not ended
   (`ended?/2`), so that its gateway may still attach it again; with no exit, no outcome
-  and no mark. A run that waits in the queue, or that a claim registered and that has not
+  and no mark. The run of a member is left with its work item in place of a cancel. A run
+  that waits in the queue, or that a claim registered and that has not
   started, is not running; a lost run that is lost for good has ended. `cancel/2` also
   reads its run of the queue, under the lock: the lost-run check ends that row `lost`
   only once the run is lost for good (`Apiary.Dispatches.RunEnd`), so a lost run that
@@ -100,7 +137,7 @@ defmodule Apiary.Runs.Cancel do
   """
   @spec cancellable?(Run.t()) :: boolean
   def cancellable?(%Run{} = run) do
-    not Run.queued?(run) and alive?(run) and is_nil(run.exited_at) and
+    not Run.member?(run) and not Run.queued?(run) and alive?(run) and is_nil(run.exited_at) and
       is_nil(run.exit_state) and is_nil(run.outcome_state) and not Run.cancel_requested?(run)
   end
 
@@ -232,13 +269,8 @@ defmodule Apiary.Runs.Cancel do
     end
   end
 
-  # A member's start of a process on the run's work item that is open ends with the
-  # cancel (`Apiary.Facts.MemberStart.close/2`).
-  defp mark(scope, held, dispatch_run) do
+  defp mark(scope, held) do
     now = DateTime.utc_now()
-
-    if is_binary(dispatch_run && dispatch_run.work_item_id),
-      do: :ok = MemberStart.close([dispatch_run.work_item_id], now)
 
     marked =
       held
@@ -249,10 +281,9 @@ defmodule Apiary.Runs.Cancel do
       )
       |> Repo.update!()
 
-    with {:ok, _entry} <-
-           Audit.record(Repo, scope, :"run.cancel", marked, %{
-             details: %{"number" => marked.number}
-           }),
+    details = %{"number" => marked.number}
+
+    with {:ok, _entry} <- Audit.record(Repo, scope, :"run.cancel", marked, %{details: details}),
          do: {:ok, {marked, true}}
   end
 
@@ -295,12 +326,16 @@ defmodule Apiary.Runs.Cancel do
   end
 
   @doc """
-  The name of the member who cancelled `run`, as a stored text has it, in any reader's
-  words: the local part of their address, "Former member" once their account is
-  deleted. Nil for a run with no mark.
+  The name of the member who cancelled `run`, or who freed its work item from the member
+  who had it (`Apiary.Runs.Run.freed?/1`), as a stored text has it, in any reader's words:
+  the local part of their address, "Former member" once their account is deleted. Nil for
+  a run with neither.
   """
   @spec canceller(Run.t() | map()) :: String.t() | nil
-  def canceller(%{cancel_requested_at: %DateTime{}} = run) do
+  def canceller(run),
+    do: if(Run.cancel_requested?(run) or Run.freed?(run), do: canceller_name(run))
+
+  defp canceller_name(run) do
     case Map.get(run, :cancel_requested_by_id) do
       nil ->
         ApiaryWeb.People.former_member()
@@ -313,6 +348,4 @@ defmodule Apiary.Runs.Cancel do
         |> ApiaryWeb.People.short()
     end
   end
-
-  def canceller(_run), do: nil
 end

@@ -258,6 +258,8 @@ defmodule Apiary.Runs.Sender do
   gateway); the key of the instance's pool, which has no workspace, a run its pool is
   bound to; any other key a run of the key's workspace.
   """
+  # A person's member key finds the run that the person has in a program on their computer,
+  # or had (`Apiary.Runs.Run.member?/1`), wherever its workspace is.
   @spec run_query(AccessKey.t(), Ecto.UUID.t(), keyword) :: Ecto.Query.t()
   def run_query(access_key, run_id, opts \\ [])
 
@@ -268,6 +270,10 @@ defmodule Apiary.Runs.Sender do
   # The runs `access_key` finds, as `run_query/3` takes one of them.
   defp key_runs(%AccessKey{node: %Node{kind: :gateway, id: id}}),
     do: from(r in Run, where: r.gateway_id == ^id)
+
+  defp key_runs(%AccessKey{node: %Node{kind: :member}, created_by_id: person_id})
+       when is_binary(person_id),
+       do: from(r in Run, where: r.member_id == ^person_id)
 
   defp key_runs(%AccessKey{workspace_id: nil, node_id: node_id}) when is_binary(node_id),
     do: from(r in Run, where: r.node_id == ^node_id)

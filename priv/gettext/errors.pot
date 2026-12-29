@@ -236,6 +236,11 @@ msgstr ""
 msgid "Reads only needs at least one path."
 msgstr ""
 
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "Remove review_group or reviewers from workflow %{workflow}."
+msgstr ""
+
 #: lib/apiary/kinds/endpoint.ex
 #, elixir-autogen, elixir-format
 msgid "Remove the %{character} and everything after it. The address takes a path, but no query or fragment."

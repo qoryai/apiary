@@ -526,6 +526,107 @@ defmodule Apiary.Dispatches.Handover do
     end
   end
 
+  # member_documents/4 forms the documents of `dispatch_run`, a waiting run of the queue
+  # that a member takes in the program `runtime` on their computer, inside the caller's
+  # transaction, which holds its work item and then the run. They are those of a claim,
+  # with the harness `read` (`Apiary.Dispatches.HarnessReads.at_claim/3`), the checks of
+  # its target, its access, its harness, its change requests and its input, and the limit
+  # of the answer. What only a machine's run has is not formed, so nothing about it ends
+  # the run: no model choice, model key or time limit, no variable or secret, no build and
+  # no credential. `run_settings` has the runtime alone.
+  #
+  # `{:ok, formed}` with the encoded documents, the `run_settings` to keep, and `first` and
+  # `list` as `Apiary.Stages.claim_sessions!/5` takes them; `{:end, cause}` where a claim
+  # ends the run (`end_claimed/3`), or `{:error, :unavailable}`.
+  @doc false
+  @spec member_documents(DispatchRun.t(), String.t(), HarnessReads.read(), DateTime.t()) ::
+          {:ok, %{documents: String.t(), run_settings: map, first: map | nil, list: map}}
+          | {:end, atom | {:harness_unresolved, atom}}
+          | {:error, :unavailable}
+  def member_documents(%DispatchRun{} = dispatch_run, runtime, read, %DateTime{} = now) do
+    workspace = Repo.get!(Workspace, dispatch_run.workspace_id)
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, dispatch_run.work_item_id))
+    target = Target.dispatched(dispatch_run.id)
+    entries = Apiary.Stages.list_entries(dispatch_run)
+
+    with false <- untargeted?(dispatch_run, work_item, target, workspace),
+         :ok <- shared_access(dispatch_run),
+         {:ok, harness} <- harness(dispatch_run, target, read, now),
+         collection = RunCredentials.work_collection(dispatch_run, work_item, target),
+         level = RunCredentials.run_access(dispatch_run, entries),
+         {:ok, changes} <- WritableChanges.form(dispatch_run, target, collection, level),
+         {:further, {:ok, _paths, read_targets}} <-
+           {:further, further_repositories(workspace, target)} do
+      session = session_members(dispatch_run, nil, level)
+
+      dispatch_run
+      |> run_members(workspace, work_item, target)
+      |> Map.merge(%{
+        dispatch_run: dispatch_run,
+        step: dispatch_run.step,
+        documents_limit: answer_limit(),
+        domain: Domain.name(workspace),
+        target: target,
+        read_targets: read_targets,
+        work_item: work_item,
+        run_settings: Jason.OrderedObject.new([{"runtime", runtime}]),
+        session: session,
+        harness: with_level(harness, level),
+        deliver: delivered(dispatch_run),
+        change_requests: changes
+      })
+      |> with_input()
+      |> case do
+        {:ok, answer} ->
+          documents = answer |> DispatchAnswer.documents() |> Jason.encode!()
+
+          with :ok <- checked(documents), :ok <- within(documents, answer_limit()) do
+            shared? = List.keymember?(session, "shared_run", 0)
+
+            {:ok,
+             %{
+               documents: documents,
+               run_settings: %{"runtime" => runtime},
+               first: if(shared?, do: %{}),
+               list: %{entries: entries, not_kept: %{}}
+             }}
+          end
+
+        not_formed ->
+          not_formed
+      end
+    else
+      true -> inputs_ended(dispatch_run, work_item, "target", "required")
+      {:end, _cause} = ended -> ended
+      {:further, {:error, rule}} -> variables_ended(dispatch_run, work_item, target, rule)
+    end
+  end
+
+  # What `member_documents/4` forms the documents from, with the run's input.
+  defp with_input(%{dispatch_run: dispatch_run, work_item: work_item} = answer) do
+    run = %{
+      domain: answer.domain,
+      target: answer.target,
+      destinations: Apiary.Targets.destinations(work_item.workspace_id),
+      track: Apiary.Stages.input_track(dispatch_run, work_item)
+    }
+
+    case Inputs.explore(work_item, dispatch_run, run, budget(answer)) do
+      {:ok, inputs} ->
+        {:ok, Map.put(answer, :inputs, inputs)}
+
+      {:error, {:inputs_invalid, input, rule}} ->
+        inputs_ended(dispatch_run, work_item, input, rule)
+
+      {:error, :ticket_gone} ->
+        {:end, :ticket_gone}
+
+      {:error, :answer_too_large} ->
+        Logger.error("a take could not be made: the run's documents do not fit their limit")
+        {:error, :unavailable}
+    end
+  end
+
   # The lifetime of the claim's machine, from the time limits the claim read for the run,
   # with the time of the build for a run that builds (`RunEnd.lifetime_minutes/3`), kept
   # on its dispatch, which the claim answer gives.

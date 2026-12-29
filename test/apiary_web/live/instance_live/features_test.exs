@@ -64,9 +64,6 @@ defmodule ApiaryWeb.InstanceLive.FeaturesTest do
       |> String.split()
       |> Enum.join(" ")
 
-  # The features the page lists: not those that are not released.
-  defp listed, do: Features.all() -- Features.unreleased()
-
   defp row_ids(view),
     do:
       view
@@ -128,8 +125,7 @@ defmodule ApiaryWeb.InstanceLive.FeaturesTest do
       {:ok, view, html} = live(conn, ~p"/instance/features")
 
       assert html =~ @intro
-      assert row_ids(view) == Enum.map(listed(), &"feature-#{&1}")
-      refute has_element?(view, "#feature-member_sessions")
+      assert row_ids(view) == Enum.map(Features.all(), &"feature-#{&1}")
       refute has_element?(view, "#features-env")
 
       assert text(view, "#feature-observability-title") == "Record and runs"
@@ -299,7 +295,7 @@ defmodule ApiaryWeb.InstanceLive.FeaturesTest do
       refute has_element?(view, "#features-preview")
 
       # A row that turns nothing else shows no line; one turned off names what needs it.
-      store!(Enum.map(listed() -- [:registry], &to_string/1))
+      store!(Enum.map(Features.all() -- [:registry], &to_string/1))
       {:ok, view, _html} = live(conn, ~p"/instance/features")
       toggle(view, :path_rules)
       refute has_element?(view, "#features-preview")
@@ -312,7 +308,7 @@ defmodule ApiaryWeb.InstanceLive.FeaturesTest do
 
     test "a switch turned off turns off what needs it in the form; back on, they stay off",
          %{conn: conn} do
-      store!(Enum.map(listed() -- [:registry], &to_string/1))
+      store!(Enum.map(Features.all() -- [:registry], &to_string/1))
       before = Features.enabled()
       {:ok, view, _html} = live(conn, ~p"/instance/features")
 

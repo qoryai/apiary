@@ -1,35 +1,36 @@
 defmodule ApiaryWeb.Contract.LoginController do
-  @moduledoc false
-  # The log-in from the terminal, with the feature `member_sessions`: `POST /v1/login/code`
-  # asks for a code by email, and `POST /v1/login` logs in with the password or that code,
-  # in the shapes of the member contract (`member/v1`: login-code.schema.json and
-  # login.schema.json, and their answers). `qory` has no key yet, so both are unsigned, as
-  # their answers are; the enrolment that follows, with the code of the 201, makes the key
-  # (`Apiary.AccessKeys.create_login_code/3`).
-  #
-  # The refusals, in order: the 404 of a path that does not exist where the feature is off
-  # (`ApiaryWeb.Features.Routes`); 413 over 8 KiB (`ApiaryWeb.Contract.RawBody`); 415; 400
-  # `invalid_request` for a body of the wrong form, a member given twice included; 409
-  # `no_mail`, of the request for a code alone, whatever the address; 429 with
-  # `Retry-After`; 401, of the log-in alone and one answer whatever the reason, a text that
-  # can be no address or no code included. A failure of the server is 503 `unavailable`.
-  #
-  # The limits are the log-in page's, in the same buckets (`ApiaryWeb.AttemptLimits`),
-  # counted before anything is looked up. Both calls spend the client's bucket. A log-in
-  # with a password spends the address's too; one with a code does not, so who tries
-  # passwords for an address does not shut out the code sent to it, which has 5 tries of
-  # its attempt. The request for a code spends the address's of the log-in link.
-  #
-  # The request for a code is answered before the address is looked up: the lookup, the
-  # code and the email follow in a task, so neither the answer nor its time says whether
-  # the address has an account. A log-in with a password costs the same for an address
-  # with none (`Apiary.Accounts.User.valid_password?/2`).
-  #
-  # Nothing here logs the address, the password, the attempt or a code: the body is read
-  # raw, taken off the conn before anything can fail, and of an exception the class alone is
-  # logged.
+  @moduledoc """
+  The log-in from the terminal, with the feature `secrets`: `POST /v1/login/code` asks for
+  a code by email, and `POST /v1/login` logs in with the password or that code, in the
+  shapes of the member contract (`member/v1`: login-code.schema.json and
+  login.schema.json, and their answers). `qory` has no key yet, so both are unsigned, as
+  their answers are; the enrolment that follows, with the code of the 201, makes the key
+  (`Apiary.AccessKeys.create_login_code/3`).
+
+  The refusals, in order: the 404 of a path that does not exist where the feature is off
+  (`ApiaryWeb.Features.Routes`); 413 over 8 KiB (`ApiaryWeb.Contract.RawBody`); 415; 400
+  `invalid_request` for a body of the wrong form, a member given twice included; 409
+  `no_mail`, of the request for a code alone, whatever the address; 429 with
+  `Retry-After`; 401, of the log-in alone and one answer whatever the reason, a text that
+  can be no address or no code included. A failure of the server is 503 `unavailable`.
+
+  The limits are the log-in page's, in the same buckets (`ApiaryWeb.AttemptLimits`),
+  counted before anything is looked up. Both calls spend the client's bucket. A log-in
+  with a password spends the address's too; one with a code does not, so who tries
+  passwords for an address does not shut out the code sent to it, which has 5 tries of
+  its attempt. The request for a code spends the address's of the log-in link.
+
+  The request for a code is answered before the address is looked up: the lookup, the
+  code and the email follow in a task, so neither the answer nor its time says whether
+  the address has an account. A log-in with a password costs the same for an address
+  with none (`Apiary.Accounts.User.valid_password?/2`).
+
+  Nothing here logs the address, the password, the attempt or a code: the body is read
+  raw, taken off the conn before anything can fail, and of an exception the class alone is
+  logged.
+  """
   use ApiaryWeb, :controller
-  use ApiaryWeb.Features, :member_sessions
+  use ApiaryWeb.Features, :secrets
 
   require Logger
 

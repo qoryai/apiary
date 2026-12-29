@@ -84,15 +84,55 @@ defmodule Apiary.Findings do
   def list(%WorkItem{}, nil), do: []
 
   def list(%WorkItem{id: id, take_in: take_in}, target_id) do
-    findings =
-      Repo.all(
-        from f in Finding,
-          where: f.work_item_id == ^id and f.take_in == ^take_in and f.target_id == ^target_id,
-          order_by: [desc: f.state == "open", asc: f.number],
-          limit: @max_listed,
-          preload: [:target]
-      )
+    from(f in Finding,
+      where: f.work_item_id == ^id and f.take_in == ^take_in and f.target_id == ^target_id,
+      order_by: [desc: f.state == "open", asc: f.number],
+      limit: @max_listed,
+      preload: [:target]
+    )
+    |> Repo.all()
+    |> with_events()
+  end
 
+  @doc false
+  # to_accept/3 is the findings that an accept of a stopped stage closes, each as `list/2`
+  # has it, by number: the open ones that the stage `stage_id` owns in the current take in
+  # of `work_item`, on every target (`accept_open/3`), and those of `ids`
+  # (`accept_listed/3`).
+  @spec to_accept(WorkItem.t(), String.t(), [Ecto.UUID.t()]) :: [Finding.t()]
+  def to_accept(%WorkItem{id: id, take_in: take_in}, stage_id, ids) do
+    from(f in Finding,
+      where: f.work_item_id == ^id and f.take_in == ^take_in and f.state == "open",
+      where: f.stage_id == ^stage_id or f.id in ^ids,
+      order_by: f.number,
+      limit: @max_listed,
+      preload: [:target]
+    )
+    |> Repo.all()
+    |> with_events()
+  end
+
+  @doc false
+  # left_unfixed/2 is the findings of `unfixed/2` for the stages `stage_ids`, in its order,
+  # each as `list/2` has it.
+  @spec left_unfixed(WorkItem.t(), [String.t()]) :: [Finding.t()]
+  def left_unfixed(%WorkItem{id: id, take_in: take_in}, stage_ids) do
+    from(f in Finding,
+      where: f.work_item_id == ^id and f.take_in == ^take_in and f.stage_id in ^stage_ids,
+      where: f.state in ["open", "accepted"],
+      order_by: [
+        asc: fragment("array_position(?, ?)", type(^stage_ids, {:array, :string}), f.stage_id),
+        asc: f.state == "open",
+        asc: f.number
+      ],
+      limit: @max_listed,
+      preload: [:target]
+    )
+    |> Repo.all()
+    |> with_events()
+  end
+
+  defp with_events(findings) do
     events = newest_events(Enum.map(findings, & &1.id))
     Enum.map(findings, &%{&1 | events: Map.get(events, &1.id, [])})
   end
@@ -415,9 +455,27 @@ defmodule Apiary.Findings do
         count,
         number: Format.number(count)
       ),
-      gettext("%{stage} passes only when none is open.", stage: stage)
+      rule_line(stage)
     ]
   end
+
+  @doc false
+  # open_lines/2 is `refusal_lines/2` without the action, for a reader who acts elsewhere
+  # than on the page.
+  @spec open_lines(pos_integer, String.t()) :: [String.t()]
+  def open_lines(count, stage) do
+    [
+      ngettext(
+        "1 blocking finding is open.",
+        "%{number} blocking findings are open.",
+        count,
+        number: Format.number(count)
+      ),
+      rule_line(stage)
+    ]
+  end
+
+  defp rule_line(stage), do: gettext("%{stage} passes only when none is open.", stage: stage)
 
   @doc """
   The message of the run contract's refusal `open_blocking_findings` of a verdict

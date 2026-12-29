@@ -40,6 +40,12 @@ defmodule Apiary.Dispatches.RunEnd do
   #   `machine_stopped` (`runs.start_failure`), where the check would mark it lost; the
   #   check ends `lost` such a run whose end was not written.
   #
+  # A run that a member has in a program on their computer (`Apiary.Runs.Run.member?/1`)
+  # has no gateway and no machine, so none of the four ends it: its program says how it
+  # ended, and that is its exit (`member_ended/3`), `run_ended`; or the member leaves it,
+  # `released`, and its stage waits for a machine (`member_left/3`); or its work item
+  # closes, `closed` (`member_closed/2`).
+  #
   # **A build.** A run that builds its target's environment image
   # (`Apiary.Dispatches.DispatchRun.builds?/1`) and that the check ends `lost` records
   # that end as its last build's failure, on the environment record of its collection
@@ -216,12 +222,12 @@ defmodule Apiary.Dispatches.RunEnd do
 
   require Logger
 
-  alias Apiary.{Dispatches, Environments, ModelKeys, Repo}
-  alias Apiary.Dispatches.{Built, Dispatch, DispatchRun, Settle, Slots}
+  alias Apiary.{Dispatches, Environments, ModelKeys, Processes, Repo}
+  alias Apiary.Dispatches.{Built, Dispatch, DispatchRun, MemberRun, Settle, Slots}
   alias Apiary.Environments.Record
   alias Apiary.Lingo.Domain
   alias Apiary.Organisations.Workspace
-  alias Apiary.Runs.{Event, Run}
+  alias Apiary.Runs.{Event, Fold, Run}
   alias Apiary.WorkItems.WorkItem
 
   @typedoc false
@@ -693,6 +699,7 @@ defmodule Apiary.Dispatches.RunEnd do
   defp requeue_for_image(dispatch_run, run) do
     with false <- Run.cancel_requested?(run),
          {:ok, next} <- Dispatches.requeue_for_image(dispatch_run) do
+      :ok = Apiary.Stages.row_goes_on!(dispatch_run, next)
       [next.workspace_id | Settle.told(next.work_item_id)]
     else
       _cancelled_or_not_requeued -> []
@@ -718,8 +725,12 @@ defmodule Apiary.Dispatches.RunEnd do
       paused_until = ModelKeys.cooling_until(providers, now)
 
       case Dispatches.requeue_for_pause(dispatch_run, paused_until, report_wait_until(run, now)) do
-        {:ok, next} -> [next.workspace_id | Settle.told(next.work_item_id)]
-        {:error, _not_requeued} -> []
+        {:ok, next} ->
+          :ok = Apiary.Stages.row_goes_on!(dispatch_run, next)
+          [next.workspace_id | Settle.told(next.work_item_id)]
+
+        {:error, _not_requeued} ->
+          []
       end
     else
       []
@@ -737,8 +748,11 @@ defmodule Apiary.Dispatches.RunEnd do
   # the work item `FOR UPDATE` (`hold/1`), and only with `secrets` can a person add a
   # variable. With every name set already, nothing is queued, and the stage escalates.
   # The workspaces whose queue changed, and the work item to tell.
+  # So does the stage at the end of a member's run, which gets no variables: the run that
+  # continues it would wait for names that the member's program never gets.
   defp variables_asked(%DispatchRun{} = dispatch_run, %Run{} = run, :run_ended) do
-    with true <- Apiary.Stages.on?() and Apiary.Features.on?(:secrets),
+    with false <- Run.member?(run),
+         true <- Apiary.Stages.on?() and Apiary.Features.on?(:secrets),
          true <- Run.escalated_end?(run),
          %{names: names, target: target} <- Apiary.Stages.variables_asked(dispatch_run),
          [_ | _] = missing <- missing_variables(dispatch_run, target, names),
@@ -828,15 +842,278 @@ defmodule Apiary.Dispatches.RunEnd do
 
   def run_ended(%Run{}), do: []
 
+  # member_ended/3 ends `run`, a run that a member has in a program on their computer
+  # (`Apiary.Runs.Run.member?/1`), at `now`, as its program says it ended: what an exit's
+  # event and its projection do for a run on a machine, in one transaction with the locks
+  # of `run_ended/1`, as no gateway sends an event of it. `outcome` is the members of the
+  # exit, or `:kept` for the state and reason of the run's last next-session request,
+  # which must have got the end as its answer (`Apiary.Stages.closing_report/1`).
+  #
+  # `:ok`, also for a run that ended so before; `{:error, :run_ended}` for one that ended
+  # in another way; `{:error, :invalid_request}` for `:kept` with no such answer, with
+  # nothing changed.
+  @doc false
+  @spec member_ended(Run.t(), %{String.t() => term} | :kept, DateTime.t()) ::
+          :ok | {:error, :run_ended | :invalid_request}
+  def member_ended(%Run{id: run_id, dispatch_run_id: dispatch_run_id}, outcome, now)
+      when is_binary(dispatch_run_id) do
+    result =
+      Repo.transact(fn ->
+        held = hold(dispatch_run_id)
+        dispatch_run = lock(dispatch_run_id)
+        run = locked_run(run_id)
+
+        with {:ok, data} <- member_outcome(dispatch_run, outcome) do
+          cond do
+            same_end?(run, data) ->
+              {:ok, :repeated}
+
+            dispatch_run.state != :handed_over or not is_nil(run.exited_at) ->
+              {:error, :run_ended}
+
+            true ->
+              run = member_exit!(run, data, now)
+              {:ok, {:ended, finish(dispatch_run, run, :run_ended, now, held)}}
+          end
+        end
+      end)
+
+    case result do
+      {:ok, {:ended, changed}} ->
+        after_member_end(run_id, changed)
+
+      {:ok, :repeated} ->
+        :ok
+
+      {:error, _refused} = refused ->
+        refused
+    end
+  end
+
+  defp member_outcome(_dispatch_run, %{} = data), do: {:ok, data}
+
+  defp member_outcome(dispatch_run, :kept) do
+    case Apiary.Stages.closing_report(dispatch_run) do
+      {state, reason} ->
+        reserved? = reason in Apiary.Runs.Outcome.reserved_reasons()
+        {:ok, %{"state" => state, "reason" => if(reserved?, do: nil, else: reason)}}
+
+      nil ->
+        {:error, :invalid_request}
+    end
+  end
+
+  # Whether the run's exit was the one that `data` describes, by its state, its reason
+  # and its exit code.
+  defp same_end?(%Run{exit_state: nil}, _data), do: false
+
+  defp same_end?(%Run{} = run, data) do
+    {run.exit_state, run.exit_reason, run.exit_code} ==
+      {Fold.exit_state(data["state"], data["reason"]), data["reason"], data["exit_code"]}
+  end
+
+  # The registered run with the exit `data` at `now`, written as a projection writes an
+  # exit it folded.
+  defp member_exit!(%Run{} = run, data, now) do
+    changes =
+      Fold.member_end(
+        %{run | escalated: Apiary.Stages.escalated_at_exit?(run)},
+        data,
+        now
+      )
+
+    run |> Ecto.Changeset.change(Map.put(changes, :updated_at, now)) |> Repo.update!()
+  end
+
+  # member_left/3 ends the run that a member has of the run of the queue
+  # `dispatch_run_id`, at `now`, as its member has the work item no more, in the caller's
+  # transaction, which holds the work item `FOR UPDATE`
+  # (`Apiary.Dispatches.MemberRun.leave!/3`). `how` is why: the member handed it back
+  # (`:handed_back`), their account is deleted (`:taken_back`), or the person `user_id`
+  # freed the work item (`{:freed, user_id}`). The run ends:
+  #
+  #   * `released`, its record cancelled, with that reason where the member handed it back,
+  #     with who freed it where a person did, and with neither for a deleted account. The
+  #     place of the session that no report ended is queued again
+  #     (`Apiary.Dispatches.requeue_for_hand_back/1`), so a machine goes on from there;
+  #   * where the run's sessions had ended, and only the end was not sent, as that end
+  #     (`Apiary.Stages.closing_report/1`), and the stage steps: nothing of it is left to
+  #     do again;
+  #   * where the entry of its stage ended and a session after it did not, `run_ended` too,
+  #     its record cancelled: the stage steps by the entry's result
+  #     (`Apiary.Stages.entry_ended?/1`).
+  #
+  # What to tell once the transaction commits (`Apiary.Dispatches.broadcast/1`).
+  @doc false
+  @spec member_left(
+          Ecto.UUID.t(),
+          DateTime.t(),
+          :handed_back | :taken_back | {:freed, Ecto.UUID.t()}
+        ) :: [Ecto.UUID.t() | Settle.told()]
+  def member_left(dispatch_run_id, %DateTime{} = now, how) do
+    in_transaction!()
+    dispatch_run = lock(dispatch_run_id)
+    run = member_run!(dispatch_run_id)
+
+    case member_outcome(dispatch_run, :kept) do
+      {:ok, data} ->
+        finish(dispatch_run, member_exit!(run, data, now), :run_ended, now, nil)
+
+      {:error, :invalid_request} ->
+        run = member_over!(run, left_over(run, how, now), now)
+        ended? = Apiary.Stages.entry_ended?(dispatch_run)
+        told = finish(dispatch_run, run, if(ended?, do: :run_ended, else: :released), now, nil)
+        if ended?, do: told, else: told ++ handed_back(dispatch_run)
+    end
+  end
+
+  # What the end of a member's run writes on its record: that the member handed the work
+  # item back, or who freed it.
+  defp left_over(run, :handed_back, now) do
+    %{run | released_at: now} |> Fold.settle() |> Map.take(~w(state reason released_at)a)
+  end
+
+  defp left_over(_run, {:freed, user_id}, _now),
+    do: %{state: "cancelled", reason: nil, cancel_requested_by_id: user_id}
+
+  defp left_over(_run, :taken_back, _now), do: %{state: "cancelled", reason: nil}
+
+  # A place whose stage does not run any more, or that a newer run has taken, is not queued
+  # again; the comment that started the run waits for its run again.
+  defp handed_back(%DispatchRun{work_item_id: work_item_id} = dispatch_run) do
+    case Dispatches.requeue_for_hand_back(dispatch_run) do
+      {:ok, %DispatchRun{workspace_id: workspace_id} = next} ->
+        :ok = Apiary.Stages.row_goes_on!(dispatch_run, next)
+        [workspace_id | Settle.told(work_item_id)]
+
+      {:error, :not_requeued} ->
+        Apiary.Stages.start_again(dispatch_run)
+    end
+  end
+
+  # member_closed/2 ends the runs that members have of the work items `work_item_ids`,
+  # `closed`, at `now`, in the caller's transaction, which closes the work items and holds
+  # them `FOR UPDATE`: no gateway ends them. Their records are cancelled, with the reason
+  # `closed`, as a waiting run's is. The ids of the workspaces whose queue changed.
+  @doc false
+  @spec member_closed([Ecto.UUID.t()], DateTime.t()) :: [Ecto.UUID.t()]
+  def member_closed(work_item_ids, %DateTime{} = now) do
+    in_transaction!()
+
+    for id <- member_runs(work_item_ids), reduce: [] do
+      told ->
+        dispatch_run = lock(id)
+        _run = id |> member_run!() |> member_over!(%{state: "cancelled", reason: "closed"}, now)
+        Enum.uniq(told ++ end_locked(dispatch_run, :closed, now, nil))
+    end
+  end
+
+  # member_runs/1 is the runs of the queue of `work_item_ids` whose run a member has now,
+  # by id.
+  @doc false
+  @spec member_runs([Ecto.UUID.t()]) :: [Ecto.UUID.t()]
+  def member_runs(work_item_ids) do
+    Repo.all(
+      from d in DispatchRun,
+        join: r in Run,
+        on: r.dispatch_run_id == d.id,
+        where: d.work_item_id in ^work_item_ids and d.state == :handed_over,
+        where: not is_nil(r.member_since),
+        order_by: d.id,
+        select: d.id
+    )
+  end
+
+  # member_leaving/1 is what follows once the member of `work_item` has it no more
+  # (`Apiary.Dispatches.MemberRun.free/2`, `hand_back/2`), for the page that asks before it,
+  # read with no lock: whether their live run ends cancelled (`cancelled`), and the name of
+  # the stage that a machine then starts (`stage`), nil where none starts for sure or none
+  # can until a person acts (`Apiary.Runs.Waiting.needs_person?/1`). A live run that lacks
+  # only its end keeps its results, and the stage steps by them, as by those of a run whose
+  # entry of its stage ended (`member_left/3`). With no live run, the stage is that of the
+  # run that waits, else of the machine's run that the member took the work item from.
+  @doc false
+  @spec member_leaving(WorkItem.t()) :: %{cancelled: boolean, stage: String.t() | nil}
+  def member_leaving(%WorkItem{id: id} = work_item) do
+    case member_runs([id]) do
+      [run_id | _rest] ->
+        run = Repo.get!(DispatchRun, run_id)
+
+        if match?({:ok, _end}, member_outcome(run, :kept)),
+          do: %{cancelled: false, stage: nil},
+          else: %{cancelled: true, stage: if(goes_on?(run, work_item), do: starting(run))}
+
+      [] ->
+        run = waiting_run(work_item) || List.first(MemberRun.restarting(work_item))
+        %{cancelled: false, stage: run && starting(run)}
+    end
+  end
+
+  # The name of the stage that a machine starts in the place of `run`.
+  defp starting(run) do
+    name = stage_name(run)
+    if name && not Apiary.Runs.Waiting.needs_person?(run), do: name
+  end
+
+  # Whether the place of `run`, which a member has, is queued again as its member leaves it
+  # (`Apiary.Dispatches.requeue_for_hand_back/1`).
+  defp goes_on?(run, work_item) do
+    place = Apiary.Stages.at_row(work_item, run.work_item_process_id)
+
+    not Apiary.Stages.entry_ended?(run) and place.stage_id == run.stage_id and
+      place.stage_state == :running
+  end
+
+  # The first waiting run of the work item that waits for no variables.
+  defp waiting_run(%WorkItem{id: id, take_in: take_in}) do
+    Repo.one(
+      from d in DispatchRun,
+        where: d.work_item_id == ^id and d.take_in == ^take_in and d.state == :waiting,
+        where: is_nil(d.waits_for_variables),
+        order_by: [asc: d.queued_at, asc: d.id],
+        limit: 1
+    )
+  end
+
+  # The name of the stage of `run`; nil for a run in no stage, and for one of a process that
+  # starts besides at take in, which does not start its stage.
+  defp stage_name(%DispatchRun{stage_id: id, list_entry_id: nil, process_version_id: version_id})
+       when is_binary(id) and is_binary(version_id) do
+    with %{} = stage <- Processes.stage(Repo.get!(Processes.Version, version_id), id),
+         do: stage["name"]
+  end
+
+  defp stage_name(_run), do: nil
+
+  defp member_run!(dispatch_run_id) do
+    %Run{member_since: %DateTime{}} =
+      Repo.one!(from r in Run, where: r.dispatch_run_id == ^dispatch_run_id, lock: "FOR UPDATE")
+  end
+
+  # A member's run over with no exit, as `changes`.
+  defp member_over!(%Run{started_at: started_at} = run, changes, now) do
+    duration = max(DateTime.diff(now, started_at, :millisecond), 0)
+    changes = Map.merge(changes, %{duration_ms: duration, lost_at: nil, updated_at: now})
+    run |> Ecto.Changeset.change(changes) |> Repo.update!()
+  end
+
+  # What follows the end of a member's run once it committed: the pages are told. Its
+  # program sends no events, so it has no session records to write.
+  defp after_member_end(run_id, changed) do
+    Dispatches.broadcast(changed)
+    Run |> Repo.get!(run_id) |> Apiary.Runs.broadcast_changed()
+  end
+
   # unformed/2 ends the run of the queue of `run`, a run of a stage whose workflows run
   # as sessions of one run, with `cause`, `ticket_gone` or `inputs_invalid`, when the
   # input of its next session cannot be formed (`Apiary.Stages.next_session/2`), in a
   # separate transaction, with the locks of `run_ended/1`, and the outcome `error` as at
   # a claim that cannot form a run's input. The registered run is left as it is: its
-  # gateway closes it. The ids of the workspaces whose slots changed, and the work item to
-  # tell, for the caller to tell (`Apiary.Dispatches.broadcast/1`); none for a run of the
-  # queue no longer handed over. Once the end has committed the run's session records are
-  # written again, outside it (`Apiary.Runs.Sessions.write_after_end/1`).
+  # gateway closes it. One that a member has, which has no gateway, fails here. The ids of
+  # the workspaces whose slots changed, and the work item to tell, for the caller to tell
+  # (`Apiary.Dispatches.broadcast/1`); none for a run of the queue no longer handed over.
+  # Once the end has committed the run's session records are written again, outside it
+  # (`Apiary.Runs.Sessions.write_after_end/1`).
   @doc false
   @spec unformed(Run.t(), :ticket_gone | :inputs_invalid) :: [Ecto.UUID.t() | Settle.told()]
   def unformed(%Run{id: run_id, dispatch_run_id: dispatch_run_id}, cause)
@@ -847,7 +1124,14 @@ defmodule Apiary.Dispatches.RunEnd do
 
         with %DispatchRun{state: :handed_over} = dispatch_run <- lock(dispatch_run_id),
              %Run{} = run <- locked_run(run_id) do
-          {:ok, {finish(dispatch_run, run, cause, now(), held), true}}
+          now = now()
+
+          run =
+            if Run.member?(run),
+              do: member_exit!(run, %{"state" => "failed"}, now),
+              else: run
+
+          {:ok, {finish(dispatch_run, run, cause, now, held), true}}
         else
           _not_handed_over -> {:ok, {[], false}}
         end

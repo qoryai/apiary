@@ -18,6 +18,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   use ApiaryWeb, :html
 
   alias ApiaryWeb.ArtifactLive.Markdown
+  alias ApiaryWeb.RichText
   alias ApiaryWeb.WorkItemLive.VerifyTab
 
   @typedoc """
@@ -522,6 +523,18 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
       <p :if={@by_person} id={"#{@id}-approve"}>{gettext("Approve also covers the change.")}</p>
     </div>
     """
+  end
+
+  @doc false
+  # changed_lines/2 is the lines of `changed_since/1`, with no links.
+  @spec changed_lines(map, boolean) :: [String.t()]
+  def changed_lines(since, by_person) do
+    changes =
+      for change <- since.changes, do: change |> changed_line(nil) |> RichText.plain_text()
+
+    changes ++
+      List.wrap(since.yours) ++
+      if(by_person, do: [gettext("Approve also covers the change.")], else: [])
   end
 
   defp changed_line(%{cause: cause, number: number, version: version}, version_path) do

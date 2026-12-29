@@ -14,6 +14,7 @@ defmodule Apiary.EnvironmentsTest do
   import Ecto.Query
   import Apiary.AccessKeysFixtures
   import Apiary.DispatchedRunsFixtures, only: [registry_image: 2, workspace_gateway!: 1]
+  import Apiary.MemberRunsFixtures, only: [with_member!: 2]
   import Apiary.NodesFixtures
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures
@@ -633,6 +634,12 @@ defmodule Apiary.EnvironmentsTest do
 
       # A run queued before machine types.
       second = explore!(ctx)
+      # A run whose work item a member has needs no image, so no build ends it.
+      with_member = explore!(ctx)
+
+      Apiary.WorkItems.WorkItem
+      |> Repo.get!(with_member.work_item_id)
+      |> with_member!(ctx.scope.user)
 
       {1, _rows} =
         Repo.update_all(from(r in DispatchRun, where: r.id == ^second.id),
@@ -667,6 +674,8 @@ defmodule Apiary.EnvironmentsTest do
 
       assert %DispatchRun{state: :ended, end_cause: :build_failed} =
                Repo.get!(DispatchRun, second.id)
+
+      assert %DispatchRun{state: :waiting} = Repo.get!(DispatchRun, with_member.id)
     end
 
     test "a failed build under a new prebuild image ends the held runs, whatever image the old one has",

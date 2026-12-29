@@ -1,8 +1,8 @@
 defmodule ApiaryWeb.UserLive.ComputersPartTest do
   # Account › Computers (`ApiaryWeb.UserLive.ComputersPart`), with the feature
-  # `member_sessions`: the list of the computers a person logged in from in the terminal,
-  # Log out… confirmed in place, and its place in Keys for qory's. Not async: the
-  # instance's features are the node's.
+  # `secrets`: the list of the computers a person logged in from in the terminal, Log out…
+  # confirmed in place, and the part's absence without the feature. Not async: one test
+  # turns the feature off for the whole node.
   use ApiaryWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
@@ -11,15 +11,9 @@ defmodule ApiaryWeb.UserLive.ComputersPartTest do
   alias Apiary.{AccessKeys, Repo}
   alias Apiary.AccessKeys.AccessKey
 
-  @moduletag with_features: Apiary.Features.all(), unreleased: true
+  @moduletag needs: :secrets
 
   setup :register_and_log_in_user
-
-  defp switch(state) do
-    features = Application.get_env(:apiary, :features) -- [:member_sessions]
-    features = if state == :on, do: features ++ [:member_sessions], else: features
-    Application.put_env(:apiary, :features, features)
-  end
 
   test "has the command to log in, and the computers once there are some",
        %{conn: conn, scope: scope} do
@@ -32,7 +26,6 @@ defmodule ApiaryWeb.UserLive.ComputersPartTest do
            )
 
     refute has_element?(view, "#computers-list")
-    refute has_element?(view, "#member-keys")
 
     # The first, and any after it, that logs in while the page is open is listed at once.
     %{access_key: key} = login_key_fixture(scope, "dana-macbook")
@@ -86,24 +79,27 @@ defmodule ApiaryWeb.UserLive.ComputersPartTest do
     assert %AccessKey{revoked_at: nil} = Repo.get!(AccessKey, key.id)
   end
 
-  test "each state of the feature shows its keys alone", %{conn: conn, scope: scope} do
-    %{access_key: login} = login_key_fixture(scope, "dana-macbook")
-    switch(:off)
-    %{access_key: page} = member_key_fixture(scope)
+  test "a key that no log-in made is not on the page", %{conn: conn, scope: scope} do
+    %{access_key: page} = old_member_key_fixture(scope)
+    {:ok, view, _html} = live(conn, ~p"/users/settings")
+    refute has_element?(view, "#computers-list")
+    refute render(view) =~ page.key_id
+  end
+
+  @tag :feature_sets
+  test "is not on the page without the feature secrets, and a log-out's path does not exist",
+       %{conn: conn, scope: scope} do
+    %{access_key: key} = login_key_fixture(scope, "dana-macbook")
+    previous = Application.get_env(:apiary, :features)
+    on_exit(fn -> Application.put_env(:apiary, :features, previous) end)
+    Application.put_env(:apiary, :features, Apiary.Features.enabled() -- [:secrets])
 
     {:ok, view, _html} = live(conn, ~p"/users/settings")
     refute has_element?(view, "#computers")
-    assert has_element?(view, "#member-key-#{page.key_id}")
     refute render(view) =~ "dana-macbook"
-    path = "/users/settings/computers/#{login.key_id}/log-out"
+    path = "/users/settings/computers/#{key.key_id}/log-out"
     assert conn |> get(path) |> response(404) == conn |> get("/users/no-such") |> response(404)
     # Nor is a person who is not logged in sent to log in, as for a page that exists.
     assert get(build_conn(), path).status == 404
-
-    switch(:on)
-    {:ok, view, _html} = live(conn, ~p"/users/settings")
-    assert has_element?(view, "#computer-#{login.key_id}")
-    refute has_element?(view, "#member-keys")
-    refute render(view) =~ page.key_id
   end
 end

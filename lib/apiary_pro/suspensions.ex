@@ -190,8 +190,7 @@ defmodule ApiaryPro.Suspensions do
                          where: t.user_id == ^id and t.context in ["session", "login-code"]
                      ),
                    # The computers the person logged in from in the terminal log in again
-                   # once the account is active; their other member keys stay, refused
-                   # meanwhile.
+                   # once the account is active.
                    {:ok, _key_ids} <- Apiary.AccessKeys.revoke_login_keys(scope, user),
                    {:ok, _entry} <-
                      Audit.record(Repo, scope, :"instance.suspend_account", here, %{

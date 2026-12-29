@@ -411,6 +411,46 @@ defmodule ApiaryWeb.WorkItemLive.IndexTest do
     end
   end
 
+  describe "a work item that a member has" do
+    @describetag needs: [:factory, :workflow_model]
+
+    # The words of the row on All, each time it shows them.
+    defp said(conn, scope, work_item) do
+      {:ok, view, _html} = live(conn, page(scope))
+      view |> texts(row(work_item) <> " .q-wl-nx") |> Enum.uniq()
+    end
+
+    test "says with whom it runs, and with you for the member", %{conn: conn, scope: scope} do
+      %{user: sam} = member_fixture(scope)
+      work_item = at!(scope, :running)
+      machine = at!(scope, :running)
+      [alone] = said(conn, scope, machine)
+      Apiary.MemberRunsFixtures.with_member!(work_item, sam)
+
+      assert said(conn, scope, work_item) == ["#{alone} · with #{User.short_name(sam.email)}"]
+      assert said(log_in_user(build_conn(), sam), scope, work_item) == ["#{alone} · with you"]
+      assert said(conn, scope, machine) == [alone]
+    end
+
+    test "keeps the words of a state in which nothing runs", %{conn: conn, scope: scope} do
+      for status <- [:queued, :confirm, :questions] do
+        work_item = at!(scope, status)
+        words = said(conn, scope, work_item)
+        Apiary.MemberRunsFixtures.with_member!(work_item, member_fixture(scope).user)
+        assert said(conn, scope, work_item) == words
+      end
+    end
+
+    test "names nobody once the account is deleted", %{conn: conn, scope: scope} do
+      %{user: sam} = member_fixture(scope)
+      work_item = at!(scope, :running)
+      words = said(conn, scope, work_item)
+      Apiary.MemberRunsFixtures.with_member!(work_item, sam)
+      set!(work_item, member_id: nil)
+      assert said(conn, scope, work_item) == words
+    end
+  end
+
   describe "the ended views" do
     test "Closed says who ended each one", %{conn: conn, scope: scope} do
       %{user: member} = member_fixture(scope, :member)

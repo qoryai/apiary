@@ -16,10 +16,11 @@ defmodule ApiaryWeb.Routes do
 
   - `pipelines/0`: `:browser`, `:browser_json` (JSON for a signed-in page), `:api`,
     `:docs_admin` (the files of the documentation for instance admins),
-    `:contract` (a signed request of the server contract), `:contract_events` and
-    `:contract_registration` (the same, each typing its body and held to a bucket of the key's rate
-    limit) and `:path_scope` (the reserved names, `ApiaryWeb.ReservedSlugs`), with the
-    plugs of `ApiaryWeb.UserAuth` the routes pipe through imported. First, since the others pipe through them.
+    `:contract` (a signed request of the server contract), `:contract_events`,
+    `:contract_registration` and `:contract_run_api` (the same, each typing its body and
+    held to a bucket of the key's rate limit) and `:path_scope` (the reserved names,
+    `ApiaryWeb.ReservedSlugs`), with the plugs of `ApiaryWeb.UserAuth` the routes pipe
+    through imported. First, since the others pipe through them.
   - `public_routes/0`: the home page, `/docs`, `/health`, the server contract under
     `/.well-known` and `/v1`, enrolment among it, and, where `:dev_routes` is set, `/dev`.
   - `storybook_routes/0`: the component storybook at `/dev/storybook` (`docs/ui.md`,
@@ -146,6 +147,17 @@ defmodule ApiaryWeb.Routes do
           content_type: "application/json"
       end
 
+      # The same, for the run API, which also takes the key of a log-in from the terminal,
+      # for the run that the key's person has (`ApiaryWeb.Contract.RunApi.Run`).
+      pipeline :contract_run_api do
+        plug :accepts, ["json"]
+
+        plug ApiaryWeb.Contract.SignedRequest,
+          rate_limit: :registration,
+          content_type: "application/json",
+          with_login: true
+      end
+
       # A request of an adapter, signed with the adapter's access key, as the integration
       # contract has it (`ApiaryWeb.Contract.AdapterRequest`), which spends the key's bucket
       # for adapters. Of the `factory` feature, and left out of the module reference.
@@ -172,8 +184,8 @@ defmodule ApiaryWeb.Routes do
         plug ApiaryWeb.Contract.SignedRequest, kinds: [:diagnostics]
       end
 
-      # A person's set and unset of a variable or a secret, signed with their member key,
-      # which no other pipeline takes, in a bucket of its own.
+      # A person's set and unset of a variable or a secret, signed with their member key, in
+      # a bucket that only member keys spend.
       pipeline :contract_member do
         plug :accepts, ["json"]
 
@@ -183,14 +195,15 @@ defmodule ApiaryWeb.Routes do
           content_type: "application/json"
       end
 
-      # A person's calls from the terminal, with the feature `member_sessions`: signed with
-      # the member key of a log-in from the terminal, and no other.
+      # A person's calls from the terminal, with the feature `secrets`: signed with the
+      # member key of a log-in from the terminal, and no other. Not `:contract_member`, which
+      # is the same but for one answer: with the route's feature off, a signed request here
+      # is an unknown path (`ApiaryWeb.Features.Routes`).
       pipeline :contract_login do
         plug :accepts, ["json"]
 
         plug ApiaryWeb.Contract.SignedRequest,
           kinds: [:member],
-          login: true,
           rate_limit: :member,
           content_type: "application/json"
       end
@@ -288,7 +301,7 @@ defmodule ApiaryWeb.Routes do
       # its gateway, with the feature `workflow_model` (`ApiaryWeb.Contract.RunApi.Controller`,
       # docs/contract/run-api.md).
       scope "/v1/runs/:run_id", ApiaryWeb.Contract.RunApi do
-        pipe_through :contract_registration
+        pipe_through :contract_run_api
 
         get "/work-item", Controller, :work_item
         get "/artifacts", Controller, :index
@@ -319,8 +332,8 @@ defmodule ApiaryWeb.Routes do
         post "/variables/:name", MemberVariablesController, :set, log: false
       end
 
-      # The log-in from the terminal, with the feature `member_sessions`: no key yet, so no
-      # signed request; the password or the emailed code authenticates it.
+      # The log-in from the terminal, with the feature `secrets`: no key yet, so no signed
+      # request; the password or the emailed code authenticates it.
       scope "/v1", ApiaryWeb.Contract do
         pipe_through :api
 
@@ -333,6 +346,17 @@ defmodule ApiaryWeb.Routes do
         pipe_through :contract_login
 
         get "/member", MemberController, :show
+        # The person takes a work item into a program on their computer.
+        post "/work-items/take", MemberWorkItemsController, :take
+        post "/work-items/:work_item_id/hand-back", MemberWorkItemsController, :hand_back
+        # What the stage waits for: the files to read, and the person's decision.
+        get "/work-items/:work_item_id/artifacts/:version_id/files/:filename",
+            MemberWorkItemsController,
+            :file
+
+        post "/work-items/:work_item_id/decide", MemberWorkItemsController, :decide
+        # The run that the person has ended, as their program says.
+        post "/runs/:run_id/end", MemberRunController, :end_run
       end
 
       # An adapter's read of its change feed, after a cursor, its report that it stopped
@@ -502,20 +526,12 @@ defmodule ApiaryWeb.Routes do
             live "/users/settings/preferences", UserLive.Settings, :preferences
             # The confirmation of deleting one's own account, in place in Account's danger zone.
             live "/users/settings/delete", UserLive.Settings, :delete
-            # Account's keys for qory: the command of a new key, and the confirmation of a
-            # key's revoke, in place in their part.
-            live "/users/settings/member-keys/new-code", UserLive.Settings, :member_code
-
-            live "/users/settings/member-keys/:key_id/revoke",
-                 UserLive.Settings,
-                 :member_key_revoke
-
-            # Account's computers, with the feature `member_sessions`: the confirmation of
-            # a computer's log-out, in place in their part.
+            # Account's computers, with the feature `secrets`: the confirmation of a
+            # computer's log-out, in place in their part.
             live "/users/settings/computers/:key_id/log-out",
                  UserLive.Settings,
                  :computer_log_out,
-                 metadata: %{feature: :member_sessions}
+                 metadata: %{feature: :secrets}
 
             live "/users/settings/confirm-email/:token", UserLive.Settings, :confirm_email
             # A user's organisations: each in use, and those marked for deletion that they

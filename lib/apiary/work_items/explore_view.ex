@@ -181,6 +181,7 @@ defmodule Apiary.WorkItems.ExploreView do
   alias Apiary.Artifacts.{Artifact, ArtifactFile, Version}
   alias Apiary.Dispatches.{DispatchRun, Pause}
   alias Apiary.Harnesses.{RunHarness, WorkflowGap}
+  alias Apiary.Accounts.User
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.Workspace
   alias Apiary.Runs.{ReadNeeds, WriteNeeds}
@@ -193,12 +194,17 @@ defmodule Apiary.WorkItems.ExploreView do
 
   @ends [:closed, :undone]
 
-  # explore/3 is where Explore stands for `work_item` at `now` (the moduledoc), for
+  # explore/4 is where Explore stands for `work_item` at `now` (the moduledoc), for
   # `reader` (`Apiary.Stages.StopCause.reader/1`), whose action each run's `action` is;
-  # with none, no run has one.
+  # with none, no run has one. `user` is that person, whom a run's `starts` may name.
   @doc false
-  @spec explore(WorkItem.t(), DateTime.t(), StopCause.reader() | nil) :: map
-  def explore(%WorkItem{id: id, take_in: take_in} = work_item, %DateTime{} = now, reader \\ nil) do
+  @spec explore(WorkItem.t(), DateTime.t(), StopCause.reader() | nil, User.t() | nil) :: map
+  def explore(
+        %WorkItem{id: id, take_in: take_in} = work_item,
+        %DateTime{} = now,
+        reader \\ nil,
+        user \\ nil
+      ) do
     steps = Explore.steps(id, :all, now)
     by_take_in = Enum.group_by(steps, & &1.take_in)
     current = Map.get(by_take_in, take_in, [])
@@ -210,7 +216,7 @@ defmodule Apiary.WorkItems.ExploreView do
 
     ctx =
       work_item
-      |> context(steps, events, (live? and status == :questions) && List.last(current))
+      |> context(steps, events, (live? and status == :questions) && List.last(current), user)
       |> Map.put(:reader, reader)
 
     read = newest_read(id, List.last(current), confirmation, ctx)
@@ -680,7 +686,7 @@ defmodule Apiary.WorkItems.ExploreView do
   # `waiting`, the latest run of the current take in where its questions wait, else nil.
   # The newest questions and review comments are read once, for `given` too; `given` reads
   # an earlier version of the questions only for an answer a run reopened.
-  defp context(work_item, steps, events, waiting) do
+  defp context(work_item, steps, events, waiting, user) do
     {pushed, counted, markdown} = pushed(work_item.id)
     questions = Questions.newest(work_item)
     review_comments = document(ReviewComments.newest(work_item))
@@ -719,11 +725,13 @@ defmodule Apiary.WorkItems.ExploreView do
               run.state == "paused" or StopCause.refused?(run),
               do: id
         ),
-      # Each waiting run's wait on its model keys (`Apiary.Runs.Waiting.starts_all/2`), by
+      # Each waiting run's wait on its model keys (`Apiary.Runs.Waiting.starts_all/3`), by
       # its run of the queue's id, in one read.
       starts:
         Apiary.Runs.Waiting.starts_all(
-          for(%{dispatch_run: %DispatchRun{state: :waiting, id: id}} <- steps, do: id)
+          for(%{dispatch_run: %DispatchRun{state: :waiting, id: id}} <- steps, do: id),
+          DateTime.utc_now(),
+          user
         ),
       stopped_by: stopped_by_all(steps),
       # The runs that stopped on a fault in Qory, which read Stopped
@@ -847,7 +855,8 @@ defmodule Apiary.WorkItems.ExploreView do
     :last_heartbeat_at,
     :registration_interval_seconds,
     :attach_interval_seconds,
-    :heartbeat_interval_seconds
+    :heartbeat_interval_seconds,
+    :member_since
   ]
 
   # The fields `ApiaryWeb.RunComponents.quiet_for/2` reads, as the run's page has them, and
@@ -880,7 +889,7 @@ defmodule Apiary.WorkItems.ExploreView do
       number: step.run && step.run.number,
       # A member's cancel (`Apiary.Runs.Cancel`): whether a member can cancel the run now,
       # and whether a member cancelled it and it has not ended, so its state reads
-      # "Cancelling".
+      # "Cancelling". The run of a member is left with its work item in place of a cancel.
       cancellable: step.run != nil and Apiary.Runs.Cancel.cancellable?(step.run),
       cancelling: step.run != nil and Apiary.Runs.Cancel.cancelling?(step.run),
       workspace_id: step.dispatch_run.workspace_id,
@@ -1533,7 +1542,7 @@ defmodule Apiary.WorkItems.ExploreView do
 
     ctx =
       work_item
-      |> context(steps, events, waiting)
+      |> context(steps, events, waiting, nil)
       |> Map.put(:explore_id, Apiary.Stages.explore_stage_id(work_item))
       |> Map.put(:stage_names, stage_names(work_item, Enum.map(steps, & &1.dispatch_run)))
 
