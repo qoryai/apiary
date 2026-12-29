@@ -4323,6 +4323,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert has_element?(lv, "#e-2 .q-cx-denied .q-outcome", "Refused")
     end
 
+    @tag :feature_sets
     test "a host's ports and paths are one row; its chevron opens the paths, each id named",
          %{conn: conn, scope: scope} do
       pull = fn n, port ->

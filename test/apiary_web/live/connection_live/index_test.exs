@@ -113,6 +113,7 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
     end
   end
 
+  @tag :feature_sets
   test "Qory Apiary: a request asked to wait is an attempt, a refusal is denied with its reason",
        %{conn: conn, scope: scope} do
     api = %{"host" => "run-api.qory.invalid", "port" => 80, "rule" => "wall:run-api"}
