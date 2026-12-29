@@ -1873,7 +1873,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       refute has_element?(view, "#run-announcer", "Run failed")
     end
 
-    test "on Qory's harness: a pause line, Run another round, which sends no note, then the note",
+    test "on Qory's harness: a pause line and Run another round alone, which sends no note",
          %{conn: conn, scope: scope} do
       work_item = harness_stopped!(scope, :qory)
       assert %Escalation{cause: :run_stopped} = escalation!(work_item)
@@ -1883,17 +1883,14 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       refute has_element?(view, "#work-item-needs-points")
       assert has_element?(view, "#work-item-stage-escalation-another", "plan-the-build again")
 
-      # Only Move back, below the note, sends it.
-      block = view |> element("#work-item-needs") |> render()
-
-      at =
-        for id <- ~w(work-item-needs-paused work-item-stage-escalation-another
-                     work-item-stage-escalation-note work-item-stage-escalation-criteria
-                     work-item-stage-escalation-move),
-            do: block |> :binary.match(~s(id="#{id}")) |> elem(0)
-
-      assert at == Enum.sort(at)
-      refute has_element?(view, ".q-xp-needs-acts #work-item-stage-escalation-another")
+      # The block has no other control: the stop is not the reader's to decide.
+      assert view
+             |> element("#work-item-needs")
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query("button, textarea, input:not([type=hidden])")
+             |> Enum.flat_map(&LazyHTML.attribute(&1, "id")) ==
+               ["work-item-stage-escalation-another"]
 
       # A paused stage keeps Run another round plain, and has no other next step.
       assert filled(view) == []
@@ -1905,7 +1902,6 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       # The member has no point, so the card has no "Waits for you" line.
       refute has_element?(view, "#work-item-stage-waits")
       refute has_element?(view, "#work-item-stage-escalation-run")
-      assert has_element?(view, "#work-item-stage-escalation-move")
       refute has_element?(view, "#work-item-stage-escalation-close")
 
       # The run's row in Build's runs, in lower case as the fold's other words.
@@ -2034,7 +2030,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert has_element?(view, "#work-item-needs-paused", @pause_line)
-      assert has_element?(view, "#work-item-stage-escalation-note")
+      refute has_element?(view, "#work-item-stage-escalation-note")
       assert has_element?(view, "#work-item-stage-state", "Paused")
       assert has_element?(view, "#work-item-record-fold", "stopped")
     end
@@ -2045,7 +2041,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
       assert has_element?(view, "#work-item-needs-paused", @pause_line)
       refute has_element?(view, "#work-item-needs-points")
-      assert has_element?(view, "#work-item-stage-escalation-note")
+      refute has_element?(view, "#work-item-stage-escalation-note")
       assert has_element?(view, "#work-item-stage-state", "Paused")
     end
 
@@ -2107,7 +2103,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
       assert has_element?(view, "#work-item-needs-paused", @pause_line)
       refute has_element?(view, "#work-item-needs-points")
-      assert has_element?(view, "#work-item-stage-escalation-note")
+      refute has_element?(view, "#work-item-stage-escalation-note")
       assert has_element?(view, "#work-item-stage-state", "Paused")
     end
 
@@ -2433,7 +2429,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert has_element?(view, "#work-item-needs-paused", @pause_line)
       refute has_element?(view, "#work-item-needs-points")
       refute render(view) =~ @escalated_point
-      assert has_element?(view, "#work-item-stage-escalation-note")
+      refute has_element?(view, "#work-item-stage-escalation-note")
       assert has_element?(view, "#work-item-stage-state", "Paused")
 
       # Run again starts the stage's workflow again, with no note.
@@ -2569,7 +2565,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
             {lost, "The stage stopped reporting."},
             {settings, "The machine could not read the run's settings."}
           ],
-          {place, paused} <- [qory: true, workspace: false] do
+          {place, paused} <- [qory: true, workspace: stop == settings] do
         work_item = scope |> build_run!(place) |> stop.()
 
         assert %Escalation{cause: :run_stopped, points: [%{"text" => shown}]} =
@@ -2602,7 +2598,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
       refute paused?(conn, scope, refused)
 
-      # A machine that stopped responding.
+      # A machine of a pool of the workspace that stopped responding.
       lost = build_run!(scope, :qory)
       run = newest_run(lost)
 
@@ -2635,7 +2631,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       refute paused?(conn, scope, work_item)
     end
 
-    test "a paused failed check and run with no verdict: the card's controls and no point",
+    test "a paused failed check and run with no verdict: Run another round alone and no point",
          %{conn: conn, scope: scope} do
       no_verdict = scope |> build_run!(:qory) |> end_run!(nil)
       process!(scope, %{"outputs" => [%{"type" => "build-report", "required" => true}]})
@@ -2653,9 +2649,9 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
         assert has_element?(view, "#work-item-needs-paused", @pause_line)
         refute render(view) =~ point
-        assert has_element?(view, "#work-item-stage-escalation-note")
+        refute has_element?(view, "#work-item-stage-escalation-note")
         assert has_element?(view, "#work-item-stage-escalation-another", "plan-the-build again")
-        assert has_element?(view, "#work-item-stage-escalation-move")
+        refute has_element?(view, "#work-item-stage-escalation-move")
         assert has_element?(view, "#work-item-stage-state", "Paused")
         assert has_element?(view, "#work-item-head-stage-status", "Build · Paused")
       end
@@ -2830,6 +2826,141 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert %WorkItem{stage_id: @explore, stage_state: :waiting_answers} = kept
       {:ok, view, _html} = live(conn, page(scope, kept.number))
       assert has_element?(view, "#work-item-step-state", "Needs answers")
+    end
+
+    test "questions or escalate, then another stop in Qory: paused, and the workspace's harness keeps them",
+         %{conn: conn, scope: scope} do
+      code =
+        &%{
+          state: "failed",
+          exit_state: "failed",
+          exit_reason: &1,
+          reason: &1,
+          outcome_state: "failed"
+        }
+
+      for {left, code, place, paused} <- [
+            {&ask/2, code.("run_api_failed"), :workspace, true},
+            {&ask/2, code.("run_documents_invalid"), :qory, true},
+            {&ask/2, code.("push_refused"), :qory, false},
+            {&escalate_verdict/2, code.("push_not_recorded"), :workspace, true},
+            {&escalate_verdict/2, code.("push_refused"), :qory, false}
+          ] do
+        work_item = scope |> build_run!(place) |> end_run!(left, code)
+        assert {code.reason, Stages.paused?(work_item)} == {code.reason, paused}
+        if paused, do: assert(paused?(conn, scope, work_item))
+      end
+    end
+
+    test "while paused, the page has Run again and Close alone, and the server refuses each other act",
+         %{conn: conn, scope: scope} do
+      for {place, paused} <- [qory: true, workspace: false] do
+        work_item = scope |> build_run!(place) |> end_run!(nil)
+        {:ok, view, _html} = live(conn, page(scope, work_item.number))
+        assert has_element?(view, "#work-item-stage-escalation-another", "plan-the-build again")
+        assert has_element?(view, "[phx-click=ask_close]")
+
+        for control <- ~w(note criteria accept move) do
+          assert has_element?(view, "#work-item-stage-escalation-#{control}") == not paused,
+                 control
+        end
+
+        at = [expect_stage: @build]
+
+        for {act, refused} <- [
+              accept: Stages.resolve_escalation(scope, work_item, :accept, nil, at),
+              switch:
+                Stages.resolve_escalation(scope, work_item, {:switch, "fast-track"}, nil, at),
+              move_back:
+                Stages.resolve_escalation(scope, work_item, {:move_back, @shape}, nil, at),
+              move: Stages.move(scope, work_item, @shape, nil, at),
+              approve: Stages.approve(scope, work_item, nil, at),
+              request_changes:
+                Stages.request_changes(scope, work_item, "Round the tax.", nil, at),
+              comment: WorkItems.round_on_comment(scope, work_item, Ecto.UUID.generate(), at),
+              named: WorkItems.named_round(scope, work_item, Ecto.UUID.generate(), at),
+              start: Stages.member_start(scope, work_item, Ecto.UUID.generate(), at),
+              send: WorkItems.another_round(scope, work_item, 3, %{}, at),
+              answer: WorkItems.answer(scope, work_item, 3, [], at)
+            ],
+            paused do
+          assert {act, refused} == {act, {:error, :paused}}
+        end
+
+        # A form sent from a page that was open before the pause draws the page again.
+        if paused do
+          render_hook(view, "stage_resolve", %{
+            "number" => work_item.number,
+            "seen" => @build,
+            "how" => "accept"
+          })
+
+          assert has_element?(view, "#work-item-needs-paused", @pause_line)
+          assert %WorkItem{stage_state: :escalated} = reload(work_item)
+          assert {:ok, %WorkItem{state: :closed}} = WorkItems.close(scope, work_item)
+        end
+      end
+    end
+
+    test "at Explore, a pause refuses the answers and takes Explore again",
+         %{scope: scope} do
+      stopped =
+        scope |> taken_in_fixture() |> harness!(:qory) |> end_run!(nil, @harness_invalid)
+
+      assert Stages.paused?(stopped)
+
+      assert {:ok, %WorkItem{stage_state: :running}} =
+               WorkItems.explore_again(scope, stopped, 1)
+
+      work_item =
+        scope |> taken_in_fixture() |> harness!(:qory) |> end_run!(&ask/2, @harness_invalid)
+
+      assert %WorkItem{stage_id: @explore, stage_state: :escalated} = work_item
+
+      assert WorkItems.answer(scope, work_item, 1, [%{"id" => "q1", "note" => "The blue one."}]) ==
+               {:error, :paused}
+    end
+
+    test "a question comes back after a pause unchanged, with the answer the reader typed",
+         %{conn: conn, scope: scope} do
+      asks = fn run, registered ->
+        result = questions_result(["Which sale?", @question])
+        Apiary.WorkItemsFixtures.push_result!(run, registered, result)
+      end
+
+      work_item = scope |> taken_in_fixture() |> end_run!(asks)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/questions")
+      {:ok, {_version, document}} = Apiary.Explore.Questions.current(work_item)
+      [%{"id" => first}, %{"id" => id}] = Apiary.Explore.Questions.open(document)
+
+      render_hook(view, "answer_draft", %{
+        "number" => "#{work_item.number}",
+        "answers" => %{id => %{"note" => "The blue one."}}
+      })
+
+      assert render(view) =~ "The blue one."
+
+      # Another member answers the first question, and the run for it stops in Qory.
+      {:ok, _running} =
+        WorkItems.answer(scope, work_item, 1, [%{"id" => first, "note" => "Winter."}])
+
+      work_item = work_item |> reload() |> harness!(:qory) |> end_run!(nil, @harness_invalid)
+      render(view)
+      assert has_element?(view, "#work-item-stage-state", "Paused")
+      refute has_element?(view, "#work-item-feedback-send")
+      refute render(view) =~ "The blue one."
+      assert open_questions(work_item) == [@question]
+
+      {:ok, _running} =
+        Stages.resolve_escalation(scope, work_item, :another_round, nil, expect_stage: @explore)
+
+      work_item = end_run!(reload(work_item), nil)
+      assert %WorkItem{stage_state: :waiting_answers} = work_item
+      assert open_questions(work_item) == [@question]
+      render(view)
+      refute has_element?(view, "#work-item-stage-state", "Paused")
+      assert has_element?(view, "#work-item-feedback-send")
+      assert render(view) =~ "The blue one."
     end
 
     test "a session that left open questions, then the harness stopped the run: paused",

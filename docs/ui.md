@@ -3345,52 +3345,78 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   A code whose cause names the target has no action for a work item with no target. Any
   other code keeps its line, with no action and no support line.
 
-  A run that stopped with `harness_invalid` on a harness shared with every workspace
-  pauses its stage: the fault is in Qory, not in the work item
-  (`Apiary.Stages.StopCause.paused?/1`). A run a member cancelled does not pause it. "Your
-  decision on Build" then shows one line in place of the numbered point, "Paused: a
-  problem in Qory, not in this work item.", in every kind of workspace, and under it
-  **Run Build again**, above the note, as the round carries none, even where a request sends
-  one (`Apiary.Stages.resolve_escalation/5`). That round starts the loop again at round 1,
-  with its full rounds, as Run Build again does after any escalation. The stage's
-  label on its card, in the page's head and in the Work items list reads Paused in place
-  of "Waits for a person", and so does the workflow's entry on the work item's Executions
-  tab. The run reads stopped in the list of its runs, as do a shared run's line and its
-  newest session with no report. The card has no "Waits for you" line, as the member has
-  no point. Below **Run Build again** are the note, the criteria, the accept button and Move
-  back; with neither of the two buttons there is no note.
-  Explore pauses by the same rule. On a harness shared with every workspace these
-  escalations pause their stage too (`Apiary.Stages.StopCause.paused_stage?/2`): a failed
-  check (`check_failed`), a run with no verdict, and a run that ended with an error,
-  stopped reporting while its machine still responded, or exited with
-  `run_documents_invalid`. A run that pushed escalate or left open questions and then
-  stopped with `harness_invalid` there stops its stage as `run_stopped`, so it pauses, and
-  its points and its questions, which stay open, wait for the next run: no Send
-  shows for them while it pauses, at Explore too. These read Paused on the stage's card,
-  in the page's head and in the Work items list; their runs keep their words elsewhere.
-  `harness_invalid` on the workspace's harness, a failed check or a run with no verdict on
-  it, every other stop (each has a fix line), and every other escalation, the round limit
-  and the return limit included with any failed checks in them, stay as above.
+  A stop on a fault in Qory, not in the work item, pauses the work item. "Your decision on
+  Build" then shows one line in place of the numbered points, "Paused: a problem in Qory,
+  not in this work item.", in every kind of workspace, and under it **Run Build again**
+  alone: no note, criteria, accept, other track or Move back. That round carries no note,
+  even where a request sends one (`Apiary.Stages.resolve_escalation/5`), and starts the
+  loop again at round 1, with its full rounds, as Run Build again does after any
+  escalation. `Apiary.Stages.StopCause` is the one list of these stops
+  (`paused_stage?/2`), so work that stopped before a version with a longer list shows the
+  line too. They are:
+
+  - on a harness shared with every workspace: `harness_invalid`, a failed check
+    (`check_failed`), a run with no verdict, and a run that ended with an error or stopped
+    reporting while its machine still responded;
+  - on any harness and any pool: `run_documents_invalid`, `run_api_failed`,
+    `next_session_failed`, `push_credential_missing` and `push_not_recorded`;
+  - on a pool shared with every workspace: an agent or an image that did not start, a
+    machine that stopped responding, `machine_setup_invalid`, `runtime_install_failed`,
+    `step_out_of_disk` and `forge_unreachable`;
+  - a run that did not start: a writing run with no work item, a cause that Qory Apiary
+    cannot describe, and a refusal, such as `internal`, but for `model_key_missing`,
+    `wall_required`, `credential_conflict` and the codes of a check of the run's settings on
+    the machine, such as `variable_reserved`, which a person fixes
+    (`Apiary.Runs.StartRefusal.person_fixes?/1`).
+
+  Every other stop has a person's fix and keeps its text, as do the round limit, the return
+  limit and a stage's verdict `escalate`. A run that a member cancelled does not pause.
+
+  While a work item is paused, the server refuses each other act on it with `:paused`:
+  Approve, Send, a round on a comment, Accept, another track, Move back, a member's start of
+  a process, the answers and Approve at Explore. Close works, and so do events and a
+  member's open session. The page sent from before the pause is drawn again and shows the
+  line. The page has no box of questions or comments while it is paused. A run that pushed
+  escalate or left open questions and then stopped on a fault in Qory stops its stage as
+  `run_stopped`, so it pauses. Its questions stay open, and come back with the answers
+  that the reader typed when the next run ends.
+
+  The label on the stage's card, in the page's head and in the Work items list reads Paused
+  in place of "Waits for a person". After `harness_invalid` so does the workflow's entry on
+  the work item's Executions tab, and the run reads stopped in the list of its runs, as do a
+  shared run's line and its newest session with no report; the other runs keep their words.
+  The card has no "Waits for you" line, as the member has no point. Explore pauses
+  by the same rules.
 
   A process that starts besides at take in, such as Resolve conflicts, stops only its row:
   the stage keeps its place, its gate or its question. While such a row is stopped, its
   cause is still open and no run of the stage works (`Apiary.Stages.beside_stopped/1`), the
   page shows that stop in place of what the stage asks: its gate, its questions, its inputs
   or its own decision. The block has one button, **Resolve conflicts again**, and no note,
-  criteria or Approve. For a fault in Qory, or the verdict `escalate` with no question, it
-  has the pause line; for every other stop, such as a lost machine or a refused model key,
-  the points that a stage's stop has. For a process that an event starts, the cause is open
+  criteria or Approve. For a fault in Qory it has the pause line: one of the stops above, or
+  the verdict `escalate` on a harness shared with every workspace whose points only offer to
+  run again (`Apiary.Stages.StopCause.paused_beside?/2`). For every other stop, such as a
+  refused model key or a machine of the workspace's pool that was lost, it has the points
+  that a stage's stop has. For a process that an event starts, the cause is open
   while the adapter's record of that event is. A run of the stage that waits for the
   conflict to be resolved does not work. What the stage asks is back, with what the member
   typed, while the process runs again, once it passed, and once the adapter cleared the
   record. With two such rows, the block is that of the process which comes first in the
   process file. A process that waits for answers shows its questions beside the gate, as
-  before. The Work items list reads the stage's row, so it says that the gate waits.
+  before. While the block has the pause line, the Work items list reads Paused and the
+  server refuses the same acts as for a paused stage, another round of the stage too; for
+  another stop, the list reads the stage's row, so it says that the gate waits.
 
-  A run that stopped on a fault in Qory is stored `failed` and reads Stopped wherever its
-  state shows: on its page "Stopped · harness stopped the run", with no "Continues in
-  run", and in every list. It keeps the mark and colours of a failed run, and its page
-  keeps its cause line. The runs list's Stopped filter finds it and Failed does not,
+  A run of a process's start that dies before its first session stops the process too,
+  whatever started it: an event, a request for changes, a comment, or a member from the "…"
+  menu. The block is the same. The note stays unread, so **Analyze feedback again** starts a
+  run that reads it. Two such runs show no block: one that a member cancelled, unless an
+  event started it, and one that a member started on a change request that they named.
+
+  A run that stopped with `harness_invalid` on a harness shared with every workspace is
+  stored `failed` and reads Stopped wherever its state shows: on its page "Stopped ·
+  harness stopped the run", with no "Continues in run", and in every list. It keeps the
+  mark and colours of a failed run, and its page keeps its cause line. The runs list's Stopped filter finds it and Failed does not,
   Ended badly does not count it, the overview's days count it as stopped, not as ended
   badly, and a target's counts leave it out of ended badly. These lists use
   `Apiary.Stages.StopCause.paused_condition/0`, the rule of `paused?/1` as a query

@@ -308,11 +308,11 @@ defmodule Apiary.WorkItems do
   # Hand-over: with the workflow model, a move that runs the stage's next round where it
   # resolves an escalation, or at the gate of a stage after Explore's, has the same check
   # as the stage's gate, and records who resolved the escalation
-  # (`Apiary.Stages.member_round/3`). The move runs inside that transaction, so what it
+  # (`Apiary.Stages.member_round/4`). The move runs inside that transaction, so what it
   # tells before the commit is told again once the commit is done (`Moves.tell/1`).
-  defp member_round(scope, work_item, move) do
+  defp member_round(scope, work_item, move, act \\ :act) do
     if Apiary.Stages.on?() do
-      case Apiary.Stages.member_round(scope, work_item, move) do
+      case Apiary.Stages.member_round(scope, work_item, move, act) do
         {:ok, %WorkItem{} = done} = ok ->
           Moves.tell(done)
           ok
@@ -370,8 +370,8 @@ defmodule Apiary.WorkItems do
     again = fn -> Moves.explore_again(scope, work_item, attempt) end
 
     # Hand-over: with the workflow model, Explore again where it resolves an escalation
-    # has the same check as the stage's gate (`Apiary.Stages.member_round/3`).
-    member_round(scope, work_item, again)
+    # has the same check as the stage's gate (`Apiary.Stages.member_round/4`).
+    member_round(scope, work_item, again, :again)
   end
 
   @doc false

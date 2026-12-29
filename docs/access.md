@@ -777,7 +777,7 @@ person the stage does not list reads nothing.
 An answer, a send of the review comments, Run another round and Explore again take
 `gate.approve` too where the next round they start settles an open escalation, while the
 stage is escalated or waits for answers beside it, or runs a stage after Explore's again
-from its gate (`Apiary.Stages.member_round/3`). The escalation then records the person
+from its gate (`Apiary.Stages.member_round/4`). The escalation then records the person
 who settled it, with a `gate.approve` audit entry, `escalation_another_round`; a run again
 from the gate has the entry `another_round`.
 Every person the role allows may take them with the workflow model off, on a work item

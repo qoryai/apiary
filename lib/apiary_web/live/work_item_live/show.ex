@@ -2840,8 +2840,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       {:error, {:run_active, _run}} ->
         {:noreply, refresh(socket)}
 
-      # A work item that ended has no stage card, so the page read again is the answer.
-      {:error, reason} when reason in [:forbidden, :confirm_gate, :invalid, :not_live] ->
+      # A work item that ended has no stage card, and a paused one its pause line, so the
+      # page read again is the answer.
+      {:error, reason}
+      when reason in [:forbidden, :confirm_gate, :invalid, :not_live, :paused] ->
         {:noreply, refresh(socket)}
 
       {:error, reason} ->
@@ -3170,8 +3172,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # flash where the page read again has no Send.
   defp send_refused(socket, :nothing_to_send, _answers, _params), do: refresh(socket)
 
-  # A run goes on: the page read again says so.
+  # A run goes on, or the work item is paused: the page read again says so.
   defp send_refused(socket, {:run_active, _run}, _answers, _params), do: refresh(socket)
+  defp send_refused(socket, :paused, _answers, _params), do: refresh(socket)
 
   defp send_refused(socket, reason, _answers, params)
        when reason in [:stage_changed, :not_at_gate] do
@@ -4260,7 +4263,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # Whether a card in the rail has the column: the questions, the proposal or the gate waits,
   # and the reader can comment, or, where they may not, answer or change a decision. Where a
   # stage that stopped takes no Send, none of it is offered but the questions of another
-  # process (`beside` of `can/4`), which the reader can answer wherever the stage waits.
+  # process (`beside` of `can/4`), which the reader can answer wherever the stage waits. A
+  # paused work item has no column: what waits comes back with it, and with the drafts.
   defp column?(%{start: start, flow: flow, item: item, can: can, offer: offer} = assigns) do
     waits? =
       if step_card?(flow, item),
@@ -4270,7 +4274,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             (status(item) in [:questions, :confirm] or
                flow.state in [:at_gate, :waiting_answers])
 
-    is_nil(start) and
+    is_nil(start) and not paused?(flow) and
       (can.beside or
          (waits? and not held?(flow) and
             (offer or (not can.send and (answering?(can, item) or changeable?(assigns))))))
@@ -5660,6 +5664,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     # Explore's proposal waits, but a gate `none` moved the work item on: its decisions stay.
     passed? = status == :confirm and flow != nil and not flow.at_explore
     links? = live? and Access.can?(scope, :"work_item.link_change", row)
+    # A paused work item takes no act but Run <stage> again and Close.
+    open? = live? and not paused?(flow)
 
     action =
       case status do
@@ -5676,17 +5682,17 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       link_change: links? and not row.test,
       group: links?,
       send:
-        live? and (status in [:questions, :confirm] or later_gate?(flow)) and
+        open? and (status in [:questions, :confirm] or later_gate?(flow)) and
           Access.can?(scope, :"work_item.review_comment", row),
       change:
-        live? and not passed? and (status in [:questions, :confirm] or later_gate?(flow)) and
+        open? and not passed? and (status in [:questions, :confirm] or later_gate?(flow)) and
           Access.can?(scope, :"work_item.answer", row),
       act:
-        live? and not is_nil(action) and not escalated?(flow, status) and
+        open? and not is_nil(action) and not escalated?(flow, status) and
           Access.can?(scope, action, row),
       # A question of another process, whatever the stage waits for.
       beside:
-        live? and flow != nil and state_of(flow) != :running and
+        open? and flow != nil and state_of(flow) != :running and
           Access.can?(scope, :"work_item.answer", row) and Stages.asks_beside?(row)
     }
   end
@@ -6050,7 +6056,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # Whether the stage is escalated after a fault in Qory
   # (`Apiary.Stages.StopCause.paused_stage?/2`): the block "Your decision on <stage>" shows a
-  # pause line and Run <stage> again under it, which sends no note.
+  # pause line and Run <stage> again alone.
   defp paused?(%{state: :escalated, escalation: %{paused: true}}), do: true
   defp paused?(_flow), do: false
 
