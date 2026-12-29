@@ -211,6 +211,19 @@ defmodule Apiary.Dispatches.VariablesWaitTest do
     refute open_escalation?(work_item)
   end
 
+  for state <- [:waiting, :ended] do
+    test "a stage's run is continued while a run of another process is #{state}", ctx do
+      {staged, work_item} = staged!(ctx)
+      Apiary.StagesFixtures.conflict_run_fixture(staged.dispatch_run, unquote(state))
+      asked!(staged, ["SITE_URL"])
+      exited!(staged)
+
+      next = Repo.one!(from d in DispatchRun, where: d.continues_id == ^staged.dispatch_run.id)
+      assert %DispatchRun{state: :waiting, waits_for_variables: ["SITE_URL"], attempt: 3} = next
+      refute open_escalation?(work_item)
+    end
+  end
+
   test "a deleted target's secret gives the agent back the workspace's variable it hid",
        ctx do
     set!(ctx, :workspace, "SITE_URL")

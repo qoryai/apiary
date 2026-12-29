@@ -923,12 +923,14 @@ comments that went with it. The run's explore input counts only the runs of the 
 that started, so that run's `run` is `{"attempt": 2, "of": 3}`, within the explore
 contract's 1 to 3 of 3. A second `image_missing` on a run queued so ends it with no
 requeue. No run is queued while the work item is not in Explore, is in another workspace
-or at another take in. That end first holds the connections and then the collections of
-those records `FOR SHARE`, by id, then the run's work item `FOR UPDATE`, then those
-records `FOR UPDATE`, by collection and then architecture, before the run of the queue.
-An end by the lost-run check that read the
-run before its exit was folded, and so holds none of them, ends nothing; the
-projection's end, or the next check, ends it.
+or at another take in, for a run of a stage while its stage waits for a person, or where
+the same process has a newer run in the same target. A run of another process, such as one
+for a conflict, runs beside it and stops no requeue. That end first holds the connections
+and then the collections of those records `FOR SHARE`, by id, then the run's work item
+`FOR UPDATE`, then those records `FOR UPDATE`, by collection and then architecture, before
+the run of the queue. An end by the lost-run check that read the run before its exit was
+folded, and so holds none of them, ends nothing; the projection's end, or the next check,
+ends it.
 
 A run its gateway refused before it started (`dev.qory.run.refused`, with a code such as
 `model_key_missing`) ends `run_refused` at its first refusal and is not queued again. The
@@ -1356,13 +1358,13 @@ key in `unauthorized` since the window opened, and it then starts on the next ke
 from an earlier pause of the run does not count. The end of a paused run queues no
 continuation for a work item no longer in Explore, at another take in or
 placed at another stage, when the work item's stage does not run, such as one that waits
-for a person, or while another run of the take in has not ended. The paused run keeps
-`paused_until`, the earliest end of a cooldown among the keys of the provider of the
-session that paused (`Apiary.Runs.Run.session_provider_ids/2`), when every one of them is
-in cooldown then. The session that paused is the one whose `dev.qory.session.exited` is
-`paused` with `model_key_limit` or `model_key_switch`, or `cancelled` with
-`model_key_limit` from a gateway of the earlier contract, which the projection folds into
-the run (`runs.paused_session`);
+for a person, or while another run of the same process in the same target has not ended.
+The paused run keeps `paused_until`, the earliest end of a cooldown among the keys of the
+provider of the session that paused (`Apiary.Runs.Run.session_provider_ids/2`), when
+every one of them is in cooldown then. The session that paused is the one whose
+`dev.qory.session.exited` is `paused` with `model_key_limit` or `model_key_switch`, or
+`cancelled` with `model_key_limit` from a gateway of the earlier contract, which the
+projection folds into the run (`runs.paused_session`);
 Forager pauses only the last session of a run. The claim of the
 continuation stores its `resume` (`Apiary.Runs.Transcript.resume_at_claim/2`): the paused
 run's id, and `session_id` and `path` of the last `dev.qory.session.transcript` by

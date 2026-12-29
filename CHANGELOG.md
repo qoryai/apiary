@@ -4754,6 +4754,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   Before, it showed a code, such as “did not start: harness_unresolved”.
 <!-- /feature -->
 <!-- feature: factory, workflow_model -->
+- A stage's run whose environment image is missing, or whose weekly build of it failed, is
+  queued again also when another process, such as Resolve conflicts, ran meanwhile. A run
+  that stopped at a usage limit or asked for variables goes on then too. Before, the stage
+  waited for a person.
 - A work item's page, its row in the Work items list, the take in dialog and the Runs list
   name a stage as the workspace's process does. The tab of the stage after the first one,
   when a track skips it, says which proposal version the next stages work to under any

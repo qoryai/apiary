@@ -613,6 +613,37 @@ defmodule Apiary.Dispatches.BuildInRunTest do
     end
   end
 
+  describe "an image a week old, built beside a run of another process" do
+    @describetag needs: [:factory, :registry, :workflow_model]
+
+    for state <- [:waiting, :ended] do
+      test "a failed build queues its run again while that run is #{state}", ctx do
+        old = aged!(ctx, 8)
+        first = next_run!(ctx, old)
+        build = taken_build!(ctx, first, old)
+        conflict = Apiary.StagesFixtures.conflict_run_fixture(first, unquote(state))
+        fail!(ctx, build)
+
+        assert [%DispatchRun{state: :ended}, %DispatchRun{id: id}, requeued] = runs_of(first)
+        assert id == conflict.id
+        assert %DispatchRun{state: :waiting, image_requeue: true, list_entry_id: nil} = requeued
+
+        refute Repo.get_by(Apiary.Stages.Escalation, work_item_id: first.work_item_id)
+
+        # The run queued again reads as the process's: its image was not missing.
+        forget_queued!(requeued.id)
+        run = run_fixture(ctx.scope)
+
+        {1, _rows} =
+          Repo.update_all(from(r in Run, where: r.id == ^run.id),
+            set: [dispatch_run_id: requeued.id]
+          )
+
+        assert %{started_by: :process} = Apiary.Runs.ListFacts.of(ctx.scope, [run])[run.id]
+      end
+    end
+  end
+
   describe "why a failed build stopped the runs" do
     # Why the run of the queue `queued` stopped, after "The run stopped:", and its fix
     # (`Apiary.Stages.StopCause.parts/2`), read again from the database.

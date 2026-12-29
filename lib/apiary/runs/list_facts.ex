@@ -169,9 +169,9 @@ defmodule Apiary.Runs.ListFacts do
   end
 
   # The `environment_ref` that the run before the run of the queue `:queued` built, in its
-  # process row and target; nil for one that built none. A run queued again with
-  # `image_requeue` after a run that built comes from its failed build, not from an image
-  # that was missing (`Apiary.Dispatches.RunEnd`).
+  # process row and target and of the same start of a process; nil for one that built none.
+  # A run queued again with `image_requeue` after a run that built comes from its failed
+  # build, not from an image that was missing (`Apiary.Dispatches.RunEnd`).
   defp build_before do
     from b in DispatchRun,
       where: b.work_item_id == parent_as(:queued).work_item_id,
@@ -184,6 +184,8 @@ defmodule Apiary.Runs.ListFacts do
           parent_as(:queued).work_item_process_id
         ),
       where: fragment("? IS NOT DISTINCT FROM ?", b.target_id, parent_as(:queued).target_id),
+      where:
+        fragment("? IS NOT DISTINCT FROM ?", b.list_entry_id, parent_as(:queued).list_entry_id),
       order_by: [desc: b.attempt],
       limit: 1,
       select: b.environment_ref

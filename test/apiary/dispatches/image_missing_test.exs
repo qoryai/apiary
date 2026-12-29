@@ -22,6 +22,7 @@ defmodule Apiary.Dispatches.ImageMissingTest do
   alias Apiary.Environments.Record
   alias Apiary.Facts.Comments
   alias Apiary.Runs.{Liveness, Projector, Run}
+  alias Apiary.StagesFixtures
   alias Apiary.WorkItems.WorkItem
 
   # A run is given only an image under its organisation's place in the registry.
@@ -295,6 +296,117 @@ defmodule Apiary.Dispatches.ImageMissingTest do
            ]
 
     refute Dispatches.requeued_for_image?(Repo.get!(Run, again.id))
+  end
+
+  describe "beside a run of another process of the work item" do
+    @describetag needs: [:factory, :registry, :workflow_model]
+
+    # A run of a stage of a work item taken in, handed over in the image.
+    defp staged!(ctx) do
+      queued = StagesFixtures.newest_run(StagesFixtures.taken_in_fixture(ctx.scope))
+      handed_over(ctx.scope, ctx.key, queued, ctx.given)
+    end
+
+    for {state, cause} <- [waiting: nil, ended: :superseded] do
+      test "a stage's run is queued again while that run is #{state}, and the stage goes on",
+           ctx do
+        %{dispatch_run: dispatch_run, run: run} = staged!(ctx)
+        conflict = StagesFixtures.conflict_run_fixture(dispatch_run, unquote(state))
+        exit!(run, @missing)
+
+        assert runs_of(dispatch_run.work_item_id) == [
+                 {1, :ended, :run_ended},
+                 {2, unquote(state), unquote(cause)},
+                 {3, :waiting, nil}
+               ]
+
+        next = run_of(dispatch_run.work_item_id, 3)
+        assert %DispatchRun{image_requeue: true, list_entry_id: nil} = next
+        assert {next.stage_id, next.of} == {dispatch_run.stage_id, dispatch_run.of + 2}
+        assert Repo.reload!(conflict).image_requeue == false
+        assert Dispatches.requeued_for_image?(Repo.get!(Run, run.id))
+
+        work_item = Repo.get!(WorkItem, dispatch_run.work_item_id)
+        assert Apiary.Stages.at_row(work_item).stage_state == :running
+      end
+    end
+
+    test "that run is queued again while the stage's run waits", ctx do
+      stage_run = StagesFixtures.newest_run(StagesFixtures.taken_in_fixture(ctx.scope))
+      conflict = StagesFixtures.conflict_run_fixture(stage_run)
+
+      # The conflict's run is claimed first.
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^conflict.id),
+          set: [queued_at: DateTime.add(stage_run.queued_at, -60)]
+        )
+
+      %{run: run} = handed_over(ctx.scope, ctx.key, conflict, ctx.given)
+      exit!(run, @missing)
+
+      assert runs_of(stage_run.work_item_id) == [
+               {1, :waiting, nil},
+               {2, :ended, :run_ended},
+               {3, :waiting, nil}
+             ]
+
+      next = run_of(stage_run.work_item_id, 3)
+      assert {next.image_requeue, next.list_entry_id} == {true, conflict.list_entry_id}
+    end
+
+    test "a stage's run is not queued again while its stage waits for a person", ctx do
+      %{dispatch_run: dispatch_run, run: run} = staged!(ctx)
+      StagesFixtures.conflict_run_fixture(dispatch_run, :ended)
+      StagesFixtures.place_row!(dispatch_run.work_item_id, stage_state: :escalated)
+      exit!(run, @missing)
+
+      assert runs_of(dispatch_run.work_item_id) == [
+               {1, :ended, :run_ended},
+               {2, :ended, :superseded}
+             ]
+    end
+
+    for {name, place} <- [
+          {"while the stage waits for a person", [stage_state: :escalated]},
+          {"after the work item left its stage", [stage_id: "st_0000000000"]}
+        ] do
+      test "that run is queued again #{name}", ctx do
+        stage_run = StagesFixtures.newest_run(StagesFixtures.taken_in_fixture(ctx.scope))
+        conflict = StagesFixtures.conflict_run_fixture(stage_run)
+        StagesFixtures.place_row!(stage_run.work_item_id, unquote(place))
+
+        ended = conflict |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+
+        assert {:ok, %DispatchRun{attempt: 3, image_requeue: true} = next} =
+                 Repo.transact(fn -> Dispatches.requeue_for_image(Repo.update!(ended)) end)
+
+        assert next.list_entry_id == conflict.list_entry_id
+      end
+    end
+
+    test "the take in's run, queued again after that run, is the take in's still", ctx do
+      %{dispatch_run: dispatch_run, run: run} = staged!(ctx)
+      conflict = StagesFixtures.conflict_run_fixture(dispatch_run, :ended)
+      exit!(run, @missing)
+
+      next = run_of(dispatch_run.work_item_id, 3)
+      assert Dispatches.take_in_run?(%{next | explore: true})
+      refute Dispatches.take_in_run?(%{conflict | explore: true})
+    end
+
+    test "a run with a newer run at its place is not queued again", ctx do
+      %{dispatch_run: dispatch_run, run: run} = staged!(ctx)
+      newer = StagesFixtures.newer_run_fixture(dispatch_run)
+      exit!(run, @missing)
+
+      assert runs_of(dispatch_run.work_item_id) == [
+               {1, :ended, :run_ended},
+               {2, :waiting, nil}
+             ]
+
+      refute Repo.reload!(newer).image_requeue
+      refute Dispatches.requeued_for_image?(Repo.get!(Run, run.id))
+    end
   end
 
   # The explore input of the run of the queue `queued`, decoded, after it is checked

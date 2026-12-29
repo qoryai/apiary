@@ -45,10 +45,11 @@ defmodule Apiary.Dispatches do
   # `attempt` and its `of` one more each and `image_requeue` set, so the take in loses no
   # attempt; attempt 2 of 3 ends, attempt 3 of 4 waits. It writes none for a run that came
   # from such a requeue, for a work item no longer in Explore, in another workspace or at
-  # another take in, or while another run of the take in has not ended:
-  # `{:error, :not_requeued}`. `requeued_for_image?(run)` is whether a registered run's
-  # exit found its image missing and the next run of its take in was written so: its
-  # page says so (`ApiaryWeb.RunLive.Show`).
+  # another take in, for a run of a stage that does not run, or while another run of the
+  # same process in the same target has not ended: `{:error, :not_requeued}`.
+  # `requeued_for_image?(run)` is whether a registered run's exit found its image missing
+  # and the next run of that process in that target was written so: its page says so
+  # (`ApiaryWeb.RunLive.Show`).
   #
   # `requeue_for_pause(dispatch_run, paused_until, report_wait_until)` writes, inside the
   # caller's transaction, in which the work item is locked `FOR UPDATE`, the run that
@@ -66,7 +67,8 @@ defmodule Apiary.Dispatches do
   # keeps `paused_until`. A continuation that pauses is continued again. It writes none for
   # a work item no longer in Explore, in another workspace or at another
   # take in, for a work item placed at another stage or whose stage does not run, or while
-  # another run of the take in has not ended: `{:error, :not_requeued}`.
+  # another run of the same process in the same target has not ended:
+  # `{:error, :not_requeued}`.
   #
   # `end_held(work_item_ids, workspace_id, target, arch, now)` ends, inside the caller's
   # transaction, the waiting runs of those work items with `target` on the CPU
@@ -801,31 +803,33 @@ defmodule Apiary.Dispatches do
   # take_in_run?/1 is whether `run`, a run of Explore (`explore` true), is the run that its
   # take in started: its first attempt, or a requeue of it at the same place. A requeue
   # is a run queued after a missing image (`image_requeue`, `requeue_for_image/1`) or a
-  # pause (`continues_id`, `requeue_for_pause/3`), and every attempt from 2 to the run's
-  # must be one. A later round, a retry and a return to the first stage are new runs, and
-  # a run after one of them is none. A pause requeue at a later session's place, such as
-  # a later round of a shared stage's loop, is none either.
+  # pause (`continues_id`, `requeue_for_pause/3`), and every run after the first up to the
+  # run must be one, of those that run one after another with it (`at_place/1`). A later
+  # round, a retry and a return to the first stage are new runs, and a run after one of
+  # them is none. A pause requeue at a later session's place, such as a later round of a
+  # shared stage's loop, is none either.
   @doc false
   @spec take_in_run?(map) :: boolean
   def take_in_run?(%{explore: true, attempt: 1}), do: true
 
-  def take_in_run?(%{explore: true, work_item_id: id, take_in: take_in, attempt: attempt} = run)
+  def take_in_run?(
+        %DispatchRun{explore: true, work_item_id: id, take_in: take_in, attempt: attempt} = run
+      )
       when is_binary(id) and is_integer(take_in) and is_integer(attempt) and attempt > 1 do
     place = [:stage_id, :round, :stage_entry, :loop_entry]
 
     earlier =
       Repo.all(
-        from r in DispatchRun,
-          where: r.work_item_id == ^id and r.take_in == ^take_in and r.attempt <= ^attempt,
+        from r in at_place(run),
+          where: r.attempt <= ^attempt,
           select: map(r, ^[:attempt, :image_requeue, :continues_id | place])
       )
 
-    requeues =
-      Enum.count(earlier, &(&1.attempt > 1 and (&1.image_requeue or &1.continues_id != nil)))
-
+    requeues = Enum.count(earlier, &(&1.image_requeue or &1.continues_id != nil))
     first = Enum.find(earlier, &(&1.attempt == 1))
 
-    requeues == attempt - 1 and first != nil and Map.take(first, place) == Map.take(run, place)
+    requeues == length(earlier) - 1 and first != nil and
+      Map.take(first, place) == Map.take(run, place)
   end
 
   def take_in_run?(_run), do: false
@@ -835,12 +839,12 @@ defmodule Apiary.Dispatches do
   # failed build of an image that still serves, and which
   # holds its work item `FOR UPDATE` (`Apiary.Dispatches.RunEnd`): waiting, with its
   # attempt and its `of` one more each and `image_requeue` set, so the take in loses no
-  # attempt. Only while `dispatch_run` is not such a run itself, its work item is in
-  # Explore, in the run's workspace, at the run's take in, and every run of the take in
-  # in the run's process row (`same_row/1`) and target ended, `dispatch_run` the last; else
-  # `{:error, :not_requeued}`. The next run takes the take in's next attempt, the change
-  # request that a member named for `dispatch_run`, and the comments that went with it
-  # (`Apiary.Facts.Comments.go_on/2`).
+  # attempt. Only while `dispatch_run` is not such a run itself, a run may follow it
+  # (`followed_work_item/1`) and, for a run of a stage, that stage runs (`staged?/2`): the
+  # answer to a stage that waits for a person queues its run. A run of the start of a
+  # process goes on after the work item left its stage. Else `{:error, :not_requeued}`. The
+  # next run takes the take in's next attempt, the change request that a member named for
+  # `dispatch_run`, and the comments that went with it (`Apiary.Facts.Comments.go_on/2`).
   @doc false
   @spec requeue_for_image(DispatchRun.t()) ::
           {:ok, DispatchRun.t()} | {:error, :not_requeued | Ecto.Changeset.t()}
@@ -848,58 +852,21 @@ defmodule Apiary.Dispatches do
         %DispatchRun{
           image_requeue: false,
           work_item_id: id,
-          workspace_id: workspace_id,
           take_in: take_in,
           attempt: attempt,
-          of: of,
-          work_item_process_id: row,
-          target_id: target_id
+          of: of
         } = dispatch_run
       )
       when is_binary(id) and is_integer(take_in) do
     in_transaction!("requeue_for_image/1")
 
-    work_item =
-      Repo.one!(
-        from w in WorkItem,
-          where: w.id == ^id,
-          select: %{
-            id: w.id,
-            organisation_id: w.organisation_id,
-            workspace_id: w.workspace_id,
-            adapter_id: w.adapter_id,
-            target_collection_external_ref: w.target_collection_external_ref,
-            target_system: w.target_system,
-            target_path: w.target_path,
-            test: w.test,
-            connection_id: w.connection_id,
-            state: w.state,
-            take_in: w.take_in
-          }
-      )
-
-    runs =
-      Repo.all(
-        from r in DispatchRun,
-          where: r.work_item_id == ^id and r.take_in == ^take_in,
-          where: ^same_row(row),
-          where: ^same_target(target_id),
-          select: {r.state, r.attempt}
-      )
-
-    next = next_attempt(id, take_in)
-
-    if work_item.state == :exploring and work_item.workspace_id == workspace_id and
-         work_item.take_in == take_in and Enum.all?(runs, &(elem(&1, 0) == :ended)) and
-         Enum.max(Enum.map(runs, &elem(&1, 1))) == attempt,
-       do:
-         insert_requeue(
-           work_item,
-           dispatch_run,
-           next,
-           of + next - attempt
-         ),
-       else: {:error, :not_requeued}
+    with %{} = work_item <- followed_work_item(dispatch_run),
+         true <- dispatch_run.list_entry_id != nil or staged?(work_item, dispatch_run) do
+      next = next_attempt(id, take_in)
+      insert_requeue(work_item, dispatch_run, next, of + next - attempt)
+    else
+      _not_requeued -> {:error, :not_requeued}
+    end
   end
 
   def requeue_for_image(%DispatchRun{}), do: {:error, :not_requeued}
@@ -1029,17 +996,23 @@ defmodule Apiary.Dispatches do
   end
 
   # The work item of `dispatch_run`, locked by the caller, where a run may continue
-  # `dispatch_run`: the work item is in Explore, in its workspace and at its take in, at
-  # its stage (`staged?/2`), and every run of its take in, row and target has ended, the
-  # newest `dispatch_run`. Nil otherwise.
-  defp continuable(
+  # `dispatch_run`: one may follow it (`followed_work_item/1`), and the work item is at its
+  # stage (`staged?/2`). Nil otherwise.
+  defp continuable(dispatch_run) do
+    work_item = followed_work_item(dispatch_run)
+    if work_item && staged?(work_item, dispatch_run), do: work_item
+  end
+
+  # The work item of `dispatch_run`, locked by the caller, with its place in the process
+  # row of `dispatch_run`, where another run may follow at the place of `dispatch_run`: the
+  # work item is in Explore, in its workspace and at its take in, and every run at that
+  # place has ended, `dispatch_run` the last (`last_ended?/1`). Nil otherwise.
+  defp followed_work_item(
          %DispatchRun{
            work_item_id: id,
            workspace_id: workspace_id,
            take_in: take_in,
-           attempt: attempt,
-           work_item_process_id: row,
-           target_id: target_id
+           work_item_process_id: row
          } = dispatch_run
        ) do
     work_item =
@@ -1066,19 +1039,8 @@ defmodule Apiary.Dispatches do
           }
       )
 
-    runs =
-      Repo.all(
-        from r in DispatchRun,
-          where: r.work_item_id == ^id and r.take_in == ^take_in,
-          where: ^same_row(row),
-          where: ^same_target(target_id),
-          select: {r.state, r.attempt}
-      )
-
     if work_item.state == :exploring and work_item.workspace_id == workspace_id and
-         work_item.take_in == take_in and staged?(work_item, dispatch_run) and
-         Enum.all?(runs, &(elem(&1, 0) == :ended)) and
-         Enum.max(Enum.map(runs, &elem(&1, 1))) == attempt,
+         work_item.take_in == take_in and last_ended?(dispatch_run),
        do: work_item
   end
 
@@ -1123,22 +1085,34 @@ defmodule Apiary.Dispatches do
     end
   end
 
-  # The runs of the process row `row`, the taken-in row for nil.
-  defp same_row(row),
-    do:
-      dynamic(
-        [r],
-        fragment("? IS NOT DISTINCT FROM ?", r.work_item_process_id, type(^row, :binary_id))
-      )
+  # Whether every run at the place of `dispatch_run` (`at_place/1`) has ended,
+  # `dispatch_run` the last. A run of another process, or in another target, runs beside
+  # it and does not count.
+  defp last_ended?(%DispatchRun{attempt: attempt} = dispatch_run) do
+    runs = Repo.all(from r in at_place(dispatch_run), select: {r.state, r.attempt})
 
-  # The runs in the target `target_id`, those with no target for nil: each target of a
-  # stage runs apart (`DispatchRun`).
-  defp same_target(target_id),
-    do:
-      dynamic(
-        [r],
-        fragment("? IS NOT DISTINCT FROM ?", r.target_id, type(^target_id, :binary_id))
-      )
+    Enum.all?(runs, &(elem(&1, 0) == :ended)) and
+      Enum.max(Enum.map(runs, &elem(&1, 1))) == attempt
+  end
+
+  # The runs of the take in of `dispatch_run` that run one after another with it: those in
+  # its process row, the taken-in row for none, and its target, none for nil, as each
+  # target of a stage runs apart (`DispatchRun`). In the taken-in row, those of the same
+  # start of a process (`list_entry_id`), else those of the stages, as `Apiary.Stages`
+  # tells the newest run of each apart.
+  defp at_place(%DispatchRun{work_item_process_id: row, target_id: target_id} = dispatch_run) do
+    from r in DispatchRun,
+      where: r.work_item_id == ^dispatch_run.work_item_id,
+      where: r.take_in == ^dispatch_run.take_in,
+      where: fragment("? IS NOT DISTINCT FROM ?", r.work_item_process_id, type(^row, :binary_id)),
+      where: fragment("? IS NOT DISTINCT FROM ?", r.target_id, type(^target_id, :binary_id)),
+      where: ^same_start(dispatch_run)
+  end
+
+  defp same_start(%DispatchRun{work_item_process_id: nil, list_entry_id: id}),
+    do: dynamic([r], fragment("? IS NOT DISTINCT FROM ?", r.list_entry_id, type(^id, :string)))
+
+  defp same_start(%DispatchRun{}), do: dynamic([_r], true)
 
   # The next attempt of the take in `take_in` of the work item `id`, over every row.
   defp next_attempt(id, take_in) do
@@ -1197,8 +1171,8 @@ defmodule Apiary.Dispatches do
   end
 
   # requeued_for_image?/1 is whether the registered run `run`, of a run of the queue,
-  # exited `failed` with the reason `image_missing`, and the next run of its take in in its
-  # process row was queued for that (`requeue_for_image/1`), read without a lock.
+  # exited `failed` with the reason `image_missing`, and the next run at its place
+  # (`at_place/1`) was queued for that (`requeue_for_image/1`), read without a lock.
   @doc false
   @spec requeued_for_image?(Apiary.Runs.Run.t()) :: boolean
   def requeued_for_image?(%Apiary.Runs.Run{
@@ -1207,35 +1181,20 @@ defmodule Apiary.Dispatches do
         exit_reason: "image_missing"
       })
       when is_binary(id) do
-    Repo.exists?(
-      from r in DispatchRun,
-        as: :run,
-        join: next in DispatchRun,
-        on:
-          next.work_item_id == r.work_item_id and next.take_in == r.take_in and
-            next.attempt > r.attempt and
-            fragment(
-              "? IS NOT DISTINCT FROM ?",
-              next.work_item_process_id,
-              r.work_item_process_id
-            ),
-        where: r.id == ^id and next.image_requeue,
-        where:
-          next.attempt ==
-            subquery(
-              from n in DispatchRun,
-                where:
-                  n.work_item_id == parent_as(:run).work_item_id and
-                    n.take_in == parent_as(:run).take_in and
-                    n.attempt > parent_as(:run).attempt and
-                    fragment(
-                      "? IS NOT DISTINCT FROM ?",
-                      n.work_item_process_id,
-                      parent_as(:run).work_item_process_id
-                    ),
-                select: min(n.attempt)
-            )
-    )
+    case Repo.get(DispatchRun, id) do
+      %DispatchRun{work_item_id: work_item_id, take_in: take_in, attempt: attempt} = run
+      when is_binary(work_item_id) and is_integer(take_in) ->
+        Repo.one(
+          from r in at_place(run),
+            where: r.attempt > ^attempt,
+            order_by: r.attempt,
+            limit: 1,
+            select: r.image_requeue
+        ) == true
+
+      _none ->
+        false
+    end
   end
 
   def requeued_for_image?(_run), do: false
