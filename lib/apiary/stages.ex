@@ -9249,7 +9249,8 @@ defmodule Apiary.Stages do
   # `continues` is true for a run that continues a run that paused or asked for variables
   # (`continues_id`), `queued_at` is when the run was queued, `returned` the stage it
   # returned the work item to and when, `%{to, at}`, nil for none (`returned_runs/2`), and
-  # `exit_state` is the registered run's, nil for none. `stage_session` is `:none` for a
+  # `exit_state` is the registered run's, nil for none. `work_item_process_id` is the row of
+  # the process the run is of, nil for the taken-in one. `stage_session` is `:none` for a
   # run that ended or ends with none of the stage's sessions, and nil for any other.
   @doc false
   @spec runs(WorkItem.t()) :: [map]
@@ -9349,6 +9350,7 @@ defmodule Apiary.Stages do
         stored_verdict: verdicts[dispatch_run.id],
         waits: verdicts[dispatch_run.id] == :escalate and dispatch_run.id == waits_on,
         stage_session: stage_session,
+        work_item_process_id: dispatch_run.work_item_process_id,
         started_at: run && run.started_at,
         ended_at: ended_at(dispatch_run, run)
       }

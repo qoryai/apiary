@@ -213,8 +213,10 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       if offers != [] and proposal?,
         do: Stages.proposed_track_with_reason(row, artifacts)
 
-    queued = state == :running and match?([%{shows: :queued} | _], runs)
-    starts = if(queued, do: waiting_starts(all_runs))
+    # The state is the taken-in process's, so a run of another process is none of its runs.
+    taken_in? = &is_nil(&1.work_item_process_id)
+    queued = state == :running and match?(%{shows: :queued}, Enum.find(runs, taken_in?))
+    starts = if(queued, do: waiting_starts(Enum.filter(all_runs, taken_in?)))
 
     # A question of a run of a process that starts besides at take in, alone, offers Run
     # another round and Close.
@@ -682,6 +684,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
         round: run.round,
         shows: shows(run, asked),
         stage_session: run.stage_session,
+        work_item_process_id: run.work_item_process_id,
         paused: nil,
         paused_path: nil,
         cancelling: false,
@@ -1373,8 +1376,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     |> Map.merge(start_statuses(rows))
   end
 
-  # Those of the work items `ids` whose newest run of a stage in the take in still waits for
-  # a machine, as `page/2` has `queued`: one query for all the rows.
+  # Those of the work items `ids` whose newest run of a stage of the taken-in process, in the
+  # take in, still waits for a machine, as `page/2` has `queued`: one query for all the rows.
   defp queued_ids([]), do: []
 
   defp queued_ids(ids) do
@@ -1383,7 +1386,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
         from d in DispatchRun,
           join: w in WorkItem,
           on: w.id == d.work_item_id and d.take_in == w.take_in,
-          where: w.id in ^ids and not is_nil(d.stage_id) and is_nil(d.list_entry_id),
+          where: w.id in ^ids and not is_nil(d.stage_id),
+          where: is_nil(d.list_entry_id) and is_nil(d.work_item_process_id),
           distinct: d.work_item_id,
           order_by: [asc: d.work_item_id, desc: d.attempt],
           select: {d.work_item_id, d.state}

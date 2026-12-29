@@ -11,6 +11,7 @@ defmodule ApiaryWeb.WorkItemLive.StageNamesTest do
 
   alias Apiary.{Processes, Repo, WorkItems}
   alias Apiary.Dispatches.DispatchRun
+  alias Apiary.WorkItems.WorkItemProcess
 
   @moduletag needs: [:factory, :workflow_model]
 
@@ -183,32 +184,42 @@ defmodule ApiaryWeb.WorkItemLive.StageNamesTest do
     {:ok, view, _html} = live(conn, at(scope, "/work?stage=shape"))
     assert has_element?(view, row, "Check · Queued")
 
-    # A queued run of another process is none of the stage's.
+    # The queued runs of another process, its first and a later round, are none of the
+    # stage's.
     run = live_stage_run!(work_item)
-    fix_process_fixture(scope.workspace)
+    fix = fix_process_fixture(scope.workspace)
+    ids = Map.take(run, [:organisation_id, :workspace_id, :work_item_id])
 
-    Repo.insert!(%{
-      struct(
-        DispatchRun,
-        Map.take(run, [:organisation_id, :workspace_id, :work_item_id, :target_id])
-      )
-      | step: run.step,
-        take_in: run.take_in,
-        attempt: run.attempt + 1,
-        of: run.of + 1,
-        run_id: Ecto.UUID.generate(),
-        stage_id: "st_7h2xn4c9pd",
-        list_entry_id: "fix",
-        queued_at: DateTime.utc_now()
-    })
+    process =
+      WorkItemProcess
+      |> struct(ids)
+      |> struct(process_id: fix["id"], stage_id: "st_7h2xn4c9pd", stage_state: :running)
+      |> struct(stage_round: 2)
+      |> Repo.insert!()
+
+    for {place, n} <- [
+          {%{list_entry_id: "fix"}, 1},
+          {%{work_item_process_id: process.id, round: 2}, 2}
+        ] do
+      DispatchRun
+      |> struct(ids)
+      |> struct(Map.take(run, [:target_id, :step, :take_in]))
+      |> struct(attempt: run.attempt + n, of: run.of + n, run_id: Ecto.UUID.generate())
+      |> struct(stage_id: "st_7h2xn4c9pd", queued_at: DateTime.utc_now())
+      |> struct(place)
+      |> Repo.insert!()
+
+      {:ok, view, _html} = live(conn, at(scope, "/work?stage=shape"))
+      assert has_element?(view, row, "Check · Running")
+      assert has_element?(view, "#{row} .q-sdot-running")
+
+      {:ok, view, _html} = live(conn, at(scope, "/work/#{work_item.number}"))
+      assert has_element?(view, "#work-item-head-meta", "Check · Running")
+      assert has_element?(view, "#work-item-head-meta ~ p", "Fix failed checks · Queued")
+    end
 
     {:ok, view, _html} = live(conn, at(scope, "/work"))
     assert board.(view) == queued
-    assert has_element?(view, row, "Running")
-    refute has_element?(view, row, "Queued")
-
-    {:ok, view, _html} = live(conn, at(scope, "/work?stage=shape"))
-    assert has_element?(view, row, "Check · Running")
   end
 
   test "the Thread names a run at a stage of another process", %{conn: conn, scope: scope} do
