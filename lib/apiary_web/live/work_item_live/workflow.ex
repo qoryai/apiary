@@ -213,8 +213,10 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       if offers != [] and proposal?,
         do: Stages.proposed_track_with_reason(row, artifacts)
 
-    queued = state == :running and match?([%{shows: :queued} | _], runs)
-    starts = if(queued, do: waiting_starts(all_runs))
+    # The state is the taken-in process's, so a run of another process is none of its runs.
+    taken_in? = &is_nil(&1.work_item_process_id)
+    queued = state == :running and match?(%{shows: :queued}, Enum.find(runs, taken_in?))
+    starts = if(queued, do: waiting_starts(Enum.filter(all_runs, taken_in?)))
 
     # A question of a run of a process that starts besides at take in, alone, offers Run
     # another round and Close.
@@ -682,6 +684,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
         round: run.round,
         shows: shows(run, asked),
         stage_session: run.stage_session,
+        work_item_process_id: run.work_item_process_id,
         paused: nil,
         paused_path: nil,
         cancelling: false,
@@ -1327,10 +1330,13 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # shows them (`ApiaryWeb.WorkItemLive.StageComponents.head_status/1`), or, for rows
   # under their stage's group (`grouped`), the state alone
   # (`ApiaryWeb.WorkItemLive.StageComponents.group_status/1`). A row is left out, and
-  # keeps Explore's words, where it is not placed, or is at Explore, the first stage of
-  # its version, while a run, its questions or its gate are what the stage is at. A row
-  # at the start of a take in from a change request reads Queued, Running or Waits for a
-  # person (`ApiaryWeb.WorkItemLive.StageComponents.start_status/1`). A row that ended
+  # keeps Explore's words, where it is not placed. A row at Explore, the first stage of
+  # its version, keeps them too while a run, its questions or its gate are what the stage
+  # is at, with the stage's name (`explore_name`) alone here. A row at a stage that the
+  # current version has no more waits for a person, as on its page
+  # (`Apiary.Stages.removed?/1`: not while its run is there). A row at the start of a take
+  # in from a change request reads Queued, Running or Waits for a person
+  # (`ApiaryWeb.WorkItemLive.StageComponents.start_status/1`). A row that ended
   # keeps its words, and has a mark alone: `:done` where every stage is done, else
   # `:stopped`. A row whose stage paused reads Paused, as on its page
   # (`Apiary.Stages.paused_work_items/1`, read for all the rows at once).
@@ -1345,16 +1351,49 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     paused =
       Stages.paused_work_items(for {_id, %{stage_state: :escalated} = w} <- placed, do: w.id)
 
+    queued = queued_ids(for {_id, %{stage_state: :running} = w} <- placed, do: w.id)
+
+    # A stage that the current version has no more is read from the version that had it.
+    versions =
+      if Enum.any?(placed, fn {_id, work_item} -> is_nil(placed_stage(work_item)) end),
+        do: Processes.list_versions(workspace),
+        else: []
+
     status =
       if grouped, do: &StageComponents.group_status/1, else: &StageComponents.head_status/1
 
     for %{id: id} = row <- rows, work_item = placed[id], into: %{} do
-      {id, row_status(scope, row, work_item, status, MapSet.member?(paused, work_item.id))}
+      waits = %{
+        paused: MapSet.member?(paused, work_item.id),
+        queued: work_item.id in queued
+      }
+
+      {id, row_status(scope, row, work_item, status, versions, waits)}
     end
     |> Enum.reject(fn {_id, status} -> is_nil(status) end)
     |> Map.new()
     |> Map.merge(ended_marks(rows))
     |> Map.merge(start_statuses(rows))
+  end
+
+  # Those of the work items `ids` whose newest run of a stage of the taken-in process, in the
+  # take in, still waits for a machine, as `page/2` has `queued`: one query for all the rows.
+  defp queued_ids([]), do: []
+
+  defp queued_ids(ids) do
+    newest =
+      Repo.all(
+        from d in DispatchRun,
+          join: w in WorkItem,
+          on: w.id == d.work_item_id and d.take_in == w.take_in,
+          where: w.id in ^ids and not is_nil(d.stage_id),
+          where: is_nil(d.list_entry_id) and is_nil(d.work_item_process_id),
+          distinct: d.work_item_id,
+          order_by: [asc: d.work_item_id, desc: d.attempt],
+          select: {d.work_item_id, d.state}
+      )
+
+    for {id, state} <- newest, state in [:waiting, :claimed], do: id
   end
 
   # A live work item taken in from a change request, in no stage, is at the start of its
@@ -1371,8 +1410,10 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     end
   end
 
-  defp row_status(scope, row, work_item, status, paused) do
-    raw = placed_stage(work_item)
+  defp row_status(scope, row, work_item, status, versions, waits) do
+    had = version_with(versions, work_item.stage_id)
+    current = placed_stage(work_item)
+    raw = current || stage_of(had, work_item.stage_id)
     state = state(work_item.stage_state)
 
     cond do
@@ -1381,7 +1422,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
       work_item.stage_id == Stages.explore_stage_in(work_item.process_version) and
         state in [:running, :waiting_answers, :at_gate] and row.status in @explore_statuses ->
-        nil
+        %{explore_name: stage_map(raw).name}
 
       true ->
         stage = stage_map(raw)
@@ -1389,8 +1430,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
         status.(%{
           stage: stage,
           state: state,
-          queued: state == :running and row.status == :queued,
-          escalation: %{paused: paused},
+          removed: is_nil(current) and get(had, :status) != :trial and Stages.removed?(work_item),
+          queued: waits.queued,
+          escalation: %{paused: waits.paused},
           can_decide: Access.can?(scope, :"gate.approve", work_item)
         })
     end
@@ -1538,7 +1580,16 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # The stage of its process version that the placed work item `work_item` is in, as the
   # version's document has it; nil for none.
   defp placed_stage(%WorkItem{process_version: version, stage_id: stage_id}),
-    do: Enum.find(stages_of(version), &(get(&1, :id) == stage_id))
+    do: stage_of(version, stage_id)
+
+  defp stage_of(version, id), do: Enum.find(stages_of(version), &(get(&1, :id) == id))
+
+  # The newest of `versions` that has the stage `id`, nil for none.
+  defp version_with(versions, id) do
+    versions
+    |> Enum.sort_by(&(-(get(&1, :number) || 0)))
+    |> Enum.find(&stage_of(&1, id))
+  end
 
   ## What a reader does
 
@@ -1753,14 +1804,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # A stage the current version removed: its name and number in the newest version of the
   # workspace that has it; nil for both where no version has it.
   defp removed_column(id, stage_counts, versions) do
-    has? = fn version -> Enum.any?(stages_of(version), &(get(&1, :id) == id)) end
-    version = versions |> Enum.sort_by(&(-(get(&1, :number) || 0))) |> Enum.find(has?)
-
-    stage = Enum.find(stages_of(version), %{}, &(get(&1, :id) == id))
+    version = version_with(versions, id)
 
     %{
       id: id,
-      name: get(stage, :name),
+      name: get(stage_of(version, id) || %{}, :name),
       removed: true,
       version: version && get(version, :number),
       count: total(stage_counts)

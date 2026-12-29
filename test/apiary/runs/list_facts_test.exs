@@ -114,6 +114,35 @@ defmodule Apiary.Runs.ListFactsTest do
     end
 
     @tag needs: [:observability, :factory, :workflow_model]
+    test "a run of a stage named as its workflow, started again, has the stage's name", %{
+      scope: scope,
+      user: user,
+      version: version
+    } do
+      [first | rest] = version.document["stages"]
+      stages = [%{first | "name" => "Draft"} | rest]
+      document = %{version.document | "stages" => stages}
+      {:ok, version} = Processes.save(scope, scope.workspace, document)
+
+      work_item = Apiary.WorkItemsFixtures.work_item_fixture(scope)
+      work_item_event!(work_item, :explore_again, user, %{"take_in" => 1, "attempt" => 2})
+      run = started_run(scope)
+
+      queue_run!(scope, run,
+        work_item: work_item,
+        attempt: 2,
+        walk: walk(:resolved, :file, "draft"),
+        queued: [process_version_id: version.id, stage_id: first["id"], round: 1]
+      )
+
+      facts = facts(scope, run)
+      assert facts.stage == nil
+      assert facts.started_by == {:explore_again, user.id, "Draft"}
+
+      assert ApiaryWeb.RunComponents.started_by_words(facts.started_by, %{}) =~ "Draft again by"
+    end
+
+    @tag needs: [:observability, :factory, :workflow_model]
     test "the stage runner's run: the stage, with its round inside a loop", %{
       scope: scope,
       version: version,
@@ -314,7 +343,7 @@ defmodule Apiary.Runs.ListFactsTest do
 
       assert facts(scope, first).started_by == {:taken_in, user.id}
       assert facts(scope, answered).started_by == {:answers, 2, 3, user.id}
-      assert facts(scope, again).started_by == {:explore_again, user.id}
+      assert facts(scope, again).started_by == {:explore_again, user.id, nil}
       assert facts(scope, requeued).started_by == :image_requeue
       assert facts(scope, second).started_by == {:taken_in_again, user.id}
 

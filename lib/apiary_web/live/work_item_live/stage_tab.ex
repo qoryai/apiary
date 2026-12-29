@@ -105,8 +105,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   #
   #   * `stage`: the tab's stage, on a stage tab, else nil;
   #   * `runs`: the stage's runs of the take in, oldest first;
-  #   * `proposal_version`: on the tab of Shape, passed over whole, the number of the proposal
-  #     version that Explore's approval lists (`proposal_version/3`), else nil;
+  #   * `proposal_version`: on the tab of the stage after Explore's, passed over whole, the
+  #     number of the proposal version that Explore's approval lists (`proposal_version/3`),
+  #     else nil;
   #   * `passed_over`: the record of the runner passing the stage over whole in the take in
   #     (`Apiary.Stages.stage_skips/1`), nil for none;
   #   * `take_ins`: the earlier take ins with the stage's runs, each with its
@@ -266,20 +267,42 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   end
 
   # The number of the proposal version that an approval at Explore's gate lists, for the tab
-  # of the stage Shape (the sentence says so) that the runner passed over whole; nil for any
-  # other stage, for a stage that ran, and where Explore's approval lists no proposal.
-  defp proposal_version(flow, %{name: "Shape"}, passed_over) when passed_over != nil do
-    Enum.find_value(Map.get(flow, :index, []), fn
-      %{type: "proposal", name: "main", approved: number, approval: %{stage_id: id}}
-      when is_integer(number) and id == flow.explore_id ->
-        number
+  # of the stage after Explore's (`next_stage/1`) that the runner passed over whole; nil for
+  # any other stage, for a stage that ran, and where Explore's approval lists no proposal.
+  defp proposal_version(flow, %{id: stage_id}, passed_over) when passed_over != nil do
+    if match?(%{id: ^stage_id}, next_stage(flow)) do
+      Enum.find_value(Map.get(flow, :index, []), fn
+        %{type: "proposal", name: "main", approved: number, approval: %{stage_id: id}}
+        when is_integer(number) and id == flow.explore_id ->
+          number
 
-      _artifact ->
-        nil
-    end)
+        _artifact ->
+          nil
+      end)
+    end
   end
 
   defp proposal_version(_flow, _stage, _passed_over), do: nil
+
+  @doc "next_stage/1 is the stage of the process after the one a take in enters, nil for none."
+  @spec next_stage(map) :: map | nil
+  def next_stage(flow) do
+    Map.get(flow, :stages, []) |> Enum.drop_while(&(&1.id != flow.explore_id)) |> Enum.at(1)
+  end
+
+  @doc """
+  next_stage_run/1 is the first stage after the one a take in enters that the runner did
+  not pass over whole in the take in (`flow.stage_skips`), nil for none.
+  """
+  @spec next_stage_run(map) :: map | nil
+  def next_stage_run(flow) do
+    passed_over = MapSet.new(Map.get(flow, :stage_skips, []), & &1.stage_id)
+
+    Map.get(flow, :stages, [])
+    |> Enum.drop_while(&(&1.id != flow.explore_id))
+    |> Enum.drop(1)
+    |> Enum.find(&(&1.id not in passed_over))
+  end
 
   @doc """
   gate_passed?/3 is whether the gate of `stage` has passed for the work item `row`: the

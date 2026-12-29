@@ -197,12 +197,15 @@ defmodule Apiary.Stages.PointsTest do
            ]
   end
 
-  test "a run that failed after it wrote a proposal names the proposal's version" do
-    assert Points.run_stopped(StopCause.failed_after_proposal(1), nil) == [
-             %{
-               "text" => "Explore failed after it wrote proposal version 1.",
-               "action" => "run_again"
-             }
-           ]
+  test "a run that failed after it wrote a proposal names the proposal's version", %{
+    work_item: work_item
+  } do
+    assert Points.run_stopped(StopCause.failed_after_proposal(%DispatchRun{}, work_item, 1), nil) ==
+             [
+               %{
+                 "text" => "The stage failed after it wrote proposal version 1.",
+                 "action" => "run_again"
+               }
+             ]
   end
 end

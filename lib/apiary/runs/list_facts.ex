@@ -64,7 +64,8 @@ defmodule Apiary.Runs.ListFacts do
       run before it, by who answered;
     * `{:comment, attempt, of, person}`, a run queued by a comment on the proposal of the
       run before it, or by a send of the review comments, by who commented or sent them;
-    * `{:explore_again, person}`, a run queued by Explore again, by who asked;
+    * `{:explore_again, person, stage}`, a run queued by Explore again, by who asked, with
+      the name of its stage, nil for a run in none;
     * `:process`, any other run the stage runner placed.
 
   `person` is the account id of the event's person; an event of the instance or an
@@ -74,7 +75,8 @@ defmodule Apiary.Runs.ListFacts do
           :direct
           | :image_requeue
           | :process
-          | {:test_run | :taken_in | :taken_in_again | :explore_again, Ecto.UUID.t()}
+          | {:test_run | :taken_in | :taken_in_again, Ecto.UUID.t()}
+          | {:explore_again, Ecto.UUID.t(), String.t() | nil}
           | {:answers | :comment, pos_integer, pos_integer, Ecto.UUID.t()}
 
   @doc false
@@ -281,6 +283,11 @@ defmodule Apiary.Runs.ListFacts do
     end
   end
 
+  # The name of the row's stage, nil for a run in none and with the workflow model off.
+  defp stage_name(row, stages) do
+    if Apiary.Stages.on?(), do: stages[{row.process_version_id, row.stage_id}][:name]
+  end
+
   defp same_name?(name, workflow) when is_binary(workflow) do
     name = String.downcase(name)
     workflow = String.downcase(workflow)
@@ -408,7 +415,8 @@ defmodule Apiary.Runs.ListFacts do
         answers(row, answered)
 
       again = find(events, :explore_again, row.take_in, row.attempt) ->
-        person(:explore_again, again)
+        with {:explore_again, id} <- person(:explore_again, again),
+             do: {:explore_again, id, stage_name(row, stages)}
 
       row.stage_id ->
         :process

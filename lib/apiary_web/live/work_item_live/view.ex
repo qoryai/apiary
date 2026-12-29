@@ -598,6 +598,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
       number: run.number,
       path: RunPaths.run_path(ctx, run),
       stage_id: run[:stage_id],
+      stage_name: run[:stage_name],
       attempt: run.attempt,
       of: run.of
     }

@@ -5391,36 +5391,39 @@ defmodule ApiaryWeb.RunLive.ShowTest do
 
     test "a run whose image was missing and whose work was queued again says so, and leads to its exit",
          %{conn: conn, scope: scope} do
-      work_item = Apiary.WorkItemsFixtures.work_item_fixture(scope)
-      {:ok, queued} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
+      # The run's end queues the work again in its transaction, before its stage acts on it.
+      page = fn external_ref, queue_again ->
+        work_item = Apiary.WorkItemsFixtures.work_item_fixture(scope, external_ref: external_ref)
+        {:ok, queued} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
 
-      {1, _rows} =
-        Repo.update_all(
-          from(r in DispatchRun, where: r.id == ^queued.id),
-          set: [state: :ended, end_cause: :run_ended]
-        )
+        {:ok, _next} =
+          Repo.transact(fn ->
+            queued
+            |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+            |> Repo.update!()
+            |> queue_again.()
+          end)
 
-      run =
-        projected(
-          scope,
-          [
-            {1, "run.started", started_data()},
-            {2, "run.exited",
-             %{"state" => "failed", "reason" => "image_missing", "exit_code" => -1}}
-          ],
-          %{dispatch_run_id: queued.id}
-        )
+        run =
+          projected(
+            scope,
+            [
+              {1, "run.started", started_data()},
+              {2, "run.exited",
+               %{"state" => "failed", "reason" => "image_missing", "exit_code" => -1}}
+            ],
+            %{dispatch_run_id: queued.id}
+          )
 
-      path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}"
-      {:ok, lv, _html} = live(conn, path)
+        path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}"
+        {:ok, lv, _html} = live(conn, path)
+        {lv, path}
+      end
+
+      {lv, _path} = page.("acme/shop#12", &{:ok, &1})
       refute has_element?(lv, "#run-why", "environment image")
 
-      ended = Repo.get!(DispatchRun, queued.id)
-
-      {:ok, %{attempt: 2}} =
-        Repo.transact(fn -> Dispatches.requeue_for_image(ended) end)
-
-      {:ok, lv, _html} = live(conn, path)
+      {lv, path} = page.("acme/shop#13", &Dispatches.requeue_for_image/1)
 
       assert has_element?(
                lv,

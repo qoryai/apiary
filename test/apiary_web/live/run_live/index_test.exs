@@ -963,6 +963,12 @@ defmodule ApiaryWeb.RunLive.IndexTest do
       assert RunComponents.started_by_words({:comment, 2, 3, Ecto.UUID.generate()}, %{}) ==
                "Attempt 2 of 3, after a comment from Former member"
 
+      assert RunComponents.started_by_words({:explore_again, Ecto.UUID.generate(), "Draft"}, %{}) ==
+               "Draft again by Former member"
+
+      assert RunComponents.started_by_words({:explore_again, Ecto.UUID.generate(), nil}, %{}) ==
+               "Explore again by Former member"
+
       unexplained = started_run(scope, %{})
       queue_run!(scope, unexplained, attempt: 2)
       view = open(conn, scope)

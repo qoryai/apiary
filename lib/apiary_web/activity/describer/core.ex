@@ -943,7 +943,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
     do: gettext("Approved a work item's proposal")
 
   defp said(:"work_item.explore_again", _details, _actor),
-    do: gettext("Ran Explore again on a work item")
+    do: gettext("Ran the first stage again on a work item")
 
   defp said(:"work_item.comment", _details, _actor), do: gettext("Commented on a work item")
 

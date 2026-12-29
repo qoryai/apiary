@@ -195,15 +195,20 @@ defmodule ApiaryWeb.SpendDialog do
     do: gettext("Runs %{workflow}.", workflow: Stages.workflow_name(names, workflow))
 
   # take_in_line/3 is what a take in starts, said with the action's name (`action`, the
-  # confirm button's words), from what `Apiary.Stages.take_in_starts/2` reads: Explore,
-  # whatever its workflow, on a machine; nil where the take in starts no run, so the foot
-  # has no line.
+  # confirm button's words), from what `Apiary.Stages.take_in_starts/2` reads: its stage,
+  # whatever its workflow, on a machine, Explore where it has none; nil where the take in
+  # starts no run, so the foot has no line.
   @doc false
-  @spec take_in_line(String.t(), {:run, String.t() | nil} | :none, Workspace.t()) ::
+  @spec take_in_line(
+          String.t(),
+          {:run, String.t() | nil, String.t() | nil} | :none,
+          Workspace.t()
+        ) ::
           term | nil
-  def take_in_line(action, {:run, _workflow}, %Workspace{} = workspace) do
-    gettext("%{action} starts Explore on %{machine}.",
+  def take_in_line(action, {:run, _workflow, stage}, %Workspace{} = workspace) do
+    gettext("%{action} starts %{stage} on %{machine}.",
       action: action,
+      stage: stage || gettext("Explore"),
       machine: machine(workspace)
     )
   end

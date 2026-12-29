@@ -29,7 +29,7 @@ defmodule Apiary.Stages.FeatureOffTest do
     Repo.delete_all(versions)
     ticket = Apiary.WorkItemsFixtures.backlog_ticket_fixture(scope)
 
-    assert Stages.take_in_starts(scope.workspace, ticket.public_id) == {:run, nil}
+    assert Stages.take_in_starts(scope.workspace, ticket.public_id) == {:run, nil, nil}
     assert {:ok, %WorkItem{} = work_item} = WorkItems.take_in(scope, ticket.public_id)
     assert Repo.aggregate(versions, :count) == 0
     run = newest_run(work_item)
@@ -69,7 +69,7 @@ defmodule Apiary.Stages.FeatureOffTest do
           external_ref: "acme/shop##{System.unique_integer([:positive])}"
         })
 
-      {:run, line} = Stages.take_in_starts(scope.workspace, ticket.public_id)
+      {:run, line, nil} = Stages.take_in_starts(scope.workspace, ticket.public_id)
       {:ok, work_item} = WorkItems.take_in(scope, ticket.public_id)
       run = newest_run(work_item)
       {line, Repo.get_by!(RunHarness, dispatch_run_id: run.id).workflow}
@@ -99,7 +99,7 @@ defmodule Apiary.Stages.FeatureOffTest do
     ticket = Repo.get!(Apiary.Sources.Item, work_item.item_id)
     {:ok, _closed} = WorkItems.close(scope, work_item)
 
-    assert Stages.take_in_starts(scope.workspace, ticket.public_id) == {:run, "triage"}
+    assert Stages.take_in_starts(scope.workspace, ticket.public_id) == {:run, "triage", nil}
     {:ok, again} = WorkItems.take_in_again(scope, ticket.public_id)
     run = newest_run(again)
 
@@ -151,7 +151,7 @@ defmodule Apiary.Stages.FeatureOffTest do
     first = Stages.first_workflow(Apiary.Processes.current(scope.workspace))
     assert is_binary(first)
     ticket = Apiary.WorkItemsFixtures.backlog_ticket_fixture(scope)
-    assert Stages.take_in_starts(scope.workspace, ticket.public_id) == {:run, first}
+    assert Stages.take_in_starts(scope.workspace, ticket.public_id) == {:run, first, nil}
     {:ok, work_item} = WorkItems.take_in(scope, ticket.public_id)
     run = newest_run(work_item)
 
@@ -179,7 +179,7 @@ defmodule Apiary.Stages.FeatureOffTest do
     assert Stacks.workflow_for(scope.workspace, target) == "review"
     assert Stacks.recorded_access(scope.workspace, target, "review") == :write
     assert Stages.run_workflow(run) == nil
-    assert Stages.take_in_starts(scope.workspace, "tk_0000000000") == {:run, "review"}
+    assert Stages.take_in_starts(scope.workspace, "tk_0000000000") == {:run, "review", nil}
   end
 
   test "a run walks the workflow of the one saved row", %{scope: scope} do

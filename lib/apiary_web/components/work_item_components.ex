@@ -274,8 +274,11 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   defp status_ref(work_item), do: status_words(work_item)
 
-  defp words_of(%{status: :queued}), do: gettext("Explore is queued")
-  defp words_of(%{status: :running}), do: gettext("Explore is running")
+  defp words_of(%{status: :queued} = work_item),
+    do: gettext("%{stage} is queued", stage: explore_name(work_item))
+
+  defp words_of(%{status: :running} = work_item),
+    do: gettext("%{stage} is running", stage: explore_name(work_item))
 
   # Where the stage lists approvers, the page passes who confirms next as `confirmers`:
   # `:you` for a reader who may confirm, else the approvers, in the gate's order, the
@@ -293,22 +296,31 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   defp words_of(%{status: :questions}), do: gettext("Needs answers")
 
-  defp words_of(%{status: :used_up, run: %{of: of}}),
+  defp words_of(%{status: :used_up, run: %{of: of}} = work_item),
     do:
-      ngettext("Explore used its %{of} attempt", "Explore used its %{of} attempts", of,
-        of: Format.number(of)
+      ngettext("%{stage} used its %{of} attempt", "%{stage} used its %{of} attempts", of,
+        of: Format.number(of),
+        stage: explore_name(work_item)
       )
 
   # A failed run that wrote a proposal, which the tab shows: the run failed, and Explore
   # did not end without a result.
-  defp words_of(%{status: :no_result, run: %{state: :failed, wrote: version}})
+  defp words_of(%{status: :no_result, run: %{state: :failed, wrote: version}} = work_item)
        when is_integer(version),
-       do: gettext("Explore failed")
+       do: gettext("%{stage} failed", stage: explore_name(work_item))
 
-  defp words_of(%{status: :no_result}), do: gettext("Explore ended without a result")
-  defp words_of(%{status: :lost}), do: gettext("Explore stopped reporting")
-  defp words_of(%{status: :time_limit}), do: gettext("Explore reached its time limit")
-  defp words_of(%{status: :cancelled}), do: gettext("Explore was cancelled")
+  defp words_of(%{status: :no_result} = work_item),
+    do: gettext("%{stage} ended without a result", stage: explore_name(work_item))
+
+  defp words_of(%{status: :lost} = work_item),
+    do: gettext("%{stage} stopped reporting", stage: explore_name(work_item))
+
+  defp words_of(%{status: :time_limit} = work_item),
+    do: gettext("%{stage} reached its time limit", stage: explore_name(work_item))
+
+  defp words_of(%{status: :cancelled} = work_item),
+    do: gettext("%{stage} was cancelled", stage: explore_name(work_item))
+
   defp words_of(%{status: :shape}), do: gettext("Ready for Shape")
 
   defp words_of(%{status: :closed, ended_by: nil} = work_item),
@@ -388,6 +400,11 @@ defmodule ApiaryWeb.WorkItemComponents do
   defp closed_words(:last_stage_done), do: gettext("Every stage done")
   defp closed_words(:ticket_closed), do: gettext("Closed when its ticket closed")
   defp closed_words(_none), do: nil
+
+  # The name of the stage that a take in enters, in the work item's process version, as the
+  # page puts it on the work item and its runs (`explore_name`); Explore for a work item in
+  # no process.
+  defp explore_name(map), do: map[:explore_name] || stage_name(:explore)
 
   @doc false
   def stage_name(:explore), do: gettext("Explore")
@@ -871,7 +888,10 @@ defmodule ApiaryWeb.WorkItemComponents do
     >
       <div class="q-wi-step-h">
         <.status_mark kind={@mark} run={@run} />
-        <h2 id={"#{@id}-h"}>{@stage_name || stage_name(@stage)}</h2>
+        <h2 id={"#{@id}-h"}>
+          {@stage_name ||
+            if(@stage == :explore, do: explore_name(@work_item), else: stage_name(@stage))}
+        </h2>
         <.step_badge :if={@badge == []} status={@status} mine={@mine} run={@run} />
         {render_slot(@badge)}
         <.run_link
@@ -1024,37 +1044,46 @@ defmodule ApiaryWeb.WorkItemComponents do
 
             :none ->
               gettext(
-                "When Explore starts, it reads the %{item} and writes a proposal.",
-                item: assigns.item
+                "When %{stage} starts, it reads the %{item} and writes a proposal.",
+                item: assigns.item,
+                stage: explore_name(assigns.work_item)
               )
 
             :you ->
               gettext(
-                "When Explore starts, it reads the %{item} and your answers, and writes a proposal.",
-                item: assigns.item
+                "When %{stage} starts, it reads the %{item} and your answers, and writes a proposal.",
+                item: assigns.item,
+                stage: explore_name(assigns.work_item)
               )
 
             {:name, name} ->
               gettext(
-                "When Explore starts, it reads the %{item} and the answers of %{name}, and writes a proposal.",
+                "When %{stage} starts, it reads the %{item} and the answers of %{name}, and writes a proposal.",
                 name: name,
-                item: assigns.item
+                item: assigns.item,
+                stage: explore_name(assigns.work_item)
               )
 
             :several ->
               gettext(
-                "When Explore starts, it reads the %{item} and the answers of this take in, and writes a proposal.",
-                item: assigns.item
+                "When %{stage} starts, it reads the %{item} and the answers of this take in, and writes a proposal.",
+                item: assigns.item,
+                stage: explore_name(assigns.work_item)
               )
           end,
-        queued: gettext("Explore waits for a machine.")
+        queued: gettext("%{stage} waits for a machine.", stage: explore_name(assigns.work_item))
       )
 
     ~H"""
     <p class="q-wi-icon-line">
       <.run_icon /><span><.rich text={@line} /></span>
     </p>
-    <.no_pool_line :if={@no_pool} id={"#{@id}-no-pool"} no_pool={@no_pool} />
+    <.no_pool_line
+      :if={@no_pool}
+      id={"#{@id}-no-pool"}
+      no_pool={@no_pool}
+      stage={explore_name(@work_item)}
+    />
     <p :if={!@no_pool} id={"#{@id}-run"}><.rich text={@queued} /></p>
     """
   end
@@ -1066,8 +1095,9 @@ defmodule ApiaryWeb.WorkItemComponents do
         line:
           test_line(assigns) ||
             gettext(
-              "When Explore starts, it reads the %{item} and writes a proposal.",
-              item: assigns.item
+              "When %{stage} starts, it reads the %{item} and writes a proposal.",
+              item: assigns.item,
+              stage: explore_name(assigns.work_item)
             )
       )
 
@@ -1075,7 +1105,12 @@ defmodule ApiaryWeb.WorkItemComponents do
     <p class="q-wi-icon-line">
       <.run_icon /><span><.rich text={@line} /></span>
     </p>
-    <.no_pool_line :if={@no_pool} id={"#{@id}-no-pool"} no_pool={@no_pool} />
+    <.no_pool_line
+      :if={@no_pool}
+      id={"#{@id}-no-pool"}
+      no_pool={@no_pool}
+      stage={explore_name(@work_item)}
+    />
     <div id={"#{@id}-undo"} class="q-wi-undo">
       <p id={"#{@id}-undo-line"}><.rich text={@undo_line} /></p>
       <div :if={@can_undo} class="q-wi-acts">
@@ -1099,27 +1134,31 @@ defmodule ApiaryWeb.WorkItemComponents do
 
             :none ->
               gettext(
-                "Explore reads the %{item} and writes a proposal.",
-                item: assigns.item
+                "%{stage} reads the %{item} and writes a proposal.",
+                item: assigns.item,
+                stage: explore_name(assigns.work_item)
               )
 
             :you ->
               gettext(
-                "Explore reads the %{item} and your answers, and writes a proposal.",
-                item: assigns.item
+                "%{stage} reads the %{item} and your answers, and writes a proposal.",
+                item: assigns.item,
+                stage: explore_name(assigns.work_item)
               )
 
             {:name, name} ->
               gettext(
-                "Explore reads the %{item} and the answers of %{name}, and writes a proposal.",
+                "%{stage} reads the %{item} and the answers of %{name}, and writes a proposal.",
                 name: name,
-                item: assigns.item
+                item: assigns.item,
+                stage: explore_name(assigns.work_item)
               )
 
             :several ->
               gettext(
-                "Explore reads the %{item} and the answers of this take in, and writes a proposal.",
-                item: assigns.item
+                "%{stage} reads the %{item} and the answers of this take in, and writes a proposal.",
+                item: assigns.item,
+                stage: explore_name(assigns.work_item)
               )
           end
       )
@@ -1177,7 +1216,7 @@ defmodule ApiaryWeb.WorkItemComponents do
                     )
                   )
               ),
-            else: run[:id] && used_up_line(run)
+            else: run[:id] && used_up_line(run, explore_name(assigns.work_item))
           )
       )
 
@@ -1211,11 +1250,12 @@ defmodule ApiaryWeb.WorkItemComponents do
 
     assigns =
       assign(assigns,
-        line: no_result_line(status, run),
+        line: no_result_line(status, run, explore_name(assigns.work_item)),
         next:
           next_run?(run) &&
-            gettext("Run Explore again starts attempt %{attempt}.",
-              attempt: Format.number(run.attempt + 1)
+            gettext("Run %{stage} again starts attempt %{attempt}.",
+              attempt: Format.number(run.attempt + 1),
+              stage: explore_name(assigns.work_item)
             )
       )
 
@@ -1229,7 +1269,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         phx-click="explore_again"
         phx-value-number={@number}
       >
-        <.icon name="hero-arrow-path-micro" class="size-3.5" />{gettext("Run Explore again")}
+        <.icon name="hero-arrow-path-micro" class="size-3.5" />{rerun_label(explore_name(@work_item))}
       </.button>
     </div>
     <p :if={@can_act && @next} id={"#{@id}-next"} class="q-wi-hint">{@next}</p>
@@ -1336,12 +1376,12 @@ defmodule ApiaryWeb.WorkItemComponents do
         if(you?(by),
           do:
             rich_gettext(
-              "You approved the proposal %{when}. Shape is the plan and its acceptance criteria.",
+              "You approved the proposal %{when}.",
               when: at
             ),
           else:
             rich_gettext(
-              "%{name} approved the proposal %{when}. Shape is the plan and its acceptance criteria.",
+              "%{name} approved the proposal %{when}.",
               name: by.name,
               when: at
             )
@@ -1421,8 +1461,11 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   # A test work item's run answers its line, in words that no workspace's words change,
   # while its run waits or runs; nil for any other work item.
-  defp test_line(%{work_item: %{test: true}, status: :queued}),
-    do: gettext("When Explore starts, the agent writes a reply to the line.")
+  defp test_line(%{work_item: %{test: true} = work_item, status: :queued}),
+    do:
+      gettext("When %{stage} starts, the agent writes a reply to the line.",
+        stage: explore_name(work_item)
+      )
 
   defp test_line(%{work_item: %{test: true}, status: :running}),
     do: gettext("The agent is writing a reply to the line.")
@@ -1431,121 +1474,137 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   # What happened to a run that gave no result, as one sentence with its attempt; none
   # for a run that ended before its handover, which has no page to link.
-  defp no_result_line(_status, %{id: nil}), do: nil
+  defp no_result_line(_status, %{id: nil}, _stage), do: nil
 
   defp no_result_line(
          :no_result,
-         %{end_cause: :run_refused, end_detail: "model_key_missing"} = run
+         %{end_cause: :run_refused, end_detail: "model_key_missing"} = run,
+         stage
        ),
        do:
          rich_gettext(
            "Add a model key in Organisation settings › Model provider keys. %{stage} had no model key to start with.",
-           stage: place_ref(run, "Explore")
+           stage: place_ref(run, stage)
          )
 
-  defp no_result_line(:no_result, %{state: :failed, wrote: version} = run)
+  defp no_result_line(:no_result, %{state: :failed, wrote: version} = run, stage)
        when is_integer(version),
-       do: place_ref(run, failed_after(version))
+       do: place_ref(run, failed_after(version, stage))
 
-  defp no_result_line(:no_result, %{stopped_by: %{cause: {:agent_did_not_start, _, _}}} = run),
-    do:
-      rich_gettext("%{attempt} stopped before its agent started, so Explore has no result.",
-        attempt: attempt_words(run)
-      )
+  defp no_result_line(
+         :no_result,
+         %{stopped_by: %{cause: {:agent_did_not_start, _, _}}} = run,
+         stage
+       ),
+       do:
+         rich_gettext("%{attempt} stopped before its agent started, so %{stage} has no result.",
+           attempt: attempt_words(run),
+           stage: stage
+         )
 
-  defp no_result_line(:no_result, run) do
+  defp no_result_line(:no_result, run, stage) do
     case run[:outcome] do
       :none ->
         rich_gettext("%{attempt} ended without a result.", attempt: attempt_words(run))
 
       :refused ->
         rich_gettext(
-          "%{attempt} wrote a result that is too large or not in Explore's form, so Explore has no result.",
-          attempt: attempt_words(run)
+          "%{attempt} wrote a result that is too large or not in %{stage}'s form, so %{stage} has no result.",
+          attempt: attempt_words(run),
+          stage: stage
         )
 
       _error ->
-        rich_gettext("%{attempt} ended with an error, so Explore has no result.",
-          attempt: attempt_words(run)
+        rich_gettext("%{attempt} ended with an error, so %{stage} has no result.",
+          attempt: attempt_words(run),
+          stage: stage
         )
     end
   end
 
-  defp no_result_line(:lost, %{stopped_by: %{cause: :machine_lost}} = run),
+  defp no_result_line(:lost, %{stopped_by: %{cause: :machine_lost}} = run, stage),
     do:
       rich_gettext(
-        "%{attempt} was lost when its machine stopped responding, so Explore has no result.",
-        attempt: attempt_words(run)
+        "%{attempt} was lost when its machine stopped responding, so %{stage} has no result.",
+        attempt: attempt_words(run),
+        stage: stage
       )
 
-  defp no_result_line(:lost, run),
+  defp no_result_line(:lost, run, stage),
     do:
-      rich_gettext("%{attempt} stopped reporting before it ended, so Explore has no result.",
-        attempt: attempt_words(run)
+      rich_gettext("%{attempt} stopped reporting before it ended, so %{stage} has no result.",
+        attempt: attempt_words(run),
+        stage: stage
       )
 
-  defp no_result_line(:time_limit, run),
+  defp no_result_line(:time_limit, run, stage),
     do:
-      rich_gettext("%{attempt} reached its time limit, so Explore has no result.",
-        attempt: attempt_words(run)
+      rich_gettext("%{attempt} reached its time limit, so %{stage} has no result.",
+        attempt: attempt_words(run),
+        stage: stage
       )
 
-  defp no_result_line(:cancelled, run),
+  defp no_result_line(:cancelled, run, stage),
     do:
-      rich_gettext("%{attempt} was cancelled before it ended, so Explore has no result.",
-        attempt: attempt_words(run)
+      rich_gettext("%{attempt} was cancelled before it ended, so %{stage} has no result.",
+        attempt: attempt_words(run),
+        stage: stage
       )
 
   # A failed run that pushed version `version` of the proposal before it failed: the
-  # words of the stage's escalation (`Apiary.Stages.StopCause.failed_after_proposal/1`).
-  defp failed_after(version),
+  # words of the stage's escalation (`Apiary.Stages.StopCause.failed_after_proposal/3`).
+  defp failed_after(version, stage),
     do:
-      gettext("Explore failed after it wrote proposal version %{version}.",
-        version: Format.number(version)
+      gettext("%{stage} failed after it wrote proposal version %{version}.",
+        version: Format.number(version),
+        stage: stage
       )
 
   # The take in's last run, which gave no result, as one sentence with its attempt: for a
   # missing model key, the fix first, as `no_result_line/2` puts it.
-  defp used_up_line(%{state: :failed, wrote: version} = run) when is_integer(version),
-    do: place_ref(run, failed_after(version))
+  defp used_up_line(%{state: :failed, wrote: version} = run, stage) when is_integer(version),
+    do: place_ref(run, failed_after(version, stage))
 
-  defp used_up_line(%{end_cause: :run_refused, end_detail: "model_key_missing"} = run),
+  defp used_up_line(%{end_cause: :run_refused, end_detail: "model_key_missing"} = run, stage),
     do:
       rich_gettext(
         "Add a model key in Organisation settings › Model provider keys. %{stage} had no model key to start with. That was attempt %{number} of %{of}, the last attempt of this take in.",
-        stage: place_ref(run, "Explore"),
+        stage: place_ref(run, stage),
         number: Format.number(run.attempt),
         of: Format.number(run.of)
       )
 
-  defp used_up_line(%{place: :time_limit} = run),
+  defp used_up_line(%{place: :time_limit} = run, stage),
     do:
       rich_gettext(
-        "%{attempt} reached its time limit, so Explore has no result. That was attempt %{number} of %{of}, the last attempt of this take in.",
+        "%{attempt} reached its time limit, so %{stage} has no result. That was attempt %{number} of %{of}, the last attempt of this take in.",
         attempt: attempt_words(run),
         number: Format.number(run.attempt),
-        of: Format.number(run.of)
+        of: Format.number(run.of),
+        stage: stage
       )
 
-  defp used_up_line(%{stopped_by: %{cause: {:agent_did_not_start, _, _}}} = run),
+  defp used_up_line(%{stopped_by: %{cause: {:agent_did_not_start, _, _}}} = run, stage),
     do:
       rich_gettext(
-        "%{attempt} stopped before its agent started, so Explore has no result. That was attempt %{number} of %{of}, the last attempt of this take in.",
+        "%{attempt} stopped before its agent started, so %{stage} has no result. That was attempt %{number} of %{of}, the last attempt of this take in.",
         attempt: attempt_words(run),
         number: Format.number(run.attempt),
-        of: Format.number(run.of)
+        of: Format.number(run.of),
+        stage: stage
       )
 
-  defp used_up_line(%{stopped_by: %{cause: :machine_lost}} = run),
+  defp used_up_line(%{stopped_by: %{cause: :machine_lost}} = run, stage),
     do:
       rich_gettext(
-        "%{attempt} was lost when its machine stopped responding, so Explore has no result. That was attempt %{number} of %{of}, the last attempt of this take in.",
+        "%{attempt} was lost when its machine stopped responding, so %{stage} has no result. That was attempt %{number} of %{of}, the last attempt of this take in.",
         attempt: attempt_words(run),
         number: Format.number(run.attempt),
-        of: Format.number(run.of)
+        of: Format.number(run.of),
+        stage: stage
       )
 
-  defp used_up_line(run),
+  defp used_up_line(run, _stage),
     do:
       rich_gettext(
         "%{attempt} ended without a result. That was attempt %{number} of %{of}, the last attempt of this take in.",
@@ -1570,17 +1629,19 @@ defmodule ApiaryWeb.WorkItemComponents do
     case {you?(by), assigns.can_undo} do
       {true, true} ->
         rich_gettext(
-          "You took this in again %{when}. Until Explore starts, you can undo the take in: the work item goes back to closed, and Qory Apiary changes nothing on the %{item}.",
+          "You took this in again %{when}. Until %{stage} starts, you can undo the take in: the work item goes back to closed, and Qory Apiary changes nothing on the %{item}.",
           when: at,
-          item: assigns.item
+          item: assigns.item,
+          stage: explore_name(work_item)
         )
 
       {false, true} ->
         rich_gettext(
-          "%{name} took this in again %{when}. Until Explore starts, you can undo the take in: the work item goes back to closed, and Qory Apiary changes nothing on the %{item}.",
+          "%{name} took this in again %{when}. Until %{stage} starts, you can undo the take in: the work item goes back to closed, and Qory Apiary changes nothing on the %{item}.",
           name: by.name,
           when: at,
-          item: assigns.item
+          item: assigns.item,
+          stage: explore_name(work_item)
         )
 
       {true, false} ->
@@ -1602,10 +1663,11 @@ defmodule ApiaryWeb.WorkItemComponents do
     case {assigns.uninstalled, you?(by), assigns.can_undo} do
       {true, true, true} ->
         rich_gettext(
-          "You took this in %{when}. Until Explore starts, you can undo the take in. %{integration} is no longer connected, so the label and the comment that Qory Apiary added stay on the %{item}.",
+          "You took this in %{when}. Until %{stage} starts, you can undo the take in. %{integration} is no longer connected, so the label and the comment that Qory Apiary added stay on the %{item}.",
           when: at,
           integration: integration,
-          item: assigns.item
+          item: assigns.item,
+          stage: explore_name(work_item)
         )
 
       {true, true, false} ->
@@ -1618,11 +1680,12 @@ defmodule ApiaryWeb.WorkItemComponents do
 
       {true, false, true} ->
         rich_gettext(
-          "%{name} took this in %{when}. Until Explore starts, you can undo the take in. %{integration} is no longer connected, so the label and the comment that Qory Apiary added stay on the %{item}.",
+          "%{name} took this in %{when}. Until %{stage} starts, you can undo the take in. %{integration} is no longer connected, so the label and the comment that Qory Apiary added stay on the %{item}.",
           name: by.name,
           when: at,
           integration: integration,
-          item: assigns.item
+          item: assigns.item,
+          stage: explore_name(work_item)
         )
 
       {true, false, false} ->
@@ -1638,15 +1701,17 @@ defmodule ApiaryWeb.WorkItemComponents do
         if work_item[:taken_in_comment],
           do:
             rich_gettext(
-              "You took this in %{when}. Until Explore starts, you can undo the take in: Qory Apiary removes its label from the %{item}, and your comment stays.",
+              "You took this in %{when}. Until %{stage} starts, you can undo the take in: Qory Apiary removes its label from the %{item}, and your comment stays.",
               when: at,
-              item: assigns.item
+              item: assigns.item,
+              stage: explore_name(work_item)
             ),
           else:
             rich_gettext(
-              "You took this in %{when}. Until Explore starts, you can undo the take in: Qory Apiary removes its label from the %{item}.",
+              "You took this in %{when}. Until %{stage} starts, you can undo the take in: Qory Apiary removes its label from the %{item}.",
               when: at,
-              item: assigns.item
+              item: assigns.item,
+              stage: explore_name(work_item)
             )
 
       {false, true, false} ->
@@ -1656,17 +1721,19 @@ defmodule ApiaryWeb.WorkItemComponents do
         if work_item[:taken_in_comment],
           do:
             rich_gettext(
-              "%{name} took this in %{when}. Until Explore starts, you can undo the take in: Qory Apiary removes its label from the %{item}, and the comment by %{name} stays.",
+              "%{name} took this in %{when}. Until %{stage} starts, you can undo the take in: Qory Apiary removes its label from the %{item}, and the comment by %{name} stays.",
               name: by.name,
               when: at,
-              item: assigns.item
+              item: assigns.item,
+              stage: explore_name(work_item)
             ),
           else:
             rich_gettext(
-              "%{name} took this in %{when}. Until Explore starts, you can undo the take in: Qory Apiary removes its label from the %{item}.",
+              "%{name} took this in %{when}. Until %{stage} starts, you can undo the take in: Qory Apiary removes its label from the %{item}.",
               name: by.name,
               when: at,
-              item: assigns.item
+              item: assigns.item,
+              stage: explore_name(work_item)
             )
 
       {false, false, false} ->
@@ -1680,8 +1747,9 @@ defmodule ApiaryWeb.WorkItemComponents do
 
     case {you?(by), assigns.can_undo} do
       {true, true} ->
-        rich_gettext("You took this in %{when}. Until Explore starts, you can undo the take in.",
-          when: at
+        rich_gettext("You took this in %{when}. Until %{stage} starts, you can undo the take in.",
+          when: at,
+          stage: explore_name(work_item)
         )
 
       {true, false} ->
@@ -1689,9 +1757,10 @@ defmodule ApiaryWeb.WorkItemComponents do
 
       {false, true} ->
         rich_gettext(
-          "%{name} took this in %{when}. Until Explore starts, you can undo the take in.",
+          "%{name} took this in %{when}. Until %{stage} starts, you can undo the take in.",
           name: by.name,
-          when: at
+          when: at,
+          stage: explore_name(work_item)
         )
 
       {false, false} ->
@@ -1828,6 +1897,7 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :id, :string, required: true
   attr :no_pool, :map, required: true
+  attr :stage, :string, required: true
 
   # The step card's line while no pool can take the queued run, with Open Machines where
   # the reader may open the workspace's Machines page. The error mark is in the column of
@@ -1839,7 +1909,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         <.icon name="hero-exclamation-triangle-micro" class="size-4 text-error" />
       </span>
       <span>
-        {gettext("No machine pool can start Explore.")}
+        {gettext("No machine pool can start %{stage}.", stage: @stage)}
         <.link :if={@no_pool.path} id={"#{@id}-open"} navigate={@no_pool.path} class="text-accent">
           {gettext("Open Machines")}
         </.link>
@@ -2034,11 +2104,16 @@ defmodule ApiaryWeb.WorkItemComponents do
     at = inline_ago(work_item.ended_at, now)
 
     if you?(by),
-      do: rich_gettext("You undid the take in %{when}, before Explore started.", when: at),
+      do:
+        rich_gettext("You undid the take in %{when}, before %{stage} started.",
+          when: at,
+          stage: explore_name(work_item)
+        ),
       else:
-        rich_gettext("%{name} undid the take in %{when}, before Explore started.",
+        rich_gettext("%{name} undid the take in %{when}, before %{stage} started.",
           name: by.name,
-          when: at
+          when: at,
+          stage: explore_name(work_item)
         )
   end
 
@@ -2687,6 +2762,7 @@ defmodule ApiaryWeb.WorkItemComponents do
       assign(assigns,
         now: now(assigns),
         status: status,
+        stage: explore_name(work_item),
         run: run,
         earlier_runs: earlier_runs,
         view: view,
@@ -2729,14 +2805,20 @@ defmodule ApiaryWeb.WorkItemComponents do
         run={@run}
         now={@now}
         cancel={@cancel}
-        heading={gettext("Explore")}
+        heading={@stage}
       />
-      <.no_pool_box :if={@no_pool} id={"#{@id}-no-pool"} no_pool={@no_pool} />
+      <.no_pool_box
+        :if={@no_pool}
+        id={"#{@id}-no-pool"}
+        no_pool={@no_pool}
+        stage={@stage}
+      />
       <.explore_wait
         :if={@running and !@no_pool}
         id={"#{@id}-wait"}
         status={wait_status(@status, @run)}
         run={@run}
+        stage={@stage}
         groups={@groups}
         sent_back={@sent_back}
         item={@item}
@@ -2748,6 +2830,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         :if={@view == :no_result and @needs == []}
         id={"#{@id}-none"}
         run={@run}
+        stage={@stage}
         earlier={@earlier}
       />
       <.ended
@@ -2892,7 +2975,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :proposal_version, :integer,
     default: nil,
     doc:
-      "on the tab of Shape, passed over whole, the number of the proposal version that Explore's approval lists (`ApiaryWeb.WorkItemLive.StageTab.view/3`); nil for none"
+      "on the tab of the stage after Explore's, passed over whole, the number of the proposal version that Explore's approval lists (`ApiaryWeb.WorkItemLive.StageTab.view/3`); nil for none"
 
   attr :gate_passed, :boolean,
     default: false,
@@ -4138,6 +4221,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :id, :string, required: true
   attr :status, :atom, required: true
   attr :run, :map, required: true
+  attr :stage, :string, required: true
   attr :groups, :list, required: true
   attr :sent_back, :map, default: nil
   attr :item, :string, required: true, doc: "the source's word for one of its items"
@@ -4154,42 +4238,48 @@ defmodule ApiaryWeb.WorkItemComponents do
     {heading, line} =
       case {assigns.status, whose} do
         {:queued, _whose} when assigns.test ->
-          {gettext("Explore is queued."),
-           gettext("Explore starts when a machine is free. The agent writes a reply to the line.")}
+          {gettext("%{stage} is queued.", stage: assigns.stage),
+           gettext(
+             "%{stage} starts when a machine is free. The agent writes a reply to the line.",
+             stage: assigns.stage
+           )}
 
         {:running, _whose} when assigns.test ->
-          {gettext("Explore is running."), gettext("The agent writes a reply to the line.")}
+          {gettext("%{stage} is running.", stage: assigns.stage),
+           gettext("The agent writes a reply to the line.")}
 
         {:queued, :none} ->
-          {gettext("Explore is queued."),
+          {gettext("%{stage} is queued.", stage: assigns.stage),
            rich_gettext(
-             "Explore starts when a machine is free. The agent reads the %{item}, then writes a proposal and questions.",
-             item: assigns.item
+             "%{stage} starts when a machine is free. The agent reads the %{item}, then writes a proposal and questions.",
+             item: assigns.item,
+             stage: assigns.stage
            )}
 
         {:queued, whose} ->
-          {queued_heading(whose),
+          {queued_heading(whose, assigns.stage),
            rich_gettext(
-             "Explore starts when a machine is free. The agent reads the %{item}, the newest proposal and the questions with their answers.",
-             item: assigns.item
+             "%{stage} starts when a machine is free. The agent reads the %{item}, the newest proposal and the questions with their answers.",
+             item: assigns.item,
+             stage: assigns.stage
            )}
 
         {:running, :none} ->
-          {gettext("Explore is running."),
+          {gettext("%{stage} is running.", stage: assigns.stage),
            rich_gettext(
              "The agent reads the %{item}, then writes a proposal and questions.",
              item: assigns.item
            )}
 
         {:running, :you} ->
-          {running_heading(:you),
+          {running_heading(:you, assigns.stage),
            rich_gettext(
              "The agent reads the %{item}, the newest proposal and the questions with your answers, then writes the next proposal and questions.",
              item: assigns.item
            )}
 
         {:running, whose} ->
-          {running_heading(whose),
+          {running_heading(whose, assigns.stage),
            rich_gettext(
              "The agent reads the %{item}, the newest proposal and the questions with their answers, then writes the next proposal and questions.",
              item: assigns.item
@@ -4199,8 +4289,8 @@ defmodule ApiaryWeb.WorkItemComponents do
     {heading, line} =
       if assigns.run[:sent] == true and not assigns.test,
         do:
-          {sent_heading(gettext("Explore"), assigns.run, assigns.status == :queued),
-           sent_line(assigns.status, assigns.run, assigns.item)},
+          {sent_heading(assigns.stage, assigns.run, assigns.status == :queued),
+           sent_line(assigns.status, assigns.run, assigns.stage, assigns.item)},
         else: {heading, line}
 
     back = returned_run(assigns.run, whose, assigns.sent_back)
@@ -4209,7 +4299,7 @@ defmodule ApiaryWeb.WorkItemComponents do
       assign(assigns,
         heading:
           if(back,
-            do: sent_back_heading(gettext("Explore"), back.stage, assigns.status == :queued),
+            do: sent_back_heading(assigns.stage, back.stage, assigns.status == :queued),
             else: heading
           ),
         line: if(back, do: nil, else: line),
@@ -4228,17 +4318,17 @@ defmodule ApiaryWeb.WorkItemComponents do
     """
   end
 
-  defp sent_line(:queued, run, item) do
+  defp sent_line(:queued, run, stage, item) do
     rich_ngettext(
       "%{stage} starts when a machine is free. The agent reads the %{item}, the newest proposal and the comment.",
       "%{stage} starts when a machine is free. The agent reads the %{item}, the newest proposal and the comments.",
       run[:sent_count] || 0,
-      stage: run[:process] || gettext("Explore"),
+      stage: run[:process] || stage,
       item: item
     )
   end
 
-  defp sent_line(:running, run, item) do
+  defp sent_line(:running, run, _stage, item) do
     if you?(run[:sent_by]),
       do:
         rich_ngettext(
@@ -4256,21 +4346,24 @@ defmodule ApiaryWeb.WorkItemComponents do
         )
   end
 
-  defp queued_heading(:you), do: gettext("Explore is queued again, with your answers.")
+  defp queued_heading(:you, stage),
+    do: gettext("%{stage} is queued again, with your answers.", stage: stage)
 
-  defp queued_heading({:name, name}),
-    do: gettext("Explore is queued again, with %{name}'s answers.", name: name)
+  defp queued_heading({:name, name}, stage),
+    do: gettext("%{stage} is queued again, with %{name}'s answers.", name: name, stage: stage)
 
-  defp queued_heading(:several),
-    do: gettext("Explore is queued again, with the answers of this take in.")
+  defp queued_heading(:several, stage),
+    do: gettext("%{stage} is queued again, with the answers of this take in.", stage: stage)
 
-  defp running_heading(:you), do: gettext("Explore is running again, with your answers.")
+  defp running_heading(:you, stage),
+    do: gettext("%{stage} is running again, with your answers.", stage: stage)
 
-  defp running_heading({:name, name}),
-    do: gettext("Explore is running again, with the answers of %{name}.", name: name)
+  defp running_heading({:name, name}, stage),
+    do:
+      gettext("%{stage} is running again, with the answers of %{name}.", name: name, stage: stage)
 
-  defp running_heading(:several),
-    do: gettext("Explore is running again, with the answers of this take in.")
+  defp running_heading(:several, stage),
+    do: gettext("%{stage} is running again, with the answers of this take in.", stage: stage)
 
   attr :id, :string, required: true
   attr :run, :map, required: true
@@ -6338,7 +6431,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         {if queued?(@reading),
           do:
             gettext("The next %{stage} run reads this comment.",
-              stage: @reading[:reader] || gettext("Explore")
+              stage: @reading[:reader] || stage_name(:explore)
             ),
           else: gettext("The agent is reading this comment.")}
       </p>
@@ -6829,7 +6922,12 @@ defmodule ApiaryWeb.WorkItemComponents do
                       now={@now}
                       level="h3"
                     />
-                    <.no_result :if={shows == :none} id={"#{@id}-#{run_dom(run)}-none"} run={run} />
+                    <.no_result
+                      :if={shows == :none}
+                      id={"#{@id}-#{run_dom(run)}-none"}
+                      run={run}
+                      stage={explore_name(run)}
+                    />
                   </div>
                 </details>
             <% end %>
@@ -7330,13 +7428,14 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :id, :string, required: true
   attr :no_pool, :map, required: true
+  attr :stage, :string, required: true
 
   # A queued run of Explore that no pool can take: why, with its step on the Machines page,
   # and Open Machines.
   defp no_pool_box(assigns) do
     assigns =
       assign(assigns,
-        heading: gettext("No machine pool can start Explore."),
+        heading: gettext("No machine pool can start %{stage}.", stage: assigns.stage),
         reason: no_pool_reason(assigns.no_pool)
       )
 
@@ -7448,6 +7547,7 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :id, :string, required: true
   attr :run, :map, required: true
+  attr :stage, :string, required: true
 
   attr :earlier, :boolean,
     default: false,
@@ -7455,7 +7555,7 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   # A run that gave no result: what happened, and its page.
   defp no_result(assigns) do
-    {icon, heading, body} = no_result_words(assigns.run, assigns.earlier)
+    {icon, heading, body} = no_result_words(assigns.run, assigns.earlier, assigns.stage)
     assigns = assign(assigns, icon: icon, heading: heading, body: body)
 
     ~H"""
@@ -7465,7 +7565,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         <p id={"#{@id}-h"}><b><.rich text={place_ref(@run, @heading)} /></b></p>
         <p :if={@body}><.rich text={@body} /></p>
         <p :if={@run[:adapter_failure]} id={"#{@id}-adapter"}>
-          <.rich text={adapter_failure_words(@run.adapter_failure)} />
+          <.rich text={adapter_failure_words(@run.adapter_failure, @stage)} />
         </p>
         <p :if={@run[:id]}>
           <.rich text={
@@ -7505,145 +7605,186 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   # A run that pushed a proposal before it ended shows that proposal on the tab, so the
   # page shows no line that there is nothing to show.
-  defp no_result_words(%{state: :failed, wrote: version}, _earlier) when is_integer(version),
-    do: {"hero-exclamation-triangle-micro", failed_after(version), nil}
+  defp no_result_words(%{state: :failed, wrote: version}, _earlier, stage)
+       when is_integer(version),
+       do: {"hero-exclamation-triangle-micro", failed_after(version, stage), nil}
 
-  defp no_result_words(%{state: :lost, wrote: version}, _earlier) when is_integer(version),
-    do: {"hero-signal-slash-micro", gettext("Explore stopped reporting."), nil}
+  defp no_result_words(%{state: :lost, wrote: version}, _earlier, stage) when is_integer(version),
+    do: {"hero-signal-slash-micro", gettext("%{stage} stopped reporting.", stage: stage), nil}
 
-  defp no_result_words(%{state: :lost, stopped_by: %{cause: :machine_lost} = by}, earlier),
+  defp no_result_words(%{state: :lost, stopped_by: %{cause: :machine_lost} = by}, earlier, stage),
     do:
-      {"hero-signal-slash-micro", gettext("Explore stopped reporting."),
+      {"hero-signal-slash-micro", gettext("%{stage} stopped reporting.", stage: stage),
        stopped_by_body(gettext("Its machine stopped responding."), by, earlier)}
 
-  defp no_result_words(%{state: :lost}, earlier),
+  defp no_result_words(%{state: :lost}, earlier, stage),
     do:
-      {"hero-signal-slash-micro", gettext("Explore stopped reporting."),
+      {"hero-signal-slash-micro", gettext("%{stage} stopped reporting.", stage: stage),
        if(earlier,
-         do: gettext("Explore has no new result. The proposal below is from an earlier attempt."),
-         else: gettext("Explore has no new result. There is nothing to show or approve.")
-       )}
-
-  defp no_result_words(%{place: :time_limit, wrote: version}, _earlier)
-       when is_integer(version),
-       do: {"hero-clock-micro", gettext("Explore reached its time limit."), nil}
-
-  defp no_result_words(%{place: :time_limit}, earlier),
-    do: {"hero-clock-micro", gettext("Explore reached its time limit."), nothing_left(earlier)}
-
-  defp no_result_words(%{state: :cancelled, wrote: version}, _earlier)
-       when is_integer(version),
-       do: {"hero-stop-circle-micro", gettext("Explore was cancelled."), nil}
-
-  defp no_result_words(%{state: :cancelled}, earlier),
-    do: {"hero-stop-circle-micro", gettext("Explore was cancelled."), nothing_left(earlier)}
-
-  defp no_result_words(%{end_cause: :harness_unresolved} = run, _earlier),
-    do:
-      {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
-       harness_failure_words(run[:harness_failure])}
-
-  defp no_result_words(%{end_cause: :run_refused, end_detail: "model_key_missing"}, _earlier),
-    do:
-      {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
-       gettext(
-         "Add a model key in Organisation settings › Model provider keys. Explore had no model key to start with."
-       )}
-
-  # A run its gateway refused at the start (`Apiary.Runs.StartRefusal`), as the stage's
-  # lines say it in Explore's form.
-  defp no_result_words(%{start_refusal: {:wall_required, place}}, _earlier),
-    do:
-      {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
-       if(place == :instance,
-         do: gettext("Explore needs a wall, and the machine has none. Contact support."),
+         do:
+           gettext("%{stage} has no new result. The proposal below is from an earlier attempt.",
+             stage: stage
+           ),
          else:
-           gettext(
-             "Explore needs a wall, and the machine has none. Ask the admin of your machines to set a wall in forager.yaml, then run Explore again."
+           gettext("%{stage} has no new result. There is nothing to show or approve.",
+             stage: stage
            )
        )}
 
-  defp no_result_words(%{start_refusal: :internal, number: number}, _earlier)
+  defp no_result_words(%{place: :time_limit, wrote: version}, _earlier, stage)
+       when is_integer(version),
+       do: {"hero-clock-micro", gettext("%{stage} reached its time limit.", stage: stage), nil}
+
+  defp no_result_words(%{place: :time_limit}, earlier, stage),
+    do:
+      {"hero-clock-micro", gettext("%{stage} reached its time limit.", stage: stage),
+       nothing_left(earlier)}
+
+  defp no_result_words(%{state: :cancelled, wrote: version}, _earlier, stage)
+       when is_integer(version),
+       do: {"hero-stop-circle-micro", gettext("%{stage} was cancelled.", stage: stage), nil}
+
+  defp no_result_words(%{state: :cancelled}, earlier, stage),
+    do:
+      {"hero-stop-circle-micro", gettext("%{stage} was cancelled.", stage: stage),
+       nothing_left(earlier)}
+
+  defp no_result_words(%{end_cause: :harness_unresolved} = run, _earlier, stage),
+    do:
+      {"hero-exclamation-triangle-micro", gettext("%{stage} did not start.", stage: stage),
+       harness_failure_words(run[:harness_failure], stage)}
+
+  defp no_result_words(
+         %{end_cause: :run_refused, end_detail: "model_key_missing"},
+         _earlier,
+         stage
+       ),
+       do:
+         {"hero-exclamation-triangle-micro", gettext("%{stage} did not start.", stage: stage),
+          gettext(
+            "Add a model key in Organisation settings › Model provider keys. %{stage} had no model key to start with.",
+            stage: stage
+          )}
+
+  # A run its gateway refused at the start (`Apiary.Runs.StartRefusal`), as the stage's
+  # lines say it in Explore's form.
+  defp no_result_words(%{start_refusal: {:wall_required, place}}, _earlier, stage),
+    do:
+      {"hero-exclamation-triangle-micro", gettext("%{stage} did not start.", stage: stage),
+       if(place == :instance,
+         do:
+           gettext("%{stage} needs a wall, and the machine has none. Contact support.",
+             stage: stage
+           ),
+         else:
+           gettext(
+             "%{stage} needs a wall, and the machine has none. Ask the admin of your machines to set a wall in forager.yaml, then run %{stage} again.",
+             stage: stage
+           )
+       )}
+
+  defp no_result_words(%{start_refusal: :internal, number: number}, _earlier, stage)
        when is_integer(number),
        do:
          {"hero-exclamation-triangle-micro",
-          gettext("Explore did not start: its machine could not start it."),
+          gettext("%{stage} did not start: its machine could not start it.", stage: stage),
           gettext("Contact support with run %{run}.", run: Apiary.Runs.Run.number_ref(number))}
 
-  defp no_result_words(%{start_refusal: :internal}, _earlier),
+  defp no_result_words(%{start_refusal: :internal}, _earlier, stage),
     do:
       {"hero-exclamation-triangle-micro",
-       gettext("Explore did not start: its machine could not start it."),
+       gettext("%{stage} did not start: its machine could not start it.", stage: stage),
        gettext("Contact support.")}
 
   defp no_result_words(
          %{start_refusal: {:credential_conflict, {:secret, first}, {:secret, second}}},
-         _earlier
+         _earlier,
+         stage
        ),
        do:
-         {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
+         {"hero-exclamation-triangle-micro", gettext("%{stage} did not start.", stage: stage),
           gettext(
-            "%{first} and %{second} sign in to the same host. Give each its own paths, or remove one, on the Secrets and variables page, then run Explore again.",
+            "%{first} and %{second} sign in to the same host. Give each its own paths, or remove one, on the Secrets and variables page, then run %{stage} again.",
             first: first,
-            second: second
+            second: second,
+            stage: stage
           )}
 
   defp no_result_words(
          %{start_refusal: {:credential_conflict, {:secret, secret}, other}},
-         _earlier
+         _earlier,
+         stage
        ),
        do:
-         {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
+         {"hero-exclamation-triangle-micro", gettext("%{stage} did not start.", stage: stage),
           gettext(
-            "%{secret} signs in to the same host as %{other}. Change %{secret}'s hosts or paths on the Secrets and variables page, then run Explore again.",
+            "%{secret} signs in to the same host as %{other}. Change %{secret}'s hosts or paths on the Secrets and variables page, then run %{stage} again.",
             secret: secret,
-            other: conflict_other(other)
+            other: conflict_other(other),
+            stage: stage
           )}
 
   # A run whose variables are more than it takes, or take more than it takes: the claim
   # kept which, as the end's detail (`Apiary.Dispatches.Handover`).
   defp no_result_words(
          %{end_cause: :variables_invalid, end_detail: "names_" <> _, targeted: false},
-         _earlier
+         _earlier,
+         stage
        ),
        do:
-         {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
+         {"hero-exclamation-triangle-micro", gettext("%{stage} did not start.", stage: stage),
           gettext(
-            "Remove variables or secrets in the workspace or its organisation, then run Explore again. Explore takes at most %{limit} variables and secrets.",
-            limit: Apiary.Variables.Resolution.max_names()
+            "Remove variables or secrets in the workspace or its organisation, then run %{stage} again. %{stage} takes at most %{limit} variables and secrets.",
+            limit: Apiary.Variables.Resolution.max_names(),
+            stage: stage
           )}
 
-  defp no_result_words(%{end_cause: :variables_invalid, end_detail: "names_" <> _}, _earlier),
-    do:
-      {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
-       gettext(
-         "Remove variables or secrets in the target, its workspace or its organisation, then run Explore again. Explore takes at most %{limit} variables and secrets.",
-         limit: Apiary.Variables.Resolution.max_names()
-       )}
+  defp no_result_words(
+         %{end_cause: :variables_invalid, end_detail: "names_" <> _},
+         _earlier,
+         stage
+       ),
+       do:
+         {"hero-exclamation-triangle-micro", gettext("%{stage} did not start.", stage: stage),
+          gettext(
+            "Remove variables or secrets in the target, its workspace or its organisation, then run %{stage} again. %{stage} takes at most %{limit} variables and secrets.",
+            limit: Apiary.Variables.Resolution.max_names(),
+            stage: stage
+          )}
 
-  defp no_result_words(%{end_cause: :variables_invalid, end_detail: "hosts_" <> _}, _earlier),
-    do:
-      {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
-       gettext(
-         "Explore has too many secrets with hosts. Remove some on the Secrets and variables page."
-       )}
+  defp no_result_words(
+         %{end_cause: :variables_invalid, end_detail: "hosts_" <> _},
+         _earlier,
+         stage
+       ),
+       do:
+         {"hero-exclamation-triangle-micro", gettext("%{stage} did not start.", stage: stage),
+          gettext(
+            "%{stage} has too many secrets with hosts. Remove some on the Secrets and variables page.",
+            stage: stage
+          )}
 
-  defp no_result_words(%{end_cause: :variables_invalid, end_detail: "bytes_" <> _}, _earlier),
-    do:
-      {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
-       gettext(
-         "Remove variables in the workspace or its organisation, then run Explore again. Explore's variables take more than %{limit}.",
-         limit: "#{div(Apiary.Variables.Resolution.max_bytes(), 1024)} KiB"
-       )}
+  defp no_result_words(
+         %{end_cause: :variables_invalid, end_detail: "bytes_" <> _},
+         _earlier,
+         stage
+       ),
+       do:
+         {"hero-exclamation-triangle-micro", gettext("%{stage} did not start.", stage: stage),
+          gettext(
+            "Remove variables in the workspace or its organisation, then run %{stage} again. %{stage}'s variables take more than %{limit}.",
+            limit: "#{div(Apiary.Variables.Resolution.max_bytes(), 1024)} KiB",
+            stage: stage
+          )}
 
   # Neither cause can come from a change request, so a work item taken in from one has no
   # words for it.
-  defp no_result_words(%{end_cause: cause, from_change_request: true} = run, _earlier)
+  defp no_result_words(%{end_cause: cause, from_change_request: true} = run, _earlier, stage)
        when cause in [:ticket_gone, :inputs_invalid] do
     heading =
       case run[:ended_after_session] do
-        nil -> gettext("Explore did not start.")
-        _session -> gettext("Explore stopped partway.")
+        nil -> gettext("%{stage} did not start.", stage: stage)
+        _session -> gettext("%{stage} stopped partway.", stage: stage)
       end
 
     {"hero-exclamation-triangle-micro", heading, nil}
@@ -7652,25 +7793,27 @@ defmodule ApiaryWeb.WorkItemComponents do
   # A run that kept sessions (`Apiary.Stages.ended_after_session/1`: one of a stage with
   # `shared_run: true`, or of any other stage whose work item had a change request) that
   # ended after a session, as the input of its next session could not be formed.
-  defp no_result_words(%{end_cause: cause, ended_after_session: session}, _earlier)
+  defp no_result_words(%{end_cause: cause, ended_after_session: session}, _earlier, stage)
        when cause in [:ticket_gone, :inputs_invalid] and is_integer(session),
        do:
-         {"hero-exclamation-triangle-micro", gettext("Explore stopped partway."),
-          unstarted_words(cause)}
+         {"hero-exclamation-triangle-micro", gettext("%{stage} stopped partway.", stage: stage),
+          unstarted_words(cause, stage)}
 
   # A run whose stage's workflows would run with access levels that one run cannot have,
   # as the harness sets `workflow` a lower level than `other`, the level another workflow
   # runs with.
   defp no_result_words(
          %{end_cause: :shared_access_differs, shared_access: {:access, workflow, _level, other}},
-         _earlier
+         _earlier,
+         stage
        ),
        do:
-         {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
+         {"hero-exclamation-triangle-micro", gettext("%{stage} did not start.", stage: stage),
           gettext(
-            "Move %{workflow} to a separate stage in Workspace settings › Workflows, or ask whoever keeps the harness to give it %{other} access, then run Explore again. The harness sets one workflow to an access that cannot share one run with the others.",
+            "Move %{workflow} to a separate stage in Workspace settings › Workflows, or ask whoever keeps the harness to give it %{other} access, then run %{stage} again. The harness sets one workflow to an access that cannot share one run with the others.",
             workflow: workflow,
-            other: other
+            other: other,
+            stage: stage
           )}
 
   # A run whose stage's workflows share one run, whose model choices still do not fit the
@@ -7680,10 +7823,11 @@ defmodule ApiaryWeb.WorkItemComponents do
            end_cause: :model_choice_missing,
            shared_models: {:model_choice_missing, workflow, runtime, provider}
          },
-         _earlier
+         _earlier,
+         stage
        ),
        do:
-         {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
+         {"hero-exclamation-triangle-micro", gettext("%{stage} did not start.", stage: stage),
           gettext(
             "Choose a model for %{workflow}. Without one, it runs on %{runtime}, and this stage can start on %{provider}, which %{runtime} cannot use.",
             workflow: workflow,
@@ -7696,10 +7840,11 @@ defmodule ApiaryWeb.WorkItemComponents do
            end_cause: :too_many_providers,
            shared_models: {:too_many_providers, count, providers}
          },
-         _earlier
+         _earlier,
+         stage
        ),
        do:
-         {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
+         {"hero-exclamation-triangle-micro", gettext("%{stage} did not start.", stage: stage),
           gettext(
             "Use at most 6 model providers in one stage. Its workflows use %{count}: %{providers}.",
             count: count,
@@ -7713,36 +7858,44 @@ defmodule ApiaryWeb.WorkItemComponents do
            end_cause: :session_key_missing,
            shared_models: {:session_key_missing, _, _} = detail
          },
-         _earlier
+         _earlier,
+         stage
        ),
-       do: session_key_words(detail)
+       do: session_key_words(detail, stage)
 
   defp no_result_words(
          %{
            end_cause: :session_key_missing,
            shared_models: {:session_key_missing, _, _, _} = detail
          },
-         _earlier
+         _earlier,
+         stage
        ),
-       do: session_key_words(detail)
+       do: session_key_words(detail, stage)
 
   defp no_result_words(
          %{
            end_cause: :session_key_missing,
            shared_models: {:session_key_missing, _, _, _, _, _} = detail
          },
-         _earlier
+         _earlier,
+         stage
        ),
-       do: session_key_words(detail)
+       do: session_key_words(detail, stage)
 
   # A run whose stage's entries set access levels that one run cannot have, with no
   # harness level between them.
-  defp no_result_words(%{end_cause: :shared_access_differs, shared_access: :access}, _earlier),
-    do:
-      {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
-       gettext(
-         "Move one of the workflows to a separate stage in Workspace settings › Workflows, then run Explore again."
-       )}
+  defp no_result_words(
+         %{end_cause: :shared_access_differs, shared_access: :access},
+         _earlier,
+         stage
+       ),
+       do:
+         {"hero-exclamation-triangle-micro", gettext("%{stage} did not start.", stage: stage),
+          gettext(
+            "Move one of the workflows to a separate stage in Workspace settings › Workflows, then run %{stage} again.",
+            stage: stage
+          )}
 
   # A run held on the build of its target's environment, which failed, and the run that
   # built, whose build failed: why, by how the build ended, as the work item's stop cause
@@ -7750,11 +7903,11 @@ defmodule ApiaryWeb.WorkItemComponents do
   # built linked to its page where the reader may read runs, then the reader's action
   # (`Apiary.Stages.StopCause.action/4`). A held run did not start; the run that built
   # did, and ended without a result.
-  defp no_result_words(%{build: %{} = build} = run, _earlier) do
+  defp no_result_words(%{build: %{} = build} = run, _earlier, stage) do
     heading =
       if run[:end_cause] == :build_failed,
-        do: gettext("Explore did not start."),
-        else: gettext("Explore ended without a result.")
+        do: gettext("%{stage} did not start.", stage: stage),
+        else: gettext("%{stage} ended without a result.", stage: stage)
 
     body =
       case run[:action] do
@@ -7766,36 +7919,37 @@ defmodule ApiaryWeb.WorkItemComponents do
   end
 
   # A run that may not write to the change request a member named for it.
-  defp no_result_words(%{end_cause: :change_request_unwritable} = run, _earlier),
+  defp no_result_words(%{end_cause: :change_request_unwritable} = run, _earlier, stage),
     do:
-      {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
+      {"hero-exclamation-triangle-micro", gettext("%{stage} did not start.", stage: stage),
        gettext("Qory can't change this %{noun}.",
          noun: SourceComponents.change_request(run[:change_noun])
        )}
 
-  defp no_result_words(%{end_cause: cause}, _earlier) when cause in @unstarted,
+  defp no_result_words(%{end_cause: cause}, _earlier, stage) when cause in @unstarted,
     do:
-      {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
-       unstarted_words(cause)}
+      {"hero-exclamation-triangle-micro", gettext("%{stage} did not start.", stage: stage),
+       unstarted_words(cause, stage)}
 
-  defp no_result_words(%{workflow_gap: %{} = gap}, _earlier),
+  defp no_result_words(%{workflow_gap: %{} = gap}, _earlier, stage),
     do:
-      {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
+      {"hero-exclamation-triangle-micro", gettext("%{stage} did not start.", stage: stage),
        ApiaryWeb.HarnessComponents.workflow_gap_words(gap)}
 
-  defp no_result_words(%{read_needs: %{} = facts}, _earlier),
+  defp no_result_words(%{read_needs: %{} = facts}, _earlier, stage),
     do:
-      {"hero-exclamation-triangle-micro", gettext("Explore ended without a result."),
-       read_needs_words(facts)}
+      {"hero-exclamation-triangle-micro",
+       gettext("%{stage} ended without a result.", stage: stage), read_needs_words(facts, stage)}
 
-  defp no_result_words(%{write_needs: %{} = facts}, _earlier),
+  defp no_result_words(%{write_needs: %{} = facts}, _earlier, stage),
     do:
-      {"hero-exclamation-triangle-micro", gettext("Explore ended without a result."),
-       write_needs_words(facts)}
+      {"hero-exclamation-triangle-micro",
+       gettext("%{stage} ended without a result.", stage: stage), write_needs_words(facts, stage)}
 
-  defp no_result_words(%{api_failed: line} = run, earlier) when is_binary(line),
+  defp no_result_words(%{api_failed: line} = run, earlier, stage) when is_binary(line),
     do:
-      {"hero-exclamation-triangle-micro", gettext("Explore ended without a result."),
+      {"hero-exclamation-triangle-micro",
+       gettext("%{stage} ended without a result.", stage: stage),
        sentences([line | List.wrap(run[:action])], earlier)}
 
   # An end code whose cause names the work item's target says it only for a work item
@@ -7803,48 +7957,53 @@ defmodule ApiaryWeb.WorkItemComponents do
   # none.
   defp no_result_words(
          %{stopped_by: %{cause: {:end_code, code, place}, target: target} = by} = run,
-         earlier
+         earlier,
+         stage
        )
        when is_binary(target) or code not in @end_codes_of_target do
     words =
-      Apiary.Stages.StopCause.end_code_words(code, place, Map.put(by, :stage, gettext("Explore")))
+      Apiary.Stages.StopCause.end_code_words(code, place, Map.put(by, :stage, stage))
 
-    {"hero-exclamation-triangle-micro", gettext("Explore ended without a result."),
+    {"hero-exclamation-triangle-micro", gettext("%{stage} ended without a result.", stage: stage),
      end_code_body(words, by, run[:action], earlier)}
   end
 
   defp no_result_words(
          %{stopped_by: %{cause: {:agent_did_not_start, what, _place}} = by},
-         earlier
+         earlier,
+         _stage
        ),
        do:
          {"hero-exclamation-triangle-micro", gettext("The agent did not start."),
           stopped_by_body(not_started_words(what), by, earlier)}
 
-  defp no_result_words(%{outcome: :none}, earlier),
-    do:
-      {"hero-exclamation-triangle-micro", gettext("Explore ended without a result."),
-       nothing_left(earlier)}
-
-  defp no_result_words(%{outcome: :refused}, _earlier),
+  defp no_result_words(%{outcome: :none}, earlier, stage),
     do:
       {"hero-exclamation-triangle-micro",
-       gettext("Explore's result is too large or not in Explore's form."),
+       gettext("%{stage} ended without a result.", stage: stage), nothing_left(earlier)}
+
+  defp no_result_words(%{outcome: :refused}, _earlier, stage),
+    do:
+      {"hero-exclamation-triangle-micro",
+       gettext("%{stage}'s result is too large or not in %{stage}'s form.", stage: stage),
        gettext(
-         "Qory Apiary accepts a result only in Explore's format and up to 128 KiB. This result is outside those limits, so it is not shown."
+         "Qory Apiary accepts a result only in %{stage}'s format and up to 128 KiB. This result is outside those limits, so it is not shown.",
+         stage: stage
        )}
 
-  defp no_result_words(_error, earlier),
+  defp no_result_words(_error, earlier, stage),
     do:
-      {"hero-exclamation-triangle-micro", gettext("Explore ended with an error."),
+      {"hero-exclamation-triangle-micro", gettext("%{stage} ended with an error.", stage: stage),
        if(earlier,
          do:
            gettext(
-             "Explore's last attempt ended with an error. The proposal below is from an earlier attempt."
+             "%{stage}'s last attempt ended with an error. The proposal below is from an earlier attempt.",
+             stage: stage
            ),
          else:
            gettext(
-             "Explore's last attempt ended with an error. There is nothing to show or approve."
+             "%{stage}'s last attempt ended with an error. There is nothing to show or approve.",
+             stage: stage
            )
        )}
 
@@ -7855,9 +8014,9 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   # The line of a run that ended `session_key_missing` while that fault remains: the
   # save's fix, with its values.
-  defp session_key_words(detail),
+  defp session_key_words(detail, stage),
     do:
-      {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
+      {"hero-exclamation-triangle-micro", gettext("%{stage} did not start.", stage: stage),
        StagesWords.refusal(%{error: :session_key_missing, detail: detail}, nil)}
 
   # What Explore's tab says under a run whose agent did not start or whose machine stopped
@@ -7921,41 +8080,45 @@ defmodule ApiaryWeb.WorkItemComponents do
   # organisation cannot edit the forager.yaml of the instance's pool, so that pool's run
   # has Contact support in place of the ask. `Apiary.Stages.StopCause` stores the same
   # words in English for a later stage.
-  defp read_needs_words(%{code: "read_needs_setup_removed"}),
+  defp read_needs_words(%{code: "read_needs_setup_removed"}, stage),
     do:
       gettext(
-        "Run Explore again. The machine did not remove the setup container, so a process in it could still write the files."
+        "Run %{stage} again. The machine did not remove the setup container, so a process in it could still write the files.",
+        stage: stage
       )
 
-  defp read_needs_words(%{code: "read_needs_no_nested_docker"} = facts),
+  defp read_needs_words(%{code: "read_needs_no_nested_docker"} = facts, stage),
     do:
       gettext(
-        "Ask the admin of your machines to choose an image without nested Docker in the target's environment, then run Explore again. %{cause}",
-        cause: needs_cause(facts)
+        "Ask the admin of your machines to choose an image without nested Docker in the target's environment, then run %{stage} again. %{cause}",
+        cause: needs_cause(facts),
+        stage: stage
       )
 
-  defp read_needs_words(%{installed: true} = facts),
+  defp read_needs_words(%{installed: true} = facts, _stage),
     do:
       rich_gettext("%{contact_support}. %{cause}",
         contact_support: ApiaryWeb.Support.rich(),
         cause: needs_cause(facts)
       )
 
-  defp read_needs_words(%{code: "read_needs_setup_outside"} = facts),
+  defp read_needs_words(%{code: "read_needs_setup_outside"} = facts, stage),
     do:
       gettext(
-        "Ask the admin of your machines to set wall.setup to outside in forager.yaml, or remove it, then run Explore again. %{cause}",
-        cause: needs_cause(facts)
+        "Ask the admin of your machines to set wall.setup to outside in forager.yaml, or remove it, then run %{stage} again. %{cause}",
+        cause: needs_cause(facts),
+        stage: stage
       )
 
-  defp read_needs_words(facts),
+  defp read_needs_words(facts, stage),
     do:
       gettext(
-        "Ask the admin of your machines to set a wall in forager.yaml, then run Explore again. %{cause}",
-        cause: needs_cause(facts)
+        "Ask the admin of your machines to set a wall in forager.yaml, then run %{stage} again. %{cause}",
+        cause: needs_cause(facts),
+        stage: stage
       )
 
-  defp write_needs_words(facts), do: read_needs_words(facts)
+  defp write_needs_words(facts, stage), do: read_needs_words(facts, stage)
 
   # Why the machine could not run the stage, in plain words.
   defp needs_cause(%{code: "read_needs_wall"}),
@@ -7975,61 +8138,68 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   # What a member does about a run that stopped at a call to an adapter
   # (`Apiary.Adapters.Calls`), and what happened to the call, by its cause.
-  defp adapter_failure_words(%{adapter: adapter, cause: cause, call: call} = failure) do
+  defp adapter_failure_words(%{adapter: adapter, cause: cause, call: call} = failure, stage) do
     what = adapter_call_words(call)
 
     case cause do
       :timeout ->
         rich_gettext(
-          "%{contact_support}. Explore did not start: the call to %{adapter} for %{what} timed out.",
+          "%{contact_support}. %{stage} did not start: the call to %{adapter} for %{what} timed out.",
           contact_support: ApiaryWeb.Support.rich(),
           adapter: adapter,
-          what: what
+          what: what,
+          stage: stage
         )
 
       :unreachable ->
         rich_gettext(
-          "%{contact_support}. Explore did not start: the call to %{adapter} for %{what} did not reach it.",
+          "%{contact_support}. %{stage} did not start: the call to %{adapter} for %{what} did not reach it.",
           contact_support: ApiaryWeb.Support.rich(),
           adapter: adapter,
-          what: what
+          what: what,
+          stage: stage
         )
 
       :refused ->
         rich_gettext(
-          "%{contact_support}. Explore did not start: the call to %{adapter} for %{what} returned the error %{code}.",
+          "%{contact_support}. %{stage} did not start: the call to %{adapter} for %{what} returned the error %{code}.",
           contact_support: ApiaryWeb.Support.rich(),
           adapter: adapter,
           what: what,
-          code: failure.code || "unauthorized"
+          code: failure.code || "unauthorized",
+          stage: stage
         )
 
       :invalid_answer ->
         rich_gettext(
-          "%{contact_support}. Explore did not start: the response of %{adapter} failed its signature check or format check, or was over 1 MiB.",
+          "%{contact_support}. %{stage} did not start: the response of %{adapter} failed its signature check or format check, or was over 1 MiB.",
           contact_support: ApiaryWeb.Support.rich(),
-          adapter: adapter
+          adapter: adapter,
+          stage: stage
         )
 
       :no_address ->
         rich_gettext(
-          "%{contact_support}. Explore did not start: %{adapter} has no call address.",
+          "%{contact_support}. %{stage} did not start: %{adapter} has no call address.",
           contact_support: ApiaryWeb.Support.rich(),
-          adapter: adapter
+          adapter: adapter,
+          stage: stage
         )
 
       :not_allowed ->
         rich_gettext(
-          "%{contact_support}. Explore did not start: Qory Apiary does not call the call address of %{adapter}.",
+          "%{contact_support}. %{stage} did not start: Qory Apiary does not call the call address of %{adapter}.",
           contact_support: ApiaryWeb.Support.rich(),
-          adapter: adapter
+          adapter: adapter,
+          stage: stage
         )
 
       :too_large ->
         gettext(
-          "Remove harness sources or files, then run Explore again. Explore did not start: the call to %{adapter} for %{what} was over 256 KiB.",
+          "Remove harness sources or files, then run %{stage} again. %{stage} did not start: the call to %{adapter} for %{what} was over 256 KiB.",
           adapter: adapter,
-          what: what
+          what: what,
+          stage: stage
         )
     end
   end
@@ -8049,10 +8219,13 @@ defmodule ApiaryWeb.WorkItemComponents do
   # none of, a case failure, the limit on accounts and entries a claim refused have the
   # stop cause's fixes (`Apiary.Stages.StopCause`), ending with running Explore again as
   # every harness line here does, with no source or host for a hidden harness.
-  defp harness_failure_words(%{
-         code: "invalid",
-         rule: %{"rule" => "hooks_without_extends", "values" => %{"file" => file}}
-       }),
+  defp harness_failure_words(
+         %{
+           code: "invalid",
+           rule: %{"rule" => "hooks_without_extends", "values" => %{"file" => file}}
+         },
+         _stage
+       ),
        do:
          rich_gettext(
            "Add %{extends} with the workspace's stack to %{file}: hooks run only in a harness file that extends a stack.",
@@ -8060,20 +8233,22 @@ defmodule ApiaryWeb.WorkItemComponents do
            file: {:code, file}
          )
 
-  defp harness_failure_words(%{code: code} = failure) do
+  defp harness_failure_words(%{code: code} = failure, stage) do
     source = failure.source || gettext("the workspace's harness setting")
 
     case code do
       "no_harness" ->
         gettext(
-          "Add a harness file to the target, or set a harness in the workspace's settings, then run Explore again. Explore found neither."
+          "Add a harness file to the target, or set a harness in the workspace's settings, then run %{stage} again. %{stage} found neither.",
+          stage: stage
         )
 
       "invalid" ->
         gettext(
-          "Correct %{source}, then run Explore again. The source breaks the harness format: %{rule}.",
+          "Correct %{source}, then run %{stage} again. The source breaks the harness format: %{rule}.",
           source: source,
-          rule: harness_rule_words(failure.rule)
+          rule: harness_rule_words(failure.rule),
+          stage: stage
         )
 
       code when is_map_key(@public_read_codes, code) ->
@@ -8089,74 +8264,78 @@ defmodule ApiaryWeb.WorkItemComponents do
 
       "not_allowed" ->
         gettext(
-          "Ask the owner of %{source} to assign it to this organisation, then run Explore again. That harness source belongs to another owner, who has not assigned it here.",
-          source: source
+          "Ask the owner of %{source} to assign it to this organisation, then run %{stage} again. That harness source belongs to another owner, who has not assigned it here.",
+          source: source,
+          stage: stage
         )
 
       "scp_form" ->
         gettext(
-          "Write %{source} as an https address, then run Explore again.",
-          source: source
+          "Write %{source} as an https address, then run %{stage} again.",
+          source: source,
+          stage: stage
         )
 
       "credential_in_address" ->
         gettext(
-          "Remove the user name and password from %{source}, then run Explore again.",
-          source: source
+          "Remove the user name and password from %{source}, then run %{stage} again.",
+          source: source,
+          stage: stage
         )
 
       "too_many" ->
-        Apiary.Stages.StopCause.too_many_words(:explore)
+        Apiary.Stages.StopCause.too_many_words({:explore, stage})
 
       code when code in ["assigned_without_token", "assigned_gateway"] ->
         Apiary.Stages.StopCause.harness_token_words(
           String.to_existing_atom(code),
           failure.source,
-          :explore
+          {:explore, stage}
         )
 
       "source_case" ->
         case failure.rule do
           %{"values" => %{"canonical" => canonical}} when is_binary(canonical) ->
-            Apiary.Stages.StopCause.source_case_words(canonical, :explore)
+            Apiary.Stages.StopCause.source_case_words(canonical, {:explore, stage})
 
           _hidden ->
             Apiary.Stages.StopCause.hidden_source_case_words(
               failure[:workspace] || gettext("this workspace"),
-              :explore
+              {:explore, stage}
             )
         end
 
       "source_moved" ->
         case failure.rule do
           %{"values" => %{"canonical" => canonical}} when is_binary(canonical) ->
-            Apiary.Stages.StopCause.source_moved_words(canonical, :explore)
+            Apiary.Stages.StopCause.source_moved_words(canonical, {:explore, stage})
 
           _hidden ->
             Apiary.Stages.StopCause.hidden_address_words(
               failure[:workspace] || gettext("this workspace"),
-              :explore
+              {:explore, stage}
             )
         end
 
       "integration_hosts" ->
         failure.rule
         |> Apiary.Stages.StopCause.integration_host()
-        |> Apiary.Stages.StopCause.integration_words(:explore)
+        |> Apiary.Stages.StopCause.integration_words({:explore, stage})
 
       "harness_entries" ->
         Apiary.Stages.StopCause.harness_entries_words(
           failure.rule,
           failure.source,
           failure[:workspace] || gettext("this workspace"),
-          :explore
+          {:explore, stage}
         )
 
       "adapter_unavailable" ->
         rich_gettext(
-          "Run Explore again. If it ends the same way, %{contact_support}. Three calls to %{adapter} failed.",
+          "Run %{stage} again. If it ends the same way, %{contact_support}. Three calls to %{adapter} failed.",
           contact_support: ApiaryWeb.Support.rich(mid_sentence: true),
-          adapter: failure.adapter
+          adapter: failure.adapter,
+          stage: stage
         )
 
       "ref_missing" ->
@@ -8175,8 +8354,9 @@ defmodule ApiaryWeb.WorkItemComponents do
 
       "walk_error" ->
         rich_gettext(
-          "Run Explore again. If it ends the same way, %{contact_support}. Reading the harness stopped on an error in Qory Apiary.",
-          contact_support: ApiaryWeb.Support.rich(mid_sentence: true)
+          "Run %{stage} again. If it ends the same way, %{contact_support}. Reading the harness stopped on an error in Qory Apiary.",
+          contact_support: ApiaryWeb.Support.rich(mid_sentence: true),
+          stage: stage
         )
 
       # A run with no workflow, ended when it was queued
@@ -8206,7 +8386,7 @@ defmodule ApiaryWeb.WorkItemComponents do
     end
   end
 
-  defp harness_failure_words(nil), do: nil
+  defp harness_failure_words(nil, _stage), do: nil
 
   @doc false
   # harness_rule_words/1 is the harness format rule a source breaks: one of the walk's, or
@@ -8325,55 +8505,62 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   # What a member does about a run that ended before it started, at its claim or while it
   # waited for its environment image's build, and why it ended.
-  defp unstarted_words(:variables_invalid),
+  defp unstarted_words(:variables_invalid, stage),
     do:
       gettext(
-        "Fix the variables in the workspace or its organisation, then run Explore again. One of the run's variables breaks a variable rule."
+        "Fix the variables in the workspace or its organisation, then run %{stage} again. One of the run's variables breaks a variable rule.",
+        stage: stage
       )
 
-  defp unstarted_words(:ticket_gone),
+  defp unstarted_words(:ticket_gone, _stage),
     do:
       gettext(
         "If the ticket is still in the Backlog, take it in again from there. Qory Apiary no longer has this work item's ticket."
       )
 
-  defp unstarted_words(:inputs_invalid),
+  defp unstarted_words(:inputs_invalid, stage),
     do:
       gettext(
-        "Shorten or correct the ticket, then run Explore again. A value in the ticket or the work item breaks a rule for the agent's input, such as the size limit."
+        "Shorten or correct the ticket, then run %{stage} again. A value in the ticket or the work item breaks a rule for the agent's input, such as the size limit.",
+        stage: stage
       )
 
-  defp unstarted_words(:target_access_gone),
+  defp unstarted_words(:target_access_gone, stage),
     do:
       gettext(
-        "Check the integration that brings in this target on the organisation's Integrations page, then run Explore again. Explore had no access to its target: the integration no longer reaches it, or the target's path has a character that access rules do not allow."
+        "Check the integration that brings in this target on the organisation's Integrations page, then run %{stage} again. %{stage} had no access to its target: the integration no longer reaches it, or the target's path has a character that access rules do not allow.",
+        stage: stage
       )
 
-  defp unstarted_words(:write_without_work_item),
+  defp unstarted_words(:write_without_work_item, _stage),
     do: gettext("Contact support: a stage that writes needs a work item.")
 
-  defp unstarted_words(:shared_access_differs),
+  defp unstarted_words(:shared_access_differs, stage),
     do:
       gettext(
-        "Set one access level for the workflows of this stage in the harness, or read beside one other level, then run Explore again."
+        "Set one access level for the workflows of this stage in the harness, or read beside one other level, then run %{stage} again.",
+        stage: stage
       )
 
-  defp unstarted_words(:model_choice_missing),
+  defp unstarted_words(:model_choice_missing, stage),
     do:
       gettext(
-        "Run Explore again. A workflow of the stage had no model, and that workflow's runtime could not use the provider that the stage would start on."
+        "Run %{stage} again. A workflow of the stage had no model, and that workflow's runtime could not use the provider that the stage would start on.",
+        stage: stage
       )
 
-  defp unstarted_words(:session_key_missing),
+  defp unstarted_words(:session_key_missing, stage),
     do:
       gettext(
-        "Run Explore again. A workflow of the stage would run on a provider that has no key for the stage, or on a second API of a provider that an earlier workflow uses."
+        "Run %{stage} again. A workflow of the stage would run on a provider that has no key for the stage, or on a second API of a provider that an earlier workflow uses.",
+        stage: stage
       )
 
-  defp unstarted_words(:too_many_providers),
+  defp unstarted_words(:too_many_providers, stage),
     do:
       gettext(
-        "Run Explore again. The workflows of the stage used more than 6 model providers, and one stage takes keys of at most 6."
+        "Run %{stage} again. The workflows of the stage used more than 6 model providers, and one stage takes keys of at most 6.",
+        stage: stage
       )
 
   # Why a run stopped whose target's environment was not built, by the exit of the run
@@ -8483,7 +8670,7 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   defp run_body(assigns) do
     ~H"""
-    <.no_result id={@id} run={@run} />
+    <.no_result id={@id} run={@run} stage={explore_name(@run)} />
     """
   end
 
@@ -8911,7 +9098,13 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :stage, :string,
     default: nil,
-    doc: "the name of the stage after Explore's that `run` ran at; nil for Explore"
+    doc:
+      "the name of the stage of the event; nil for a work item in no process, whose stage is Explore"
+
+  attr :next_stage, :any,
+    default: :shape,
+    doc:
+      "`:confirmed`: the name of the stage after Explore's, nil for none; `:shape` for a work item in no process"
 
   attr :machine_lost, :boolean,
     default: false,
@@ -8975,6 +9168,13 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   def thread_event(assigns) do
     now = now(assigns)
+
+    assigns =
+      assign(assigns,
+        stage: assigns.stage || stage_name(:explore),
+        next_stage:
+          if(assigns.next_stage == :shape, do: stage_name(:shape), else: assigns.next_stage)
+      )
 
     assigns =
       assign(assigns,
@@ -9046,7 +9246,7 @@ defmodule ApiaryWeb.WorkItemComponents do
     """
   end
 
-  # How a run at a stage after Explore's started, with the stage's name.
+  # How a run started, with its stage's name.
   defp stage_started(stage, :review_comments, attempt),
     do:
       rich_gettext("%{stage} started again, with the comments, in attempt %{attempt}",
@@ -9145,30 +9345,10 @@ defmodule ApiaryWeb.WorkItemComponents do
     end
   end
 
-  defp event_line(%{kind: :started, stage: stage, start: start, run: run})
-       when is_binary(stage),
-       do: stage_started(stage, start, attempt_ref(run))
+  defp event_line(%{kind: :started, stage: stage, start: start, run: run}),
+    do: stage_started(stage, start, attempt_ref(run))
 
-  defp event_line(%{kind: :started, start: :review_comments, run: run}),
-    do:
-      rich_gettext("Explore started again, with the comments, in attempt %{attempt}",
-        attempt: attempt_ref(run)
-      )
-
-  defp event_line(%{kind: :started, start: :answers, run: run}),
-    do:
-      rich_gettext("Explore started again, with the answers, in attempt %{attempt}",
-        attempt: attempt_ref(run)
-      )
-
-  defp event_line(%{kind: :started, start: :again, run: run}),
-    do: rich_gettext("Explore started again in attempt %{attempt}", attempt: attempt_ref(run))
-
-  defp event_line(%{kind: :started, run: run}),
-    do: rich_gettext("Explore started in attempt %{attempt}", attempt: attempt_ref(run))
-
-  defp event_line(%{kind: :asked, stage: stage, questions: questions, duration: duration})
-       when is_binary(stage) do
+  defp event_line(%{kind: :asked, stage: stage, questions: questions, duration: duration}) do
     n = length(questions)
 
     ngettext(
@@ -9176,18 +9356,6 @@ defmodule ApiaryWeb.WorkItemComponents do
       "%{stage} wrote %{number} questions, after %{duration}",
       n,
       stage: stage,
-      number: Format.number(n),
-      duration: duration
-    )
-  end
-
-  defp event_line(%{kind: :asked, questions: questions, duration: duration}) do
-    n = length(questions)
-
-    ngettext(
-      "Explore wrote 1 question, after %{duration}",
-      "Explore wrote %{number} questions, after %{duration}",
-      n,
       number: Format.number(n),
       duration: duration
     )
@@ -9315,55 +9483,56 @@ defmodule ApiaryWeb.WorkItemComponents do
         )
   end
 
-  defp event_line(%{kind: :replied, stage: stage, replies: n, duration: duration})
-       when is_binary(stage),
-       do:
-         ngettext(
-           "%{stage} wrote a reply to 1 comment, after %{duration}",
-           "%{stage} wrote replies to %{number} comments, after %{duration}",
-           n,
-           stage: stage,
-           number: Format.number(n),
-           duration: duration
-         )
-
-  defp event_line(%{kind: :replied, replies: n, duration: duration}),
+  defp event_line(%{kind: :replied, stage: stage, replies: n, duration: duration}),
     do:
       ngettext(
-        "Explore wrote a reply to 1 comment, after %{duration}",
-        "Explore wrote replies to %{number} comments, after %{duration}",
+        "%{stage} wrote a reply to 1 comment, after %{duration}",
+        "%{stage} wrote replies to %{number} comments, after %{duration}",
         n,
+        stage: stage,
         number: Format.number(n),
         duration: duration
       )
 
-  defp event_line(%{kind: :proposed, owner: nil, duration: duration}),
-    do: rich_gettext("Explore wrote a proposal, after %{duration}", duration: duration)
+  defp event_line(%{kind: :proposed, stage: stage, owner: nil, duration: duration}),
+    do:
+      rich_gettext("%{stage} wrote a proposal, after %{duration}",
+        duration: duration,
+        stage: stage
+      )
 
   # Where the stage lists approvers, the page passes who confirms next as `confirmers`:
   # `:you` for a reader who may confirm, else the approvers, in the gate's order, the
   # reader among them where listed (`others/1`).
-  defp event_line(%{kind: :proposed, confirmers: :you, duration: duration}),
+  defp event_line(%{kind: :proposed, stage: stage, confirmers: :you, duration: duration}),
     do:
-      rich_gettext("Explore wrote a proposal, after %{duration}. You approve next",
-        duration: duration
+      rich_gettext("%{stage} wrote a proposal, after %{duration}. You approve next",
+        duration: duration,
+        stage: stage
       )
 
-  defp event_line(%{kind: :proposed, confirmers: [_ | _] = confirmers, duration: duration}),
-    do: proposed_line(others(confirmers), duration)
+  defp event_line(%{
+         kind: :proposed,
+         stage: stage,
+         confirmers: [_ | _] = confirmers,
+         duration: duration
+       }),
+       do: proposed_line(others(confirmers), stage, duration)
 
-  defp event_line(%{kind: :proposed, owner: owner, duration: duration}) do
+  defp event_line(%{kind: :proposed, stage: stage, owner: owner, duration: duration}) do
     if you?(owner),
       do:
         rich_gettext(
-          "Explore wrote a proposal, after %{duration}. You approve next",
-          duration: duration
+          "%{stage} wrote a proposal, after %{duration}. You approve next",
+          duration: duration,
+          stage: stage
         ),
       else:
         rich_gettext(
-          "Explore wrote a proposal, after %{duration}. %{name} approves next",
+          "%{stage} wrote a proposal, after %{duration}. %{name} approves next",
           duration: duration,
-          name: {:b, owner.name}
+          name: {:b, owner.name},
+          stage: stage
         )
   end
 
@@ -9371,63 +9540,52 @@ defmodule ApiaryWeb.WorkItemComponents do
          kind: :no_result,
          end_cause: :run_refused,
          end_detail: "model_key_missing",
+         stage: stage,
          run: run
        }),
        do:
          rich_gettext(
            "Add a model key in Organisation settings › Model provider keys. %{stage} had no model key to start with.",
-           stage: place_ref(run, "Explore")
+           stage: place_ref(run, stage)
          )
 
-  defp event_line(%{kind: :no_result, wrote: version}) when is_integer(version),
-    do: failed_after(version)
+  defp event_line(%{kind: :no_result, stage: stage, wrote: version}) when is_integer(version),
+    do: failed_after(version, stage)
 
-  defp event_line(%{kind: :no_result, agent_not_started: true, stage: stage, run: run})
-       when is_binary(stage),
-       do:
-         rich_gettext("%{attempt} stopped before its agent started, so %{stage} has no result",
-           attempt: thread_attempt(run),
-           stage: stage
-         )
-
-  defp event_line(%{kind: :no_result, agent_not_started: true, run: run}),
+  defp event_line(%{kind: :no_result, agent_not_started: true, stage: stage, run: run}),
     do:
-      rich_gettext("%{attempt} stopped before its agent started, so Explore has no result",
-        attempt: thread_attempt(run)
+      rich_gettext("%{attempt} stopped before its agent started, so %{stage} has no result",
+        attempt: thread_attempt(run),
+        stage: stage
       )
 
   defp event_line(%{kind: :no_result, outcome: :none, run: run}),
     do: rich_gettext("Attempt %{attempt} ended without a result", attempt: attempt_ref(run))
 
-  defp event_line(%{kind: :no_result, outcome: :refused, run: run}),
+  defp event_line(%{kind: :no_result, outcome: :refused, stage: stage, run: run}),
     do:
-      rich_gettext("Attempt %{attempt} wrote a result that is too large or not in Explore's form",
-        attempt: attempt_ref(run)
+      rich_gettext(
+        "Attempt %{attempt} wrote a result that is too large or not in %{stage}'s form",
+        attempt: attempt_ref(run),
+        stage: stage
       )
 
-  defp event_line(%{kind: :no_result, stage: stage, run: run}) when is_binary(stage),
+  defp event_line(%{kind: :no_result, stage: stage, run: run}),
     do:
       rich_gettext("Attempt %{attempt} ended with an error, so %{stage} has no result",
         attempt: attempt_ref(run),
         stage: stage
       )
 
-  defp event_line(%{kind: :no_result, run: run}),
+  defp event_line(%{kind: :lost, stage: stage, run: run, machine_lost: true}),
     do:
-      rich_gettext("Attempt %{attempt} ended with an error, so Explore has no result",
-        attempt: attempt_ref(run)
+      rich_gettext(
+        "%{attempt} was lost when its machine stopped responding, so %{stage} has no result",
+        attempt: thread_attempt(run),
+        stage: stage
       )
 
-  defp event_line(%{kind: :lost, stage: stage, run: run, machine_lost: true})
-       when is_binary(stage),
-       do:
-         rich_gettext(
-           "%{attempt} was lost when its machine stopped responding, so %{stage} has no result",
-           attempt: thread_attempt(run),
-           stage: stage
-         )
-
-  defp event_line(%{kind: :lost, stage: stage, run: run}) when is_binary(stage),
+  defp event_line(%{kind: :lost, stage: stage, run: run}),
     do:
       rich_gettext(
         "Attempt %{attempt} stopped reporting before it ended, so %{stage} has no result",
@@ -9435,7 +9593,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         stage: stage
       )
 
-  defp event_line(%{kind: :time_limit, stage: stage, run: run}) when is_binary(stage),
+  defp event_line(%{kind: :time_limit, stage: stage, run: run}),
     do:
       rich_gettext(
         "Attempt %{attempt} reached its time limit, so %{stage} has no result",
@@ -9443,7 +9601,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         stage: stage
       )
 
-  defp event_line(%{kind: :cancelled, stage: stage, run: run}) when is_binary(stage),
+  defp event_line(%{kind: :cancelled, stage: stage, run: run}),
     do:
       rich_gettext(
         "Attempt %{attempt} was cancelled before it ended, so %{stage} has no result",
@@ -9451,51 +9609,43 @@ defmodule ApiaryWeb.WorkItemComponents do
         stage: stage
       )
 
-  defp event_line(%{kind: :lost, run: run, machine_lost: true}),
-    do:
-      rich_gettext(
-        "%{attempt} was lost when its machine stopped responding, so Explore has no result",
-        attempt: thread_attempt(run)
-      )
-
-  defp event_line(%{kind: :lost, run: run}),
-    do:
-      rich_gettext(
-        "Attempt %{attempt} stopped reporting before it ended, so Explore has no result",
-        attempt: attempt_ref(run)
-      )
-
-  defp event_line(%{kind: :time_limit, run: run}),
-    do:
-      rich_gettext("Attempt %{attempt} reached its time limit, so Explore has no result",
-        attempt: attempt_ref(run)
-      )
-
-  defp event_line(%{kind: :cancelled, run: run}),
-    do:
-      rich_gettext("Attempt %{attempt} was cancelled before it ended, so Explore has no result",
-        attempt: attempt_ref(run)
-      )
-
-  defp event_line(%{kind: :explore_again, actor: actor}) do
+  defp event_line(%{kind: :explore_again, stage: stage, actor: actor}) do
     if you?(actor),
-      do: gettext("You ran Explore again"),
-      else: rich_gettext("%{name} ran Explore again", name: {:b, actor.name})
+      do: gettext("You ran %{stage} again", stage: stage),
+      else: rich_gettext("%{name} ran %{stage} again", name: {:b, actor.name}, stage: stage)
   end
 
-  defp event_line(%{kind: :confirmed, changed: true, actor: actor}) do
+  # `next_stage` is nil where the process has no stage after Explore's.
+  defp event_line(%{kind: :confirmed, changed: true, next_stage: nil, actor: actor}) do
     if you?(actor),
-      do: gettext("You changed the proposal and approved it. Ready for Shape"),
+      do: gettext("You changed the proposal and approved it"),
+      else: rich_gettext("%{name} changed the proposal and approved it", name: {:b, actor.name})
+  end
+
+  defp event_line(%{kind: :confirmed, changed: true, next_stage: stage, actor: actor}) do
+    if you?(actor),
+      do: gettext("You changed the proposal and approved it. Ready for %{stage}", stage: stage),
       else:
-        rich_gettext("%{name} changed the proposal and approved it. Ready for Shape",
-          name: {:b, actor.name}
+        rich_gettext("%{name} changed the proposal and approved it. Ready for %{stage}",
+          name: {:b, actor.name},
+          stage: stage
         )
   end
 
-  defp event_line(%{kind: :confirmed, actor: actor}) do
+  defp event_line(%{kind: :confirmed, next_stage: nil, actor: actor}) do
     if you?(actor),
-      do: gettext("You approved the proposal. Ready for Shape"),
-      else: rich_gettext("%{name} approved the proposal. Ready for Shape", name: {:b, actor.name})
+      do: gettext("You approved the proposal"),
+      else: rich_gettext("%{name} approved the proposal", name: {:b, actor.name})
+  end
+
+  defp event_line(%{kind: :confirmed, next_stage: stage, actor: actor}) do
+    if you?(actor),
+      do: gettext("You approved the proposal. Ready for %{stage}", stage: stage),
+      else:
+        rich_gettext("%{name} approved the proposal. Ready for %{stage}",
+          name: {:b, actor.name},
+          stage: stage
+        )
   end
 
   defp event_line(%{kind: :closed, actor: nil, reason: reason}), do: closed_words(reason)
@@ -9506,40 +9656,50 @@ defmodule ApiaryWeb.WorkItemComponents do
       else: rich_gettext("%{name} closed this work item", name: {:b, actor.name})
   end
 
-  defp event_line(%{kind: :undone, actor: actor}) do
+  defp event_line(%{kind: :undone, stage: stage, actor: actor}) do
     if you?(actor),
-      do: gettext("You undid the take in, before Explore started"),
+      do: gettext("You undid the take in, before %{stage} started", stage: stage),
       else:
-        rich_gettext("%{name} undid the take in, before Explore started", name: {:b, actor.name})
+        rich_gettext("%{name} undid the take in, before %{stage} started",
+          name: {:b, actor.name},
+          stage: stage
+        )
   end
 
   # A proposal's line with the approvers who approve next. With no approver left, no one
   # is named.
-  defp proposed_line([], duration),
-    do: rich_gettext("Explore wrote a proposal, after %{duration}", duration: duration)
-
-  defp proposed_line([one], duration),
+  defp proposed_line([], stage, duration),
     do:
-      rich_gettext("Explore wrote a proposal, after %{duration}. %{name} approves next",
+      rich_gettext("%{stage} wrote a proposal, after %{duration}",
         duration: duration,
-        name: {:b, one.name}
+        stage: stage
       )
 
-  defp proposed_line([one, other], duration),
+  defp proposed_line([one], stage, duration),
     do:
-      rich_gettext(
-        "Explore wrote a proposal, after %{duration}. %{name} or %{other} approves next",
+      rich_gettext("%{stage} wrote a proposal, after %{duration}. %{name} approves next",
         duration: duration,
         name: {:b, one.name},
-        other: {:b, other.name}
+        stage: stage
       )
 
-  defp proposed_line(confirmers, duration),
+  defp proposed_line([one, other], stage, duration),
     do:
       rich_gettext(
-        "Explore wrote a proposal, after %{duration}. One of %{number} approvers approves next",
+        "%{stage} wrote a proposal, after %{duration}. %{name} or %{other} approves next",
         duration: duration,
-        number: Format.number(length(confirmers))
+        name: {:b, one.name},
+        other: {:b, other.name},
+        stage: stage
+      )
+
+  defp proposed_line(confirmers, stage, duration),
+    do:
+      rich_gettext(
+        "%{stage} wrote a proposal, after %{duration}. One of %{number} approvers approves next",
+        duration: duration,
+        number: Format.number(length(confirmers)),
+        stage: stage
       )
 
   # The same person: the reader both times, or the same id. Never by name: two people may
