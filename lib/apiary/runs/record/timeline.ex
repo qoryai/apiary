@@ -74,9 +74,10 @@ defmodule Apiary.Runs.Record.Timeline do
   # extension, and the page reads the steps again (`ApiaryWeb.RunLive.Show`).
   @steps ~w(run.step_started run.step_exited)
 
-  # The session reads these from the runtime's output, whichever runtime it runs; of a
-  # runtime whose events come from hooks (`hooks?/1`), every other `runtime.` event comes
-  # from a hook.
+  # Behind a wall that cuts off a runtime's hooks, a session can still have these from the
+  # runtime's output. Every other `runtime.` event of a runtime with hooks (`hooks?/1`)
+  # counts as a hook event, whatever sent it: with a Codex session's start or turn end, from
+  # its output, the run has session events, and the note that it has none is not shown.
   @not_from_a_hook ~w(runtime.result runtime.text runtime.tool_result runtime.tool_denied)
 
   @max_rails 4
@@ -165,8 +166,9 @@ defmodule Apiary.Runs.Record.Timeline do
       `kinds/1` lists the kinds of agent;
     * `:rails`: how many rails the gutter needs, one to four;
     * `:session_items`: how many items are the session's (not Forager's, not egress);
-    * `:hook_events`: how many `runtime.` events came from the hooks of a runtime that has
-      them (`hooks?/1`), by the runtime that the event's session named at its start;
+    * `:hook_events`: how many `runtime.` events of a runtime with hooks (`hooks?/1`) count
+      as hook events (`@not_from_a_hook`), by the runtime that the event's session named at
+      its start;
     * `:texts`: how many text items there are: none in a run recorded before the runtime
       reported its text, whose Transcript then takes the text of each turn's end;
     * `:background`: `%{tasks: [...], count: n}`, the tasks of the last list the runtime

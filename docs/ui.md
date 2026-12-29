@@ -2731,19 +2731,19 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        runtimes of the catalogue, all of which send session events:
        "Only Claude Code and Codex send session events. This session ran qory: its output is
        under Terminal, and its connections under Network access." For a reader without
-       the Terminal, the note ends "its connections are under Network access." A Codex
-       session has no note: it has no hooks, and its events come from the runtime's output.
-       A session of a runtime with hooks, such as Claude Code, whose hooks sent no event has
-       the note about the wall instead, "This run's session events could not be recorded:
+       the Terminal, the note ends "its connections are under Network access." A session of
+       a runtime with hooks, Claude Code or Codex, whose hooks sent no event has the note
+       about the wall instead, "This run's session events could not be recorded:
        the wall it ran behind runs inside a virtual machine.", or, on a run with no wall,
        "No session events arrived." Each session of the run on a runtime with hooks has that
        note, as the wall is the run's and the hook events are counted for those sessions
-       together, never for a session of a runtime without hooks. In a run of two sessions on
-       different runtimes, each session has the note about its runtime. No note is above the
-       Run list. A run with no agent session's events, as one whose sessions ran no agent,
-       has the notes after the list, and a run with no Run list has them above its events.
-       Then come that session's events,
-       with that session's Main session row: `timeline` for the first agent session,
+       together, never for a session of a runtime without hooks. A Codex session's start and
+       turn ends count as hook events, and a session that failed in a run with no session
+       event has no note about the wall. In a run of two sessions on different runtimes,
+       each session has the note about its runtime. No note is above the Run list. A run with
+       no agent session's events, as one whose sessions ran no agent, has the notes after the
+       list, and a run with no Run list has them above its events. Then come that session's
+       events, with that session's Main session row: `timeline` for the first agent session,
        `timeline-2` for the second, and so on. An event whose `session` is an agent
        session's number belongs to the last session with that number that started before
        it, as the session's end events do; an event with no `session`, or a bare

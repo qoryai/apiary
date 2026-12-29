@@ -170,12 +170,15 @@
 # does; and a runtime's `sources` in runtimes.json, where its session events come from,
 # `output`, `hooks` or both; and `out_of_disk` among the reasons of
 # `dev.qory.run.step_exited`, on a container step alone, which Forager stopped because it
-# added more than 10 GiB or a disk it can fill had under 1 GiB free.
+# added more than 10 GiB or a disk it can fill had under 1 GiB free; and `hooks` among the
+# `codex` runtime's `sources`, the packages of both runtimes for macOS with
+# `platform_files`, a layout's `files` by platform, and an `after` step outside every
+# session, whose log lines have `step` and no `session`.
 #
 # The lines after the commit are the files copied byte for byte from that commit, each a
 # path from this directory: a schema under priv/contract/, a fixture of fixtures/<path>
 # under test/fixtures/forager-contract/<path>.
-44138dc816a9b28efe66412303923b7ae59dc3ee
+2d1e6003dc641daa3f3aa42cd1e806aec0755e05
 priv/contract/api-format.schema.json
 priv/contract/events/runtime.text.schema.json
 priv/contract/events/runtime.result.schema.json
