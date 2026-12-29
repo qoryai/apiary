@@ -18,6 +18,8 @@ defmodule Apiary.Runs.Record do
 
   import Ecto.Query, warn: false
 
+  require Apiary.Runs.RunApi
+
   alias Apiary.Accounts.Scope
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Harnesses.WorkflowGap
@@ -658,7 +660,8 @@ defmodule Apiary.Runs.Record do
   A page of the run's hosts, one per host, its ports, paths and channels (`"session"` or
   `"stack"`, `Apiary.Runs.Connection`) one row, denied hosts first and then the most
   recently first seen, the requests to the run API last as one host
-  (`Apiary.Runs.RunApi`, `run_api` true), #{@connections_page} to a page. A row is the
+  (`Apiary.Runs.RunApi`, `run_api` true, and `run_api_refused` as
+  `Apiary.Runs.RunApi.refused/3` says), #{@connections_page} to a page. A row is the
   host's last attempt's connection (its `id`, channel, port, path, reason and the rest, as
   `connections/3` has them), the last of the session's where the session reached the host,
   since a rule is made from it and the stack proxy reads none; with the host's `attempts`,
@@ -692,7 +695,9 @@ defmodule Apiary.Runs.Record do
             over(
               fragment("bool_or(? IS NOT DISTINCT FROM ?)", k.last_rule, ^RunApi.rule()),
               :host
-            )
+            ),
+          run_api_refused:
+            over(RunApi.refused(k.last_rule, k.last_decision, k.last_status), :host)
         }
 
     query = from w in subquery(windowed), where: w.n == 1
@@ -745,7 +750,8 @@ defmodule Apiary.Runs.Record do
             last_seen_at: w.host_last_seen_at,
             last_sequence: w.last_sequence,
             paths: w.host_paths,
-            run_api: w.run_api
+            run_api: w.run_api,
+            run_api_refused: w.run_api_refused
           }
       )
 

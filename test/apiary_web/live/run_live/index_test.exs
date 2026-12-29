@@ -268,6 +268,29 @@ defmodule ApiaryWeb.RunLive.IndexTest do
       refute has_element?(view, "#{row(run)} .q-rl-denied")
     end
 
+    test "a run whose requests to Qory Apiary were only asked to wait has no denied mark", %{
+      conn: conn,
+      scope: scope
+    } do
+      wait = %{
+        "host" => "run-api.qory.invalid",
+        "rule" => "wall:run-api",
+        "decision" => "denied",
+        "status" => 429
+      }
+
+      waited = started_run(scope, shop(), egress: [wait, wait])
+      refused = started_run(scope, shop(), egress: [wait, %{wait | "status" => 403}])
+
+      view = open(conn, scope)
+      refute has_element?(view, "#{row(waited)} .q-rl-denied")
+      assert has_element?(view, "#{row(refused)} .q-rl-denied", "1")
+
+      denied = open(conn, runs(scope, "?denials=1"))
+      refute has_element?(denied, row(waited))
+      assert has_element?(denied, row(refused))
+    end
+
     test "a run cancelled at its time limit: Cancelled, its word shown, counted with the cancelled runs",
          %{conn: conn, scope: scope} do
       ended =

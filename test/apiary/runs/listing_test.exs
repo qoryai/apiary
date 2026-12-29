@@ -1624,6 +1624,73 @@ defmodule Apiary.Runs.ListingTest do
     end
   end
 
+  test "the denied filter and view leave out run API requests that were asked to wait", %{
+    scope: scope,
+    other: other
+  } do
+    api = %{
+      "host" => "run-api.qory.invalid",
+      "port" => 80,
+      "rule" => "wall:run-api",
+      "decision" => "denied",
+      "status" => 429
+    }
+
+    started(scope, shop(), 100, egress: [api])
+    started(other, shop(), 100, egress: [%{api | "status" => 403}, api])
+
+    denied = cx(%{"decision" => "denied"})
+
+    assert [%{attempts: 1, allowed: 0, denied: 0, run_api: true}] =
+             Runs.page_destinations(scope, cx(%{}), @now).rows
+
+    assert Runs.page_destinations(scope, denied, @now).rows == []
+    assert Runs.destination_views(scope, cx(%{}), @now) == %{all: 1, denied: 0, allowed: 0}
+
+    assert [%{attempts: 2, denied: 1}] = Runs.page_destinations(other, denied, @now).rows
+    assert Runs.destination_views(other, cx(%{}), @now) == %{all: 1, denied: 1, allowed: 0}
+  end
+
+  test "run_api_refused: only while a path's last attempt was denied, on both pages", %{
+    scope: scope
+  } do
+    api = fn path, decision, status ->
+      %{
+        "host" => "run-api.qory.invalid",
+        "port" => 80,
+        "path" => path,
+        "rule" => "wall:run-api",
+        "decision" => decision,
+        "status" => status
+      }
+    end
+
+    # `{on the run's tab, on the workspace's page}`, with `stored` set on the connections
+    # of /a as they were stored before a request asked to wait was no denial.
+    refused = fn egress, stored ->
+      run = started(scope, shop(), 100, egress: egress)
+      connections = from(c in Apiary.Runs.Connection, where: c.run_id == ^run.id)
+
+      if stored != [],
+        do: Repo.update_all(where(connections, [c], c.path == "/a"), set: stored)
+
+      [%{run_api_refused: tab}] = Apiary.Runs.Record.hosts(scope, run).rows
+      [%{run_api_refused: page}] = Runs.page_destinations(scope, cx(%{}), @now).rows
+      Repo.delete_all(connections)
+      {tab, page}
+    end
+
+    assert refused.([api.("/a", "allowed", 200)], denied: 2) == {false, false}
+
+    assert refused.([api.("/a", "denied", 429)], denied: 1, last_decision: "denied") ==
+             {false, false}
+
+    assert refused.([api.("/a", "denied", 403), api.("/b", "allowed", 200)], []) == {true, true}
+
+    # Denied, with no status stored.
+    assert refused.([api.("/a", "denied", nil), api.("/b", "allowed", 200)], []) == {true, true}
+  end
+
   describe "the requests to the run API" do
     # Forager records a run's requests to the run API with the placeholder host and the
     # rule `wall:run-api`; the page shows the instance's host in its place

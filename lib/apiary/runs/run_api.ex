@@ -19,6 +19,33 @@ defmodule Apiary.Runs.RunApi do
   def run_api?(rule), do: rule == @rule
 
   @doc """
+  wait?/3 is whether a request, by its rule, decision and status, was one to the run API
+  that the gateway kept with a 429, only for the run to send it again later: an attempt,
+  neither allowed nor denied.
+  """
+  @spec wait?(String.t() | nil, String.t() | nil, integer | nil) :: boolean
+  def wait?(rule, decision, status),
+    do: run_api?(rule) and decision == "denied" and status == 429
+
+  @doc """
+  refused/3 is, in a query over connections grouped or windowed by host, whether the last
+  attempt of any of them was a request to the run API that was denied and not asked to wait
+  (`wait?/3`); one with no status was denied. Connections stored before a wait counted
+  apart have the waits in `denied`, so that count does not tell.
+  """
+  defmacro refused(rule, decision, status) do
+    quote do
+      fragment(
+        "bool_or(coalesce(? = ? AND ? = 'denied' AND ? IS DISTINCT FROM 429, false))",
+        unquote(rule),
+        unquote(@rule),
+        unquote(decision),
+        unquote(status)
+      )
+    end
+  end
+
+  @doc """
   placeholder/0 is the host a request to the run API is recorded with, `#{@placeholder}`:
   the Network access pages list that host as one row, the run API's.
   """

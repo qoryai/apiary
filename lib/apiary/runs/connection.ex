@@ -10,6 +10,10 @@ defmodule Apiary.Runs.Connection do
   decides by the run configuration's `stack_hosts`, never by the workspace's rules. A
   hidden harness's stack records have no path and no path rule.
 
+  `attempts` counts every request, `allowed` and `denied` those so decided. A request to
+  the run API that was asked to wait (`Apiary.Runs.RunApi.wait?/3`) is in `attempts`
+  alone, and `last_decision` is nil when it was the last attempt.
+
   The `last_*` columns are those of the attempt with the highest sequence. `last_tool` is
   the name of the tool whose host the last attempt was for, when the proxy decided it by
   its path for a host a tool serves, and `last_status` the status the host or the tool

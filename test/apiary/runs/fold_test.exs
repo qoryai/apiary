@@ -1710,6 +1710,61 @@ defmodule Apiary.Runs.FoldTest do
              } = connections[{"run-api.qory.invalid", 80, "/v1/runs/0193b1c2/verdict", "session"}]
     end
 
+    test "a request to the run API that was asked to wait is an attempt, neither allowed nor denied" do
+      api = fn sequence, status, decision ->
+        egress(sequence, %{
+          "host" => "run-api.qory.invalid",
+          "port" => 80,
+          "method" => "HTTP",
+          "rule" => "wall:run-api",
+          "decision" => decision,
+          "status" => status,
+          "path" => "/v1/runs/0193b1c2/work-item"
+        })
+      end
+
+      counted = fn events ->
+        [connection] = Map.values(Fold.fold(@run, events).connections)
+
+        Map.take(connection, [:attempts, :allowed, :denied, :last_decision, :last_rule])
+        |> Map.put(:status, connection.last_status)
+      end
+
+      assert counted.([api.(6, 429, "denied"), api.(7, 429, "denied")]) == %{
+               attempts: 2,
+               allowed: 0,
+               denied: 0,
+               last_decision: nil,
+               last_rule: "wall:run-api",
+               status: 429
+             }
+
+      assert %{attempts: 2, allowed: 1, denied: 0, last_decision: "allowed", status: 200} =
+               counted.([api.(6, 429, "denied"), api.(7, 200, "allowed")])
+
+      assert %{attempts: 3, allowed: 1, denied: 1, last_decision: nil, status: 429} =
+               counted.([
+                 api.(6, 200, "allowed"),
+                 api.(7, 403, "denied"),
+                 api.(8, 429, "denied")
+               ])
+
+      # Sent on, and answered with a 429: allowed, as any host's.
+      assert %{attempts: 1, allowed: 1, last_decision: "allowed", status: 429} =
+               counted.([api.(6, 429, "allowed")])
+    end
+
+    test "a 429 of another host counts by its decision" do
+      %{connections: connections} =
+        Fold.fold(@run, [
+          egress(6, %{"status" => 429}),
+          egress(7, %{"status" => 429, "decision" => "denied"})
+        ])
+
+      assert [%{attempts: 2, allowed: 1, denied: 1, last_decision: "denied"}] =
+               Map.values(connections)
+    end
+
     test "the highest sequence is the last, at equal times and against the clock" do
       events = [
         egress(6, %{"outcome" => "connected"}, 50),
