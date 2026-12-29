@@ -451,11 +451,15 @@ Returns `200` with the work item snapshot:
   stage to that stage ends nothing either. Of the returns and Move backs whose entries
   still last, `inputs` lists the newest from each stage (the stage of the returning or
   escalated run), the newest return first, and each version once: a second `go_back` in
-  a stage replaces the first, and a return from a later stage stays beside it. A return
-  that a session of a process that starts besides at take in caused gives no entry and
-  replaces none, and no verdict of such a session is listed. No approval lists them, and
-  `notes` does not. A Move back counts no return. A return or a Move back with no note
-  does not meet `{feedback: new}`.
+  a stage replaces the first, and a return from a later stage stays beside it. A move by
+  the `then` of another process gives the entry of the verdict it came from, and none of a
+  `verification`, where that verdict has a `go_back` point: its stage is the first stage of
+  that process, whose gate ends nothing, and `stage_id` of the version in
+  [GET artifacts](#get-artifacts) is that stage. With no `go_back` point, such as from
+  Analyze feedback, the move gives no entry and replaces none. No other verdict of a
+  session of a process that starts besides at take in is listed. No approval lists these
+  entries, and `notes` does not. A Move back and a `then` count no return. A return or a
+  Move back with no note does not meet `{feedback: new}`.
 - `outputs` contains each output of the current stage with the version its gate shows
   and its check: `passed`, `missing` or `not_checked`. The version is the newest one
   made in the stage, or a higher-numbered version of that artifact that a person's
@@ -738,6 +742,8 @@ kept each run's harness walk. A version written by a person has
 `"writer": {"kind": "person", "name": "dana"}`, with no `workflow` and no
 `target_version`. A version that Qory Apiary wrote itself, of the type
 `change-description`, has `"writer": {"kind": "apiary"}` and no other member.
+The `stage_id` of a version is the stage that it was made in; of a `verdict` of a run that
+a process other than the taken-in one started, it is the first stage of that process.
 `cancelled` is true when a member cancelled the run that wrote the version, or that run
 ended with `push_head_changed`, `push_refused` or `push_not_recorded`, and false for a
 version of any other run or of a person. `withdrawn` is true for a withdrawal, a
@@ -1420,7 +1426,9 @@ The body, at most 64 KiB:
   open blocking findings, the verdict's `go_back` points follow the count, and then a
   point for each of those findings. A `changes-requested` verdict with no `go_back` point runs the loop's next
   workflow or round, and so does a `go_back` point of an entry with no `return`: there a
-  `go_back` point counts as a `run_again` point. Outside a loop an
+  `go_back` point counts as a `run_again` point. In a process whose `then` names
+  `changes-requested`, a `go_back` point has the stage that the `then` names read the
+  verdict, as `inputs` in [GET work-item](#get-work-item) lists it. Outside a loop an
   entry with `return` returns on every `changes-requested`, whatever the actions of its
   points.
 - `track`: optional, for any verdict. The track the run proposes for the work item:
@@ -2044,10 +2052,21 @@ then the run of the process that comes earlier in `processes[]`, then the one qu
 first. Where a process ends at its last stage, its `then`
 for its result moves the process it names to the stage it names, as a return does, where
 the work item is in that process, such as the `changes-requested` of Analyze feedback that
-sends the taken-in process back to Build; else it starts that process there. A run of the
-stage that goes on ends at its next request. A run that names a change request moves
-nothing. A start by a `then`, a join and a move each count toward `chain_limit`; past
-it, Continue makes the start or the move, its count from 0.
+sends the taken-in process back to Build; else it starts that process there. A move never
+goes forward: where the work item is at a stage before the one named, it stays there, its
+gate and its questions as they were, and nothing starts. Else an open question of the stage
+closes, a run of the stage that waits for a machine ends, and one that goes on ends at its
+next request. A run that names a change request moves nothing. A start by a `then`, a join
+and a move each count toward `chain_limit`; past it, Continue makes the start or the move,
+its count from 0. No `limit` of a `return` counts a move.
+
+A `then` for `changes-requested` handles the event that started its process, as `passed`
+does, also where it moves nothing. Where the verdict has a `go_back` point, the stage moved
+to reads it (`inputs` in [GET work-item](#get-work-item)). Until a run of that stage pushes,
+or its gate passes, a `change.checks_failed` event starts no run, and a run that waits for a
+machine because of one ends; the events still open after that start their runs as always.
+Where the process that made the move starts again before that gate passes, it goes on with
+the count of its move, so two that send the work item back and forth reach `chain_limit`.
 
 The documents of each run of a process that starts on an `event` or on `feedback` have
 `unfinished_held` true, whatever started the run: an event, a note, a member, an answer,

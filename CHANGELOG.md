@@ -175,8 +175,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   another: the run that resolves a conflict first, then the process that comes first in
   the file. A process's `then` moves a process the
   work item is in to the stage it names, such as Analyze feedback's `changes-requested`
-  sending Deliver back to Build. A member's Start a run on a comment that joins a run
-  says "It joins Run 12.". A run's documents have its `trigger` and `started_by`. When
+  sending Deliver back to Build, and never forward. Build's next runs read the verdict
+  that sent it back where that has a `go_back` point, such as from Resolve conflicts, and
+  failed checks start no run until Build pushed. A member's Start a run on a comment that
+  joins a run says "It joins Run 12.". A run's documents have its `trigger` and `started_by`. When
   the taken-in process ends at its last stage, or a work item is closed, its other
   processes end with it: their waiting runs end, a running run's end changes nothing,
   and their questions no longer ask.

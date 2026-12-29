@@ -3923,7 +3923,8 @@ defmodule Apiary.Stages do
   # (`queue_fact_run/3`), in the target of `run`. Where that passes the file's `chain_limit`, 5 where it has none,
   # it asks a person instead: the question, nil for none. Where the work item is in a live
   # row of it, it moves that row to the stage that `then` names (`then_move!/5`): the one
-  # move across processes, such as the taken-in process back to Build.
+  # move across processes, such as the taken-in process back to Build. It never moves a row
+  # forward: a row at an earlier stage stays as it is, and nothing starts or asks.
   defp then_start(work_item, {run, at}, version, entries, entry, outcome, chain) do
     key = if outcome == :passed, do: "passed", else: "changes-requested"
 
@@ -3936,6 +3937,9 @@ defmodule Apiary.Stages do
 
       cond do
         is_nil(target) and is_nil(row) ->
+          nil
+
+        row != nil and not joins? and before?(version, row, to["stage"]) ->
           nil
 
         # The question of a move keeps the stage, which its Continue moves to (`go_on/4`).
@@ -3972,20 +3976,112 @@ defmodule Apiary.Stages do
   # then_move!/5 moves `row`, the live row of a process of the work item that no run of
   # its start steps (`then_start/7` joins such a run), to its stage
   # `stage_id`, as a return does, for the `then` of the process that
-  # `run` ended: the stage is entered again from its start, and a run of the stage that
-  # goes on ends at its next session, as a newer run of the row is queued. A run that a
-  # member named a change request for moves nothing. Nil, as a move asks nothing.
+  # `run` ended: the stage is entered again from its start, and an open question of the row
+  # closes. A run of the row that waits for a machine ends, and one that goes on ends at its
+  # next session, as a newer run of the row is queued. A run that a member named a change
+  # request for moves nothing, and neither does a move forward (`before?/3`). Nil, as a move
+  # asks nothing.
+  #
+  # Where the verdict of `run` has a `go_back` point, the stage's runs read it as a return
+  # (`returned_inputs/4`), and the runs that wait for failed checks end: the stage's work
+  # comes first (`checks_held?/1`).
   defp then_move!(work_item, row, version, stage_id, run) do
+    moved = at_row(lock!(work_item.id), row)
+
     with nil <- run.named_change_request_id,
-         %{} = stage <- Processes.run_stage(version, stage_id) do
-      moved = at_row(lock!(work_item.id), row)
-      :ok = returned!(moved, [run.id], stage_id, version, nil, nil)
+         %{} = stage <- Processes.run_stage(version, stage_id),
+         false <- before?(version, moved, stage_id) do
+      asked? = asks_back?(run)
+      position = if asked?, do: %{entry: run.stage_entry || 0, loop_entry: run.loop_entry}
+      if asked?, do: _ended = end_start_runs(moved, waiting_checks(moved))
+      :ok = end_waiting_at(moved, dynamic([r], is_nil(r.list_entry_id) and ^row_runs(moved)))
+      :ok = close_open(moved, :close, nil, nil)
+      :ok = returned!(moved, [run.id], stage_id, version, nil, position)
       :ok = runner_move!(moved, version, moved.stage_id, stage_id)
       {_work_item, _run} = enter_locked(moved, version, stage)
     end
 
     nil
   end
+
+  # Whether `at`, a row or a work item at its row, is at a stage before `stage_id` in their
+  # process.
+  defp before?(version, at, stage_id),
+    do: forward?(version, %{"id" => at.stage_id}, %{"id" => stage_id})
+
+  # Whether the newest verdict of `run` is `changes-requested` with a `go_back` point.
+  defp asks_back?(run) do
+    case session_verdict(run, nil) do
+      {{:verdict, :changes_requested, [_ | _] = points}, _number} ->
+        Enum.any?(points, &(&1["action"] == "go_back"))
+
+      _other ->
+        false
+    end
+  end
+
+  # The runs of the work item that wait for a machine and that failed checks started.
+  defp waiting_checks(%WorkItem{id: id}) do
+    Repo.all(
+      from r in DispatchRun,
+        where: r.work_item_id == ^id and r.state == :waiting and not is_nil(r.list_entry_id),
+        where: is_nil(r.continues_id),
+        where: fragment("?->>'event'", r.started_by) == "change.checks_failed",
+        select: r.id
+    )
+  end
+
+  # checks_held?/1 is whether failed checks start no run on `work_item` now: a run of another
+  # process sent it back to its stage with a `go_back` point (`then_move!/5`), and that
+  # stage's runs pushed nothing since, so the checks are those of the work that they are to
+  # change. A push or the stage's end lets the checks still open start their run
+  # (`Apiary.Facts.Starter`).
+  #
+  # shortcut: qory's merge of the base before the stage's first session counts as a push;
+  # tell the two apart once a run for its checks is seen waiting beside the stage.
+  @doc false
+  @spec checks_held?(WorkItem.t()) :: boolean
+  def checks_held?(%WorkItem{id: id, take_in: take_in} = work_item) do
+    case then_return(work_item) do
+      {_run, at} ->
+        not Repo.exists?(
+          from c in Apiary.Runs.PushedCommit,
+            join: r in Run,
+            on: r.id == c.run_id,
+            join: d in DispatchRun,
+            on: d.id == r.dispatch_run_id,
+            where: d.work_item_id == ^id and d.take_in == ^take_in and c.at > ^at,
+            where: is_nil(d.list_entry_id) and is_nil(d.work_item_process_id)
+        )
+
+      nil ->
+        false
+    end
+  end
+
+  # The newest return of the work item to the stage it is at by a run of another process
+  # with a `go_back` point (`then_move!/5`), `{run, at}`, while the stage's gate has not
+  # passed since (`left_since?/3`); nil for none.
+  defp then_return(%WorkItem{stage_id: stage_id} = work_item) when is_binary(stage_id) do
+    stage = %{"id" => stage_id}
+
+    with {_run, at} = return <-
+           work_item
+           |> returned_runs(stage)
+           |> Enum.find(fn {run, _at} -> process_run_of?(run) end),
+         false <- left_since?(work_item, stage, at) do
+      return
+    else
+      _none -> nil
+    end
+  end
+
+  defp then_return(%WorkItem{}), do: nil
+
+  # Whether `run` is a run of a process other than the taken-in one: of its start, or of its
+  # row.
+  defp process_run_of?(%DispatchRun{list_entry_id: entry_id, work_item_process_id: row_id}),
+    do: is_binary(entry_id) or is_binary(row_id)
 
   # The row `row` counts `chain` starts in a row (`then_start/7`).
   defp chained!(%WorkItemProcess{id: id}, chain) do
@@ -3997,7 +4093,10 @@ defmodule Apiary.Stages do
 
   # then_chain/2 is the chain of the row that a session of the process `entry_id` makes
   # (`next_answer/3`): one more than the row of the process whose `then` started it, where
-  # an open start of it came from one that joined the run (`then_start/7`); else 0.
+  # an open start of it came from one that joined the run (`then_start/7`). A process whose
+  # `then` sent the work item back to its stage and that starts again before that stage's
+  # gate passed goes on with the count of that move, so two that go back and forth reach
+  # `chain_limit`. Else 0.
   defp then_chain(work_item, entry_id) do
     from(f in Apiary.Facts.Fact,
       join: p in WorkItemProcess,
@@ -4012,8 +4111,21 @@ defmodule Apiary.Stages do
     )
     |> Repo.one()
     |> case do
-      nil -> 0
+      nil -> returned_chain(work_item, entry_id)
       chain -> chain + 1
+    end
+  end
+
+  defp returned_chain(work_item, entry_id) do
+    with {run, _at} <- then_return(work_item),
+         ^entry_id <- run_process(run) do
+      Repo.one!(
+        from p in WorkItemProcess,
+          where: p.id == ^work_item.taken_in_work_item_process_id,
+          select: p.chain
+      )
+    else
+      _other -> 0
     end
   end
 
@@ -4114,7 +4226,8 @@ defmodule Apiary.Stages do
   # open records of its entry's kind that were open when it started, among the records
   # that the run reads (`Apiary.Facts.Reader.open/2`): those of the work item's change
   # requests (`Apiary.Facts.Reader.owned/1`) and of the one that a member named for the
-  # run. For an `event` entry, where the verdict is `passed`. Feedback has no record
+  # run. For an `event` entry, where the verdict is `passed`, or `changes-requested` where
+  # the process has a `then` for it: it handed on what is left. Feedback has no record
   # (`list_handled_at/3`). A member's start of the session's entry that was open when it
   # started closes, handled where the verdict is `passed` or `changes-requested`
   # (`MemberStart.session_ended/4`): a start is never run again.
@@ -4128,12 +4241,15 @@ defmodule Apiary.Stages do
     handle_events(work_item, run, session, verdict)
   end
 
-  defp handle_events(work_item, run, session, {:verdict, :passed, _points}) do
+  defp handle_events(work_item, run, session, {:verdict, outcome, _points})
+       when outcome in [:passed, :changes_requested] do
     workspace = Repo.get!(Workspace, work_item.workspace_id)
 
     in_force = entries_in_force(workspace, work_item)
 
-    for %{"id" => id, "when" => %{"event" => kind}} <- in_force, id == session.list_entry_id do
+    for %{"id" => id, "when" => %{"event" => kind}} = entry <- in_force,
+        id == session.list_entry_id,
+        outcome == :passed or is_map_key(entry["then"] || %{}, "changes-requested") do
       now = DateTime.utc_now()
       ids = for %{id: id, kind: ^kind} <- Apiary.Facts.Reader.open(work_item, run: run), do: id
       of_kind = for %{"id" => id, "when" => %{"event" => ^kind}} <- in_force, do: id
@@ -7569,7 +7685,8 @@ defmodule Apiary.Stages do
   # return from another stage names that stage, where the work item has not left `stage`
   # since (`left_since?/3`): the findings are the open blocking ones that the runs of all
   # its returns to `stage` in the take in wrote, as one that an earlier return raised still
-  # stops it. Those answered as fixed are not listed: the later stage checks them. A
+  # stops it. Those answered as fixed are not listed: the later stage checks them. A return
+  # by the `then` of another process has no findings and is passed over. A
   # member's Move back is no return. [] for none; for a paused stage, whose card
   # lists none (`paused_escalation?/1`); and for a question of a run of a process that
   # starts besides at take in, which offers no accept.
@@ -7583,7 +7700,9 @@ defmodule Apiary.Stages do
          [{%{stage_id: from}, at} | _] = returned <-
            work_item
            |> returned_runs(stage)
-           |> Enum.reject(fn {run, _at} -> run.stage_id == stage_id end),
+           |> Enum.reject(fn {run, _at} ->
+             run.stage_id == stage_id or process_run_of?(run)
+           end),
          false <- left_since?(work_item, stage, at) do
       run_ids =
         for {%{stage_id: ^from} = run, _at} <- returned, id <- continued_ids(run), do: id
@@ -7596,7 +7715,8 @@ defmodule Apiary.Stages do
 
   defp returned_findings(_work_item, _stage, _escalation), do: []
 
-  # sent_back/1 is why the work item's stage runs again after a later stage returned the
+  # sent_back/1 is why the work item's stage runs again after a later stage, or the `then`
+  # of another process with a `go_back` point (`then_move!/5`), returned the
   # work item to it, for the page of a stage that runs: the returns that the stage's round
   # answers, those since the round before it ended (`round_ended_at/3`). Each run of the
   # stage counts for them, a retry and a later entry of its sequence too. `from` is the ids
@@ -7615,8 +7735,9 @@ defmodule Apiary.Stages do
 
     returned =
       for {run, at} <- returned_runs(work_item, stage),
-          run.stage_id != stage_id,
-          do: %{run: run, at: at, stage_id: run.stage_id, ids: continued_ids(run)}
+          from = process_stage_id(run),
+          from != stage_id,
+          do: %{run: run, at: at, stage_id: from, ids: continued_ids(run)}
 
     with [_ | _] <- returned,
          ended_at = round_ended_at(work_item, stage, List.last(returned).at),
@@ -7664,11 +7785,11 @@ defmodule Apiary.Stages do
           join: v in Processes.Version,
           on: v.id == d.process_version_id,
           where: d.id == ^dispatch_run_id and not is_nil(d.returned_to),
-          where: d.returned_to != d.stage_id,
           select: {d, v}
       )
 
     with {run, version} <- row,
+         true <- run.returned_to != process_stage_id(run),
          %{"name" => name} <- Processes.stage(version, run.returned_to) do
       findings = Findings.of_run(id)
       blocking? = Enum.any?(findings, &(&1.severity == "blocking"))
@@ -7728,10 +7849,18 @@ defmodule Apiary.Stages do
         do: %{severity: finding.severity, text: text}
   end
 
-  # The points of the newest verdict of the run of the queue `run`; [] for none, and where
+  # The points of the newest verdict of the run of the queue `run`, of a run whose `then`
+  # returned the work item the verdict that did (`then_verdict/2`); [] for none, and where
   # the store cannot read the verdict.
   defp verdict_reasons(run) do
-    case newest_verdict(run) do
+    returned = if process_run_of?(run), do: then_verdict(run, verdict_versions([run.id]))
+
+    verdict =
+      if returned,
+        do: session_verdict_at(run, returned.number, false),
+        else: newest_verdict(run)
+
+    case verdict do
       {:verdict, _kind, [_ | _] = points} ->
         for %{"text" => text} when is_binary(text) and text != "" <- points,
             do: %{severity: nil, text: Findings.sentence(text)}
@@ -9539,7 +9668,10 @@ defmodule Apiary.Stages do
   # never stands in for it. The run of the newest return comes first. Of the runs of one
   # stage (`stage_id` of the run), only the one that returned newest is listed: a second
   # go-back of a stage replaces the first, and the return of another stage stays beside
-  # it. No verdict of a `:list` session is listed (`list_spans/1`).
+  # it. No verdict of a `:list` session is listed (`list_spans/1`), but the one on which
+  # the `then` of its process sent the work item back with a `go_back` point
+  # (`then_verdict/2`): its stage is that process's (`process_stage_id/1`), whose gate ends
+  # nothing here.
   # A version in `listed` (the entries already there) or of a newer return is left out.
   # The entries last until the stage's gate passes again or the
   # work item leaves the stage by a move: an approval of the stage, or a person's move out
@@ -9554,7 +9686,7 @@ defmodule Apiary.Stages do
       work_item
       |> returning_runs(stage)
       |> Enum.take_while(fn {_run, at} -> not left_since?(work_item, stage, at) end)
-      |> Enum.uniq_by(fn {run, _at} -> run.stage_id end)
+      |> Enum.uniq_by(fn {run, _at} -> process_stage_id(run) end)
 
     listed_ids = for %{version: %{id: id}} <- listed, do: id
 
@@ -9564,7 +9696,7 @@ defmodule Apiary.Stages do
 
         found =
           for type <- @returned_types,
-              found = newest_made_in(artifacts, type, run.stage_id, &(&1.run_id in run_ids)),
+              found = returned_version(artifacts, type, run, run_ids),
               found.public_id not in listed_ids,
               do: {type, found}
 
@@ -9585,6 +9717,62 @@ defmodule Apiary.Stages do
   end
 
   defp returned_inputs(%WorkItem{}, _stage, _artifacts, _listed), do: []
+
+  # The version of `type` that the return of `run` lists: the newest that it, or a run it
+  # continues (`run_ids`), made; of a run of another process, its verdict alone.
+  defp returned_version(artifacts, type, run, run_ids) do
+    cond do
+      not process_run_of?(run) ->
+        newest_made_in(artifacts, type, run.stage_id, &(&1.run_id in run_ids))
+
+      type == "verdict" ->
+        versions =
+          for %{type: ^type, name: "main", versions: versions} <- artifacts,
+              version <- versions,
+              version.run_id == run.id and not Artifacts.cancelled?(version),
+              do: {{run.id, version.number}, version}
+
+        then_verdict(run, versions)
+
+      true ->
+        nil
+    end
+  end
+
+  # The verdict on which the `then` of the process of `run` returned the work item, of
+  # `versions`, its verdicts by run and number: the newest that `run` stored by then, as a
+  # later session of the run may store another. Nil for a run that returned nothing.
+  defp then_verdict(%DispatchRun{returned_at: nil}, _versions), do: nil
+
+  defp then_verdict(%DispatchRun{returned_at: at}, versions) do
+    versions
+    |> Enum.map(&elem(&1, 1))
+    |> Enum.reject(&DateTime.after?(&1.inserted_at, at))
+    |> Enum.max_by(& &1.number, fn -> nil end)
+  end
+
+  # process_stage_id/1 is the stage whose work `run` does: its `stage_id`, but for a run of
+  # a process's start, which is queued at the work item's stage (`queue_entry!/5`), the
+  # first stage of that process.
+  @doc false
+  @spec process_stage_id(DispatchRun.t()) :: String.t() | nil
+  def process_stage_id(%DispatchRun{list_entry_id: id, process_version_id: version_id} = run)
+      when is_binary(id) and is_binary(version_id) do
+    (Processes.start_entries(Processes.get_version!(version_id)) || [])
+    |> Enum.find_value(run.stage_id, &(&1["id"] == id && &1["stage"]))
+  end
+
+  def process_stage_id(%DispatchRun{stage_id: stage_id}), do: stage_id
+
+  # start_run_stages/1 is `process_stage_id/1` of each run of a process's start among the
+  # runs of the queue `ids`, by the run's id.
+  @doc false
+  @spec start_run_stages([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => String.t() | nil}
+  def start_run_stages(ids) do
+    from(r in DispatchRun, where: r.id in ^ids and not is_nil(r.list_entry_id))
+    |> Repo.all()
+    |> Map.new(&{&1.id, process_stage_id(&1)})
+  end
 
   # continued_ids/1 is the id of `run` and of each run of its work item that it continues,
   # back to the first: the run its `continues_id` links to, that run's, and so on, at most
@@ -9621,8 +9809,8 @@ defmodule Apiary.Stages do
   # The runs whose verdict and verification `stage` may list after a return, each with
   # when the work item entered `stage` that way, `{run, at}`, newest first: each run of
   # the work item's take in that returned it to `stage` (`returned_to`), at `returned_at`,
-  # but for a return that a `:list` session caused, which has no
-  # `returned_entry` and whose feedback the notes hold;
+  # but for a return by the `then` of a process whose verdict has no `go_back` point, which
+  # has no `returned_entry` and whose feedback the notes hold;
   # and the run of each escalation whose Move back to `stage` a member made in the take
   # in, at the time of the move's decision. A Move back counts no return, as it marks no
   # run.
@@ -10979,13 +11167,18 @@ defmodule Apiary.Stages do
   # machine end. One that a claim took goes on.
   defp end_left(%WorkItem{stage_id: left}, %{"id" => id}, _now) when left in [nil, id], do: :ok
 
-  defp end_left(%WorkItem{id: id, stage_id: left}, _stage, now) do
+  defp end_left(work_item, _stage, now), do: end_waiting_at(work_item, true, now)
+
+  # Ends the runs at the stage of `work_item` that `which` keeps and that still wait for a
+  # machine.
+  defp end_waiting_at(%WorkItem{id: id, stage_id: left}, which, now \\ DateTime.utc_now()) do
     # Locked, as a claimed run may go back to the queue now (`Dispatches.end_left/2`). A
     # run whose row a claim holds is being claimed: it is passed over and goes on, so the
     # move never waits on the claim (`Apiary.Dispatches.Slots`).
     from(r in DispatchRun,
       where: r.work_item_id == ^id and r.stage_id == ^left,
       where: r.state in [:waiting, :claimed],
+      where: ^which,
       order_by: r.id,
       lock: "FOR UPDATE SKIP LOCKED",
       select: r.id
@@ -11006,9 +11199,15 @@ defmodule Apiary.Stages do
   # with it. A Start a run that waited for one starts (`read_named/1`).
   @doc false
   @spec end_fact_runs(WorkItem.t(), [Ecto.UUID.t()]) :: boolean
-  def end_fact_runs(%WorkItem{id: id}, run_ids) do
+  def end_fact_runs(%WorkItem{id: id} = work_item, run_ids) do
     in_transaction!()
+    ended? = end_start_runs(work_item, run_ids)
+    if ended?, do: read_named(id)
+    ended?
+  end
 
+  # `end_fact_runs/2` without the comments that wait.
+  defp end_start_runs(%WorkItem{id: id}, run_ids) do
     ended =
       from(r in DispatchRun,
         where: r.id in ^run_ids and r.state == :waiting,
@@ -11029,7 +11228,6 @@ defmodule Apiary.Stages do
         {:ok, version, stage} <- [placed(side)],
         do: end_row!(side, version, stage)
 
-    if ended != [], do: read_named(id)
     ended != []
   end
 
@@ -11228,9 +11426,10 @@ defmodule Apiary.Stages do
   # counts each entry's returns (`returns/3`). A session of a shared run returns at its
   # entry, which is not the run's `stage_entry`. A return from a loop's body keeps the
   # loop's position; the body's entry is read from the run (`returned_places/1`). A
-  # person's Request changes has no run, and counts none. A `:list` session has no
-  # `position`, nil, and counts for none. The runs of other targets that did not pass with
-  # it (`with_targets/4`) return with it, at the same time: one return
+  # person's Request changes has no run, and counts none. The `then` of another process has
+  # no `stage`, and a `position` only where its verdict has a `go_back` point
+  # (`then_move!/5`): it counts for none (`returns/3`). The runs of other targets that did
+  # not pass with it (`with_targets/4`) return with it, at the same time: one return
   # (`stage_targets/3`). Each such run of a shared run returns at its place.
   defp returned!(_work_item, [nil | _others], _stage_id, _version, _stage, _position), do: :ok
 
@@ -12017,6 +12216,8 @@ defmodule Apiary.Stages do
         from(d in DispatchRun,
           where: d.work_item_id == ^work_item.id and d.take_in == ^work_item.take_in,
           where: d.stage_id == ^stage["id"] and not is_nil(d.returned_entry),
+          # A run of a process's start is queued at this stage, and is none of its entries.
+          where: is_nil(d.list_entry_id),
           select: {{d.id, d.process_version_id, d.returned_entry, d.loop_entry}, d.target_id}
         )
         |> after_answer(answered_at(work_item, stage))
@@ -12073,13 +12274,14 @@ defmodule Apiary.Stages do
   defp after_answer(query, nil), do: query
   defp after_answer(query, at), do: from(d in query, where: d.returned_at > ^at)
 
-  # When a member last resolved an escalation of `stage` in the work item's take in, any
-  # resolution; nil for none. A question of runs of processes that start besides at take
+  # When a member last resolved an escalation of `stage` in the work item's take in; nil for
+  # none. One with the resolution `close` is no answer: another process, a new take in or a
+  # new escalation closed it, or the work item ended (`decided_at/1`). A question of runs of processes that start besides at take
   # in, alone, is no escalation of the stage.
   defp answered_at(%WorkItem{id: id, taken_in_at: taken_in_at}, stage) do
     from(e in Escalation,
       where: e.work_item_id == ^id and e.stage_id == ^stage["id"],
-      where: not is_nil(e.resolved_at),
+      where: not is_nil(e.resolved_at) and e.resolution != :close,
       select: {e.resolved_at, e.points}
     )
     |> then(&if(taken_in_at, do: from(e in &1, where: e.resolved_at >= ^taken_in_at), else: &1))
@@ -16195,8 +16397,12 @@ defmodule Apiary.Stages do
     # A gate `none` that a member's action passes, whose send cannot read a version's file:
     # nothing is written, and the member gets the store's error. The same where the
     # questions file cannot be read (`links_read!/1`), or the `targets.json` of a proposal
-    # (`settled!/3`).
-    _unreadable in [Apiary.Stages.DeliveryUnreadable, Apiary.Stages.QuestionsUnreadable] ->
+    # (`settled!/3`), or the verdict of a `then` that Continue makes (`then_move!/5`).
+    _unreadable in [
+      Apiary.Stages.DeliveryUnreadable,
+      Apiary.Stages.QuestionsUnreadable,
+      Apiary.Stages.VerdictUnreadable
+    ] ->
       {:error, :store_unavailable}
   end
 

@@ -48,6 +48,9 @@ defmodule Apiary.ProcessesEndToEndTest do
   #      `unfinished_held` true, however the run started: an event, a note, a member, an
   #      answer or a continuation. The runs of Deliver, one that Analyze feedback sent the
   #      work item back to included, and of a process that only a member starts, have none.
+  #   9. Resolve conflicts ends `changes-requested` with a `go_back` point: its `then` moves
+  #      the work item back to Build, never forward, and Build's runs read that verdict
+  #      until Build's gate passes.
   #
   # The harness walk is not under test: each run's walk is written resolved, as its job
   # writes it after reading the target's harness file (`@walk`). The type `pull-request`
@@ -71,18 +74,22 @@ defmodule Apiary.ProcessesEndToEndTest do
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Facts.Fact
   alias Apiary.Nodes.Node
-  alias Apiary.Stages.{GateDecision, Session}
+  alias Apiary.Runs.Run
+  alias Apiary.Stages.{Escalation, GateDecision, Session}
   alias Apiary.WorkItems.WorkItem
 
   @moduletag needs: [:workflow_model, :factory]
   @moduletag :tmp_dir
 
-  # The processes and stages of the software factory's file (harness fa823190).
+  # The processes and stages of the software factory's file (harness fa823190). Shape is in
+  # the file of `with_shape/1` alone.
   @deliver "pr_7whv0xsbsg"
+  @shape "st_p9w5cvh311"
   @build "st_6ns22c4pav"
   @verify "st_m1mqbeywdg"
   @release "st_k9kpv17xmy"
   @conflicts "pr_8htn51amwd"
+  @resolve_stage "st_7j81k6kkdz"
   @feedback "pr_sh3kxwa7kb"
   @checks "pr_1s52kpm3y1"
   @update "pr_mk63qn1fdz"
@@ -113,6 +120,27 @@ defmodule Apiary.ProcessesEndToEndTest do
                  access_level: :write_no_push,
                  workflow_levels: %{"verify-implementation" => :write_no_push}
                )
+
+  @vendored Path.expand("../fixtures/contract", __DIR__)
+
+  # The run contract's schemas by their URL: the vendored ones, and Forager's from its
+  # contract directory (`Apiary.ContractFixtures.contract_dir/0`). Nothing is fetched.
+  defmodule Resolver do
+    @moduledoc false
+    @behaviour JSV.Resolver
+
+    @impl JSV.Resolver
+    def resolve("https://qory.dev/contracts/" <> path, roots) do
+      Enum.find_value(roots, {:error, {:not_vendored, path}}, fn root ->
+        case File.read(Path.join(root, path)) do
+          {:ok, json} -> Jason.decode(json)
+          _none -> nil
+        end
+      end)
+    end
+
+    def resolve(url, _roots), do: {:error, {:not_vendored, url}}
+  end
 
   setup %{tmp_dir: tmp_dir} do
     put_env(:artifacts_dir, Path.join(tmp_dir, "store"))
@@ -803,6 +831,370 @@ defmodule Apiary.ProcessesEndToEndTest do
     end
   end
 
+  describe "9. Resolve conflicts ends changes-requested with a go_back point" do
+    @reason "The checkout shows 20 rows on a page, and the base now shows 10."
+
+    test "from Verify's gate: the work item goes back to Build, which reads why until its gate passes",
+         ctx do
+      ctx = ctx |> with_shape() |> at_verify!()
+      event!(ctx, "change.conflicted", "open")
+      run = claim!(ctx, @walk)
+      assert %{"process" => %{"id" => @conflicts}} = documents(run)
+      sent_back!(ctx, run)
+
+      # Build alone waits: the event is handled, and no other run started.
+      assert_place(reload(ctx.work_item), @build, :running, 1)
+      assert [%DispatchRun{stage_id: @build, list_entry_id: nil}] = waiting_runs(ctx)
+      assert %Fact{handled_at: %DateTime{}} = fact("change.conflicted")
+      assert length(sessions(run)) == 1
+
+      # The page says so, with the verdict's point.
+      assert page_text(ctx, "#work-item-tab-wait-h", @build) ==
+               "Build is queued again, sent back by Resolve conflicts."
+
+      assert page_text(ctx, "#work-item-tab-wait-findings", @build) =~ @reason
+
+      build = claim!(ctx, @walk)
+      assert_valid(documents(build))
+      assert [%{"type" => "verdict", "required" => false} = input] = returns(ctx, build)
+      assert %{"version" => %{"id" => id, "number" => number}} = input
+      assert %{"number" => ^number, "stage_id" => @resolve_stage} = indexed(ctx, build, id)
+
+      # Build stops and a person runs it again: the next run still reads the verdict.
+      escalate!(ctx, build)
+
+      {:ok, _work_item} =
+        Stages.resolve_escalation(ctx.scope, reload(ctx.work_item), :another_round, nil,
+          expect_stage: @build
+        )
+
+      again = claim!(ctx, @walk)
+      assert returns(ctx, again) == [input]
+
+      # Build's gate passes, and Verify reads it no more.
+      first_session!(ctx, again)
+      verdict!(ctx, again, %{"verdict" => "passed"})
+      assert next!(ctx, again, ended(1)) == %{"next" => "end"}
+      end_run!(ctx, again)
+      assert_place(reload(ctx.work_item), @verify, :running, 1)
+      assert returns(ctx, claim!(ctx, @walk)) == []
+    end
+
+    test "the red checks of its push start no run beside Build; those left after Build's push do",
+         ctx do
+      ctx = at_verify!(ctx)
+      event!(ctx, "change.conflicted", "open")
+      # This run of Fix failed checks waits for the run that resolves the conflict.
+      event!(ctx, "change.checks_failed", "open", "1a2b3c4d5e6f")
+      assert %DispatchRun{list_entry_id: @checks} = waiting(ctx)
+      sent_back!(ctx, claim!(ctx, @walk))
+      assert [%DispatchRun{stage_id: @build, list_entry_id: nil}] = waiting_runs(ctx)
+
+      event!(ctx, "change.checks_failed", "cleared", "1a2b3c4d5e6f")
+      event!(ctx, "change.checks_failed", "open", "2b3c4d5e6f7a")
+      assert [%DispatchRun{stage_id: @build, list_entry_id: nil}] = waiting_runs(ctx)
+
+      build = claim!(ctx, @walk)
+      first_session!(ctx, build)
+      pushed!(ctx, build, documents(build)["write_place"]["ref"], String.duplicate("e", 40))
+      event!(ctx, "change.checks_failed", "cleared", "2b3c4d5e6f7a")
+      event!(ctx, "change.checks_failed", "open", "3c4d5e6f7a8b")
+      assert [%DispatchRun{list_entry_id: @checks}] = waiting_runs(ctx)
+    end
+
+    test "a red check that stays open starts its run once Build pushed and its run ended", ctx do
+      ctx = at_verify!(ctx)
+      event!(ctx, "change.conflicted", "open")
+      run = claim!(ctx, @walk)
+      event!(ctx, "change.checks_failed", "open")
+      sent_back!(ctx, run)
+      assert [%DispatchRun{stage_id: @build, list_entry_id: nil}] = waiting_runs(ctx)
+
+      build = claim!(ctx, @walk)
+      first_session!(ctx, build)
+      pushed!(ctx, build, documents(build)["write_place"]["ref"], String.duplicate("e", 40))
+      verdict!(ctx, build, %{"verdict" => "passed"})
+      assert next!(ctx, build, ended(1)) == %{"next" => "end"}
+      end_run!(ctx, build)
+
+      assert [%DispatchRun{stage_id: @verify}, %DispatchRun{list_entry_id: @checks}] =
+               waiting_runs(ctx)
+    end
+
+    test "from Build's run that met the conflict: its waiting run ends, and one new run waits",
+         ctx do
+      ctx = ctx |> with_shape() |> at_build!()
+      [met, again] = conflict!(ctx)
+      run = claim!(ctx, @walk)
+      sent_back!(ctx, run)
+
+      assert %DispatchRun{state: :ended, end_cause: :superseded} = Repo.get!(DispatchRun, again)
+      assert [%DispatchRun{id: id, stage_id: @build}] = waiting_runs(ctx)
+      assert id not in [met, again]
+
+      assert page_text(ctx, "#work-item-tab-wait-h", @build) ==
+               "Build is queued again, sent back by Resolve conflicts."
+
+      # The page of the run that sent it back says so too, from the stage it was at.
+      %Run{number: number} = Repo.get!(Run, run.id)
+      path = ~p"/#{ctx.scope.organisation}/#{ctx.scope.workspace}/runs/#{number}"
+      assert text_at(ctx, "#run-sent-back", path) =~ ~r/^Sent back to Build\. .*#{@reason}/
+
+      build = claim!(ctx, @walk)
+      assert [%{"version" => %{"id" => version}}] = returns(ctx, build)
+      assert %{"stage_id" => @resolve_stage} = indexed(ctx, build, version)
+    end
+
+    test "from Verify that waits for a person: its question closes, and processes can start",
+         ctx do
+      ctx = at_verify!(Map.put(ctx, :stop, :running))
+      assert_question_closes!(ctx, @verify)
+    end
+
+    test "a question of Verify's return limit that closes starts no new count of its returns",
+         ctx do
+      stages = ["processes", Access.filter(&(&1["id"] == @deliver)), "stages"]
+      sequence = stages ++ [Access.filter(&(&1["id"] == @verify)), "sequence", Access.at(0)]
+      back = %{"stage" => @build, "limit" => 1}
+      document = update_in(document(), sequence, &Map.put(&1, "return", back))
+      ctx = at_verify!(Map.merge(ctx, %{document: document, stop: :running}))
+
+      # Verify returns the work item once, then asks.
+      changes_requested!(ctx)
+      assert_place(reload(ctx.work_item), @build, :running, 1)
+      pass!(ctx)
+      changes_requested!(ctx)
+      assert [%Escalation{cause: :return_limit}] = open_escalations(ctx)
+
+      event!(ctx, "change.conflicted", "open")
+      sent_back!(ctx, claim!(ctx, @walk))
+      assert open_escalations(ctx) == []
+      pass!(ctx)
+      changes_requested!(ctx)
+      assert [%Escalation{cause: :return_limit}] = open_escalations(ctx)
+    end
+
+    test "from Build that waits for a person: its question closes, and processes can start",
+         ctx do
+      ctx = at_build!(ctx)
+      change_request!(ctx)
+      assert_question_closes!(ctx, @build)
+    end
+
+    test "Build and Resolve conflicts that go back and forth ask at the chain limit", ctx do
+      ctx = at_build!(ctx)
+
+      ids =
+        for _start <- 1..5 do
+          conflict!(ctx)
+          sent_back!(ctx, claim!(ctx, @walk))
+          assert_place(reload(ctx.work_item), @build, :running, 1)
+          assert [%{"version" => %{"id" => id}}] = listed(ctx)
+          id
+        end
+
+      # The newest verdict replaced the one before it.
+      assert ids == Enum.uniq(ids)
+
+      conflict!(ctx)
+      sent_back!(ctx, claim!(ctx, @walk))
+      assert_place(reload(ctx.work_item), @build, :escalated, 1)
+
+      # Continue sends it back, and counts from 0.
+      {:ok, _work_item} =
+        Stages.resolve_escalation(ctx.scope, reload(ctx.work_item), :another_round, nil,
+          expect_stage: @build
+        )
+
+      assert_place(reload(ctx.work_item), @build, :running, 1)
+      assert [%DispatchRun{stage_id: @build, list_entry_id: nil}] = waiting_runs(ctx)
+      assert [_newest] = listed(ctx)
+      conflict!(ctx)
+      sent_back!(ctx, claim!(ctx, @walk))
+      assert_place(reload(ctx.work_item), @build, :running, 1)
+    end
+
+    test "before Build it moves nothing: the gate waits on, and the finding goes to nobody",
+         ctx do
+      ctx = ctx |> with_shape() |> taken_in!()
+      assert pass!(ctx)
+      assert_place(reload(ctx.work_item), @shape, :at_gate, 1)
+      change_request!(ctx)
+      event!(ctx, "change.conflicted", "open")
+      run = claim!(ctx, @walk)
+      sent_back!(ctx, run)
+
+      assert_place(reload(ctx.work_item), @shape, :at_gate, 1)
+      assert Enum.all?(runs(ctx.work_item), &(&1.state == :ended))
+      assert %DispatchRun{returned_to: nil} = Repo.get!(DispatchRun, run.dispatch_run_id)
+      assert %Fact{handled_at: %DateTime{}} = fact("change.conflicted")
+      assert length(sessions(run)) == 1
+
+      {:ok, _work_item} =
+        Stages.approve(ctx.scope, reload(ctx.work_item), nil, expect_stage: @shape)
+
+      assert_place(reload(ctx.work_item), @build, :running, 1)
+      assert listed(ctx) == []
+    end
+
+    test "Analyze feedback's then moves a work item that is before Build nowhere either", ctx do
+      ctx = ctx |> with_shape() |> at_verify!()
+      {:ok, _work_item} = note!(ctx, @verify, "Show both gift cards on the receipt.")
+      run = claim!(ctx, @walk)
+      first_session!(ctx, run)
+
+      # A member moves the work item back to Shape while the run goes on.
+      {:ok, _work_item} =
+        Stages.move(ctx.scope, reload(ctx.work_item), @shape, nil, expect_stage: @verify)
+
+      verdict!(ctx, run, %{"verdict" => "changes-requested"})
+      assert next!(ctx, run, ended(1)) == %{"next" => "end"}
+      end_run!(ctx, run)
+      assert_place(reload(ctx.work_item), @shape, :running, 1)
+      assert [%DispatchRun{stage_id: @shape}] = waiting_runs(ctx)
+    end
+
+    test "Analyze feedback's then goes back to Build as before, and Build lists no verdict",
+         ctx do
+      ctx = at_verify!(ctx)
+      {:ok, _work_item} = note!(ctx, @verify, "Show both gift cards on the receipt.")
+      run = claim!(ctx, @walk)
+      first_session!(ctx, run)
+      verdict!(ctx, run, %{"verdict" => "changes-requested"})
+      assert next!(ctx, run, ended(1)) == %{"next" => "end"}
+      end_run!(ctx, run)
+      assert_place(reload(ctx.work_item), @build, :running, 1)
+      assert listed(ctx) == []
+    end
+
+    # The run of the stage `stage_id` asks a person, and Resolve conflicts then sends the work
+    # item back to Build.
+    defp assert_question_closes!(ctx, stage_id) do
+      escalate!(ctx, claim!(ctx, @walk))
+      assert_place(reload(ctx.work_item), stage_id, :escalated, 1)
+      assert [%Escalation{}] = open_escalations(ctx)
+      event!(ctx, "change.conflicted", "open")
+      sent_back!(ctx, claim!(ctx, @walk))
+
+      assert_place(reload(ctx.work_item), @build, :running, 1)
+      assert [%DispatchRun{stage_id: @build, list_entry_id: nil}] = waiting_runs(ctx)
+      assert open_escalations(ctx) == []
+      starts = for %{id: id} <- Stages.member_starts(reload(ctx.work_item)), do: id
+      assert starts == [@conflicts, @feedback, @checks]
+    end
+
+    defp open_escalations(ctx),
+      do:
+        Repo.all(
+          from e in Escalation,
+            where: e.work_item_id == ^ctx.work_item.id and is_nil(e.resolved_at)
+        )
+
+    # The waiting run of Verify ends `changes-requested`.
+    defp changes_requested!(ctx) do
+      run = claim!(ctx, @walk)
+      first_session!(ctx, run)
+      points = [%{"text" => "The total is wrong.", "action" => "run_again"}]
+      verdict!(ctx, run, %{"verdict" => "changes-requested", "points" => points})
+      assert next!(ctx, run, ended(1)) == %{"next" => "end"}
+      end_run!(ctx, run)
+    end
+
+    # The run asks a person in its first session, and ends.
+    defp escalate!(ctx, run) do
+      first_session!(ctx, run)
+      points = [%{"text" => "Which total is right?", "action" => "run_again"}]
+      verdict!(ctx, run, %{"verdict" => "escalate", "points" => points})
+      assert next!(ctx, run, ended(1)) == %{"next" => "end"}
+      end_run!(ctx, run)
+    end
+
+    # Build's run meets a conflict as it merges the base: it runs no session, and a run of
+    # Resolve conflicts and one of Build wait. The ids of Build's two newest runs.
+    defp conflict!(ctx) do
+      build = claim!(ctx, @walk)
+      assert next!(ctx, build, merge("conflicted")) == %{"next" => "end"}
+      end_run!(ctx, build)
+      assert length(waiting_runs(ctx)) == 2
+      ctx.work_item |> stage_runs(@build) |> Enum.take(-2)
+    end
+
+    # The run of Resolve conflicts pushes the merge, with the base's side where the work item
+    # no longer fits, and ends `changes-requested` with a `go_back` point.
+    defp sent_back!(ctx, run) do
+      assert %{"process" => %{"id" => @conflicts}} = documents(run)
+      assert %{"workflow" => "resolve-conflicts"} = next!(ctx, run, merge("conflicted"))
+      pushed!(ctx, run, documents(run)["write_place"]["ref"], @merged)
+      points = [%{"text" => @reason, "action" => "go_back"}]
+      verdict!(ctx, run, %{"verdict" => "changes-requested", "points" => points})
+      merged = Map.merge(ended(1), %{"draft_version" => @merged, "base_version" => @base})
+      assert next!(ctx, run, merged) == %{"next" => "end"}
+      end_run!(ctx, run)
+    end
+
+    defp waiting_runs(ctx), do: Enum.filter(runs(ctx.work_item), &(&1.state == :waiting))
+
+    defp sessions(run),
+      do:
+        Repo.all(
+          from s in Session, where: s.dispatch_run_id == ^run.dispatch_run_id and s.sequence >= 1
+        )
+
+    # The verdicts that returned the work item, as the run reads them with its work item.
+    defp returns(ctx, run) do
+      inputs = json_response(read!(ctx, run, "/work-item"), 200)["inputs"]
+      Enum.filter(inputs, &(&1["from"] == "return"))
+    end
+
+    # The same, as the next run of the work item's stage will read them.
+    defp listed(ctx) do
+      for %{from: :return, type: type, version: %{id: id}} <- Stages.inputs(ctx.work_item),
+          do: %{"type" => type, "version" => %{"id" => id}}
+    end
+
+    # The version `id` of the verdict as the run reads it in the artifact index.
+    defp indexed(ctx, run, id) do
+      index = json_response(read!(ctx, run, "/artifacts"), 200)
+
+      Enum.find_value(index["artifacts"], fn %{"type" => type, "versions" => versions} ->
+        if type == "verdict", do: Enum.find(versions, &(&1["id"] == id))
+      end)
+    end
+
+    # The text of `selector` on the tab of the stage `stage_id`.
+    defp page_text(%{scope: scope, work_item: work_item} = ctx, selector, stage_id) do
+      path =
+        ~p"/#{scope.organisation}/#{scope.workspace}/work/#{work_item.number}/stages/#{stage_id}"
+
+      text_at(ctx, selector, path)
+    end
+
+    # The text of `selector` on the page at `path`.
+    defp text_at(ctx, selector, path) do
+      {:ok, _view, html} = ctx.conn |> log_in_user(ctx.scope.user) |> live(path)
+
+      html
+      |> LazyHTML.from_document()
+      |> LazyHTML.query(selector)
+      |> LazyHTML.text()
+      |> String.split()
+      |> Enum.join(" ")
+    end
+
+    defp assert_valid(documents) do
+      schema = "https://qory.dev/contracts/run/v1/documents.schema.json"
+
+      roots =
+        case contract_dir() do
+          nil -> [@vendored]
+          dir -> [@vendored, Path.expand("../..", dir)]
+        end
+
+      validator = JSV.build!(%{"$ref" => schema}, resolver: {Resolver, roots}, formats: true)
+      assert {:ok, _documents} = JSV.validate(documents, validator)
+    end
+  end
+
   # A work item whose change is sent and handed over: the adapter lists the change kind
   # `pull-request`, Build's approval sends the first version with `handed_over` false,
   # and Verify's approval moves the work item to Release, which writes the entry again
@@ -852,12 +1244,9 @@ defmodule Apiary.ProcessesEndToEndTest do
 
   ## The way to the gates
 
-  # The file saved, and a work item taken in, whose runs of Build and Verify passed: the
-  # work item is at Verify's gate. Build's run made the first version of the change, pushed
-  # its commit `@draft` and opened the change request `#34` before it ended. Where the context `sends` (case 5),
-  # Build's approval sends that version instead, and the adapter's reply opens `#34`.
-  defp at_verify!(ctx) do
-    %{scope: scope} = ctx
+  # The file saved, and a work item taken in, at the first stage of its process, whose run
+  # waits.
+  defp taken_in!(%{scope: scope} = ctx) do
     {:ok, version} = Processes.save(scope, scope.workspace, ctx[:document] || document())
     delivers!(scope, version)
 
@@ -873,9 +1262,48 @@ defmodule Apiary.ProcessesEndToEndTest do
       })
 
     {:ok, taken} = WorkItems.take_in(scope, ticket.public_id)
-    work_item = Apiary.WorkItemsFixtures.confirmed_target!(taken)
-    ctx = Map.put(ctx, :work_item, work_item)
-    assert_place(work_item, @build, :running, 1)
+    Map.put(ctx, :work_item, Apiary.WorkItemsFixtures.confirmed_target!(taken))
+  end
+
+  # `taken_in!/1`, with Shape passed and approved where the file has it (`with_shape/1`):
+  # Build's first run waits.
+  defp at_build!(ctx) do
+    ctx = taken_in!(ctx)
+
+    if ctx.work_item.stage_id == @shape do
+      pass!(ctx)
+
+      {:ok, _work_item} =
+        Stages.approve(ctx.scope, reload(ctx.work_item), nil, expect_stage: @shape)
+    end
+
+    assert_place(reload(ctx.work_item), @build, :running, 1)
+    ctx
+  end
+
+  # The file with the stage Shape, with a person's gate, before Build.
+  defp with_shape(ctx) do
+    person = %{"kind" => "person", "approvers" => "members"}
+    shape = stage(@shape, "Shape", ["write-specification"], person)
+    stages = ["processes", Access.filter(&(&1["id"] == @deliver)), "stages"]
+    Map.put(ctx, :document, update_in(document(), stages, &[shape | &1]))
+  end
+
+  # The work item's change request `#34`, which a run opened.
+  defp change_request!(ctx),
+    do:
+      Apiary.DeliveryFixtures.change_request_fixture(ctx.work_item,
+        adapter_id: ctx.adapter.id,
+        collection: @collection,
+        external_ref: @ref
+      )
+
+  # A work item whose runs of Build and Verify passed (`at_build!/1`): the
+  # work item is at Verify's gate. Build's run made the first version of the change, pushed
+  # its commit `@draft` and opened the change request `#34` before it ended. Where the context `sends` (case 5),
+  # Build's approval sends that version instead, and the adapter's reply opens `#34`.
+  defp at_verify!(ctx) do
+    %{work_item: work_item} = ctx = at_build!(ctx)
 
     run = claim!(ctx, @walk)
     assert %{"session" => 1, "workflow" => "implement-plan"} = first_session!(ctx, run)
@@ -884,14 +1312,7 @@ defmodule Apiary.ProcessesEndToEndTest do
     first_change = Apiary.Artifacts.newest(work_item, "pull-request", Delivery.name(@collection))
     assert first_change.number == 1
 
-    change_request =
-      unless ctx[:sends],
-        do:
-          Apiary.DeliveryFixtures.change_request_fixture(work_item,
-            adapter_id: ctx.adapter.id,
-            collection: @collection,
-            external_ref: @ref
-          )
+    change_request = unless ctx[:sends], do: change_request!(ctx)
 
     verdict!(ctx, run, %{"verdict" => "passed"})
     assert next!(ctx, run, ended(1)) == %{"next" => "end"}
@@ -944,7 +1365,8 @@ defmodule Apiary.ProcessesEndToEndTest do
 
   # The software factory's file (harness fa823190), with Deliver's stages cut to Build,
   # Verify and Release and no `start_stage`, one workflow a stage, no stage's inputs, and
-  # of the outputs only Build's `pull-request`.
+  # of the outputs only Build's `pull-request`. Resolve conflicts has the `then` that the
+  # harness gave it later.
   defp document do
     person = %{"kind" => "person", "approvers" => "members"}
     none = %{"kind" => "none"}
@@ -973,7 +1395,8 @@ defmodule Apiary.ProcessesEndToEndTest do
           "name" => "Resolve conflicts",
           "start" => %{"event" => "change.conflicted", "member" => true},
           "round_limit" => 2,
-          "stages" => [stage("st_7j81k6kkdz", "Resolve conflicts", ["resolve-conflicts"], none)]
+          "stages" => [stage(@resolve_stage, "Resolve conflicts", ["resolve-conflicts"], none)],
+          "then" => %{"changes-requested" => %{"process" => @deliver, "stage" => @build}}
         },
         %{
           "id" => @feedback,

@@ -417,18 +417,20 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   end
 
   @doc false
-  # sent_back/4 is why `stage` runs again after a later stage returned the work item `row`
-  # to it (`Apiary.Stages.sent_back/1`), for its tab: `stage`, the name of the stage that
-  # did, or of each, and `reasons`. nil where it does not run, for no such return, and once
-  # a member's comments started a run of it after the return: `runs`, the tab's.
+  # sent_back/4 is why `stage` runs again after a later stage, or another process beside the
+  # stage, returned the work item `row` to it (`Apiary.Stages.sent_back/1`), for its tab:
+  # `stage`, the name of the stage that did, or of each, and `reasons`. nil where it does not
+  # run, for no such return, and once a member's comments started a run of it after the
+  # return: `runs`, the tab's.
   @spec sent_back(map | nil, map | nil, struct, [map]) ::
           %{stage: String.t(), reasons: [map]} | nil
-  def sent_back(%{state: :running, stage: %{id: id}} = flow, %{id: id}, row, runs) do
-    with true <- Enum.any?(take_in_runs(flow, row), &match?(%{to: ^id}, &1.returned)),
-         %{from: from, reasons: reasons, attempt: attempt} <- Stages.sent_back(row),
+  def sent_back(%{state: :running, stage: %{id: id}}, %{id: id}, row, runs) do
+    with %{from: from, reasons: reasons, attempt: attempt} <- Stages.sent_back(row),
          false <-
            Enum.any?(runs, &(&1[:sent] == true and is_nil(&1[:process]) and &1.attempt > attempt)),
-         [_ | _] = names <- for(id <- from, s <- flow.stages, s.id == id, do: s.name) do
+         version = Processes.version_for(row),
+         [_ | _] = names <-
+           for(id <- from, %{"name" => name} <- [Processes.stage(version, id)], do: name) do
       %{stage: SourceComponents.joined(names, :and), reasons: reasons}
     else
       _none -> nil

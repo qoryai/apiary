@@ -233,9 +233,17 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
     versions = Enum.flat_map(entries, &(get(&1, :versions) || []))
     approvals = Enum.flat_map(versions, &(get(&1, :approvals) || []))
 
+    verdicts =
+      for entry <- entries, get(entry, :type) == "verdict", do: get(entry, :versions) || []
+
     context = %{
       names: names(Enum.map(versions ++ approvals, &get(&1, :user_id))),
-      runs: run_ids(Enum.map(versions, &get(&1, :run_id)))
+      runs: run_ids(Enum.map(versions, &get(&1, :run_id))),
+      # A run of a process's start stores its versions in the work item's stage, but its
+      # verdict is of the stage of its process.
+      stages:
+        for(version <- Enum.concat(verdicts), id = get(version, :run_id), uniq: true, do: id)
+        |> Boundary.verdict_stages()
     }
 
     object([
@@ -252,7 +260,8 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
       {"approved_version", get(entry, :run_version)},
       {"newest_version", newest_number(get(entry, :versions) || [])},
       {"changed_after_approval", get(entry, :changed_after_approval) == true},
-      {"versions", Enum.map(get(entry, :versions) || [], &index_version(&1, context))}
+      {"versions",
+       Enum.map(get(entry, :versions) || [], &index_version(&1, get(entry, :type), context))}
     ])
   end
 
@@ -265,14 +274,20 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
     |> Enum.max(fn -> nil end)
   end
 
-  defp index_version(version, context) do
+  defp index_version(version, type, context) do
+    stage_id = get(version, :stage_id)
+
     object([
       {"id", version_id(version)},
       {"number", get(version, :number)},
       {"writer", writer(version, context)},
       {"cancelled", get(version, :cancelled) == true},
       {"withdrawn", get(version, :withdrawn) == true},
-      {"stage_id", get(version, :stage_id)},
+      {"stage_id",
+       if(type == "verdict",
+         do: Map.get(context.stages, get(version, :run_id), stage_id),
+         else: stage_id
+       )},
       {"note", get(version, :note)},
       {"decision", get(version, :decision)},
       {"decision_at", time(get(version, :decision_at))},
