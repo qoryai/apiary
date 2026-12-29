@@ -8,7 +8,7 @@ defmodule ApiaryWeb.WorkItemLive.TakeInStartTest do
   import Ecto.Query
   import Phoenix.LiveViewTest
   import Apiary.DeliveryFixtures
-  import Apiary.StagesFixtures, only: [starts_fixture: 3, start_id: 1]
+  import Apiary.StagesFixtures, only: [end_run!: 2, starts_fixture: 3, start_id: 1]
   import Apiary.WorkItemsFixtures
 
   alias Apiary.{Processes, Repo, Stages, WorkItems}
@@ -121,6 +121,20 @@ defmodule ApiaryWeb.WorkItemLive.TakeInStartTest do
 
     assert html =~ ~r{<h2 id="work-item-start-h">\s*Analyze feedback\s*</h2>}
     refute html =~ "triage-review"
+  end
+
+  test "the Thread names the start run by its workflow, in no stage and after a stage", ctx do
+    work_item = started!(ctx)
+    end_run!(work_item, nil)
+
+    {:ok, view, _html} = live(ctx.conn, page(ctx.scope, work_item.number, "/thread"))
+    assert has_element?(view, "[id^='work-item-thread-ev-']", "triage-review started")
+    refute has_element?(view, "[id^='work-item-thread-ev-']", "Explore")
+
+    {:ok, _placed} = Stages.start_at(ctx.scope, work_item, @check)
+    {:ok, view, _html} = live(ctx.conn, page(ctx.scope, work_item.number, "/thread"))
+    assert has_element?(view, "[id^='work-item-thread-ev-']", "triage-review started")
+    refute has_element?(view, "[id^='work-item-thread-ev-']", "Explore")
   end
 
   describe "while its start run is queued" do

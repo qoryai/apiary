@@ -6121,6 +6121,41 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
                "Proposal v1, as approved, is what the next stages work to."
     end
 
+    test "the Thread's approval names the first stage that the track does not skip", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = at_verify_gate!(scope)
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/thread"))
+
+      assert has_element?(
+               view,
+               "[id^='work-item-thread-ev-']",
+               "You approved the proposal. Ready for Build"
+             )
+    end
+
+    test "the stage after Explore has that line under any name", %{conn: conn, scope: scope} do
+      work_item = at_verify_gate!(scope)
+      version = Processes.current(scope.workspace)
+
+      stages =
+        Enum.map(version.document["stages"], fn
+          %{"id" => @shape} = stage -> %{stage | "name" => "Check"}
+          stage -> stage
+        end)
+
+      version
+      |> Ecto.Changeset.change(document: %{version.document | "stages" => stages})
+      |> Repo.update!()
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @shape))
+
+      assert has_element?(view, "#work-item-tab-passed-over-h", "Check did not run")
+      assert has_element?(view, "#work-item-tab-passed-over-proposal", "proposal v1")
+    end
+
     test "Shape's tab has no such line where Explore's approval lists no proposal version", %{
       conn: conn,
       scope: scope

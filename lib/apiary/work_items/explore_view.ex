@@ -162,8 +162,10 @@ defmodule Apiary.WorkItems.ExploreView do
   # another stage. Where it gave no result, it ends as `:asked` where it wrote questions,
   # and with no entry where it pushed a version of an output: its outputs are its result.
   #
-  # `run` is `%{id, workspace_id, stage_id, attempt, of}`, `stage_id` the stage it ran at,
-  # nil for none. A run that has not ended, or reads as running, has no entry at its end.
+  # `run` is `%{id, workspace_id, stage_id, stage_name, attempt, of}`, `stage_id` the stage
+  # it ran at, nil for none, and `stage_name` that stage's name in the run's process
+  # version, the workflow's name for a start run (`Apiary.Stages.start_run/3`), nil for a
+  # run with neither. A run that has not ended, or reads as running, has no entry at its end.
   #
   # Who owned the work item in a take in is its owner for the current take in; for an
   # earlier one, the owner the next take in found (its `:taken_in` event's `before`). A
@@ -175,11 +177,12 @@ defmodule Apiary.WorkItems.ExploreView do
 
   import Ecto.Query, only: [from: 2]
 
-  alias Apiary.Repo
+  alias Apiary.{Processes, Repo}
   alias Apiary.Artifacts.{Artifact, ArtifactFile, Version}
   alias Apiary.Dispatches.{DispatchRun, Pause}
   alias Apiary.Harnesses.{RunHarness, WorkflowGap}
   alias Apiary.Nodes.Node
+  alias Apiary.Organisations.Workspace
   alias Apiary.Runs.{ReadNeeds, WriteNeeds}
   alias Apiary.Explore.{Given, Questions, ReviewComments}
   alias Apiary.Stages.{StopCause, Withdrawals}
@@ -1532,6 +1535,7 @@ defmodule Apiary.WorkItems.ExploreView do
       work_item
       |> context(steps, events, waiting)
       |> Map.put(:explore_id, Apiary.Stages.explore_stage_id(work_item))
+      |> Map.put(:stage_names, stage_names(work_item, Enum.map(steps, & &1.dispatch_run)))
 
     ctx =
       Map.put(
@@ -1549,6 +1553,39 @@ defmodule Apiary.WorkItems.ExploreView do
     |> Enum.with_index()
     |> Enum.sort_by(fn {entry, index} -> {DateTime.to_unix(entry.at, :microsecond), index} end)
     |> Enum.map(&elem(&1, 0))
+  end
+
+  # The name of what each run of `runs` ran, by the run's id (`stage_name` of an entry's
+  # run): one read of their versions, and of the workflows' names where one is a start run.
+  defp stage_names(work_item, runs) do
+    if Apiary.Stages.on?() do
+      ids = for %{process_version_id: id, stage_id: s} <- runs, id, s, uniq: true, do: id
+
+      versions =
+        if ids == [],
+          do: %{},
+          else: Map.new(Repo.all(from v in Processes.Version, where: v.id in ^ids), &{&1.id, &1})
+
+      workflows =
+        if Enum.any?(runs, &Apiary.Stages.start_run?/1),
+          do: Apiary.Stages.workflow_names(Repo.get!(Workspace, work_item.workspace_id)),
+          else: %{}
+
+      for run <- runs, into: %{}, do: {run.id, stage_name(run, versions, workflows)}
+    else
+      %{}
+    end
+  end
+
+  defp stage_name(%{stage_id: nil, workflow: workflow} = run, _versions, workflows) do
+    if Apiary.Stages.start_run?(run) and is_binary(workflow),
+      do: Apiary.Stages.workflow_name(workflows, workflow)
+  end
+
+  defp stage_name(run, versions, _workflows) do
+    version = versions[run.process_version_id]
+    stage = version && Processes.run_stage(version, run.stage_id)
+    stage && stage["name"]
   end
 
   defp event_entries(work_item, events, by_run, ctx, owners) do
@@ -1594,7 +1631,7 @@ defmodule Apiary.WorkItems.ExploreView do
       kind: :answered,
       at: event.at,
       actor_id: event.actor_id,
-      run: run_ref(Map.get(by_run, key), key),
+      run: run_ref(Map.get(by_run, key), key, ctx),
       questions:
         for {%{kind: :answer} = answer, position} <- Enum.with_index(given, 1) do
           %{
@@ -1617,14 +1654,14 @@ defmodule Apiary.WorkItems.ExploreView do
     }
   end
 
-  defp event_entry(:explore_again, event, by_run, _ctx) do
+  defp event_entry(:explore_again, event, by_run, ctx) do
     key = {event.data["take_in"], event.data["attempt"]}
 
     %{
       kind: :explore_again,
       at: event.at,
       actor_id: event.actor_id,
-      run: run_ref(Map.get(by_run, key), key)
+      run: run_ref(Map.get(by_run, key), key, ctx)
     }
   end
 
@@ -1654,7 +1691,7 @@ defmodule Apiary.WorkItems.ExploreView do
   defp event_entry(_kind, _event, _by_run, _ctx), do: nil
 
   defp run_entries(step, by_run, ctx, owners) do
-    run = run_ref(step, {step.take_in, step.attempt})
+    run = run_ref(step, {step.take_in, step.attempt}, ctx)
 
     started =
       case Explore.started_at(step) do
@@ -1811,16 +1848,25 @@ defmodule Apiary.WorkItems.ExploreView do
     end
   end
 
-  defp run_ref(%{run: run, dispatch_run: dispatch_run, attempt: attempt, of: of}, _key),
+  defp run_ref(%{run: run, dispatch_run: dispatch_run, attempt: attempt, of: of}, _key, ctx),
     do: %{
       id: run && run.public_id,
       number: run && run.number,
       workspace_id: dispatch_run.workspace_id,
       stage_id: dispatch_run.stage_id,
+      stage_name: ctx.stage_names[dispatch_run.id],
       attempt: attempt,
       of: of
     }
 
-  defp run_ref(nil, {_take_in, attempt}),
-    do: %{id: nil, number: nil, workspace_id: nil, stage_id: nil, attempt: attempt, of: nil}
+  defp run_ref(nil, {_take_in, attempt}, _ctx),
+    do: %{
+      id: nil,
+      number: nil,
+      workspace_id: nil,
+      stage_id: nil,
+      stage_name: nil,
+      attempt: attempt,
+      of: nil
+    }
 end

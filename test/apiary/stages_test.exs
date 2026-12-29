@@ -567,7 +567,7 @@ defmodule Apiary.StagesTest do
       ticket = backlog_ticket_fixture(scope)
 
       assert Stages.take_in_starts(scope.workspace, ticket.public_id) ==
-               {:run, "explore-a-ticket"}
+               {:run, "explore-a-ticket", "Explore"}
 
       save!(scope, [
         explore_stage(%{"inputs" => [%{"type" => "acceptance-criteria", "required" => true}]})
@@ -833,7 +833,7 @@ defmodule Apiary.StagesTest do
              ] = Stages.runs(work_item)
 
       assert Map.keys(run) |> Enum.sort() ==
-               ~w(attempt continues dispatch_run_id end_cause ended_at exit_state id loop_entry of paused process_version_id proposal queued_at returned round stage_entry stage_id stage_session started_at status stopped stored_verdict take_in verdict waits workflow)a
+               ~w(attempt continues dispatch_run_id end_cause ended_at exit_state id loop_entry of paused process_version_id proposal queued_at returned round stage_entry stage_id stage_session started_at status stopped stored_verdict take_in verdict waits work_item_process_id workflow)a
 
       public_id = work_item.public_id
       assert_receive {:stage_changed, ^public_id}

@@ -106,7 +106,7 @@ msgstr ""
 
 #: lib/apiary_web/components/spend_dialog.ex
 #, elixir-autogen, elixir-format
-msgid "%{action} starts Explore on %{machine}."
+msgid "%{action} starts %{stage} on %{machine}."
 msgstr ""
 
 #: lib/apiary_web/components/spend_dialog.ex
@@ -158,7 +158,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{attempt} ended with an error, so Explore has no result."
+msgid "%{attempt} ended with an error, so %{stage} has no result."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -180,12 +180,12 @@ msgstr[1] ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{attempt} reached its time limit, so Explore has no result."
+msgid "%{attempt} reached its time limit, so %{stage} has no result."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{attempt} reached its time limit, so Explore has no result. That was attempt %{number} of %{of}, the last attempt of this take in."
+msgid "%{attempt} reached its time limit, so %{stage} has no result. That was attempt %{number} of %{of}, the last attempt of this take in."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -195,27 +195,22 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{attempt} stopped before its agent started, so Explore has no result"
+msgid "%{attempt} stopped before its agent started, so %{stage} has no result."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{attempt} stopped before its agent started, so Explore has no result."
+msgid "%{attempt} stopped before its agent started, so %{stage} has no result. That was attempt %{number} of %{of}, the last attempt of this take in."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{attempt} stopped before its agent started, so Explore has no result. That was attempt %{number} of %{of}, the last attempt of this take in."
+msgid "%{attempt} stopped reporting before it ended, so %{stage} has no result."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{attempt} stopped reporting before it ended, so Explore has no result."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{attempt} was cancelled before it ended, so Explore has no result."
+msgid "%{attempt} was cancelled before it ended, so %{stage} has no result."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -225,22 +220,17 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{attempt} was lost when its machine stopped responding, so Explore has no result"
+msgid "%{attempt} was lost when its machine stopped responding, so %{stage} has no result."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{attempt} was lost when its machine stopped responding, so Explore has no result."
+msgid "%{attempt} was lost when its machine stopped responding, so %{stage} has no result. That was attempt %{number} of %{of}, the last attempt of this take in."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{attempt} was lost when its machine stopped responding, so Explore has no result. That was attempt %{number} of %{of}, the last attempt of this take in."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{attempt} wrote a result that is too large or not in Explore's form, so Explore has no result."
+msgid "%{attempt} wrote a result that is too large or not in %{stage}'s form, so %{stage} has no result."
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/stage_components.ex
@@ -358,32 +348,32 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{contact_support}. Explore did not start: %{adapter} has no call address."
+msgid "%{contact_support}. %{stage} did not start: %{adapter} has no call address."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{contact_support}. Explore did not start: Qory Apiary does not call the call address of %{adapter}."
+msgid "%{contact_support}. %{stage} did not start: Qory Apiary does not call the call address of %{adapter}."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{contact_support}. Explore did not start: the call to %{adapter} for %{what} did not reach it."
+msgid "%{contact_support}. %{stage} did not start: the call to %{adapter} for %{what} did not reach it."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{contact_support}. Explore did not start: the call to %{adapter} for %{what} returned the error %{code}."
+msgid "%{contact_support}. %{stage} did not start: the call to %{adapter} for %{what} returned the error %{code}."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{contact_support}. Explore did not start: the call to %{adapter} for %{what} timed out."
+msgid "%{contact_support}. %{stage} did not start: the call to %{adapter} for %{what} timed out."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{contact_support}. Explore did not start: the response of %{adapter} failed its signature check or format check, or was over 1 MiB."
+msgid "%{contact_support}. %{stage} did not start: the response of %{adapter} failed its signature check or format check, or was over 1 MiB."
 msgstr ""
 
 #: lib/apiary_web/components/node_components.ex
@@ -601,7 +591,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{first} and %{second} sign in to the same host. Give each its own paths, or remove one, on the Secrets and variables page, then run Explore again."
+msgid "%{first} and %{second} sign in to the same host. Give each its own paths, or remove one, on the Secrets and variables page, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary_web/components/harness_update_components.ex
@@ -1258,12 +1248,17 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{name} approved the proposal %{when}. Shape is the plan and its acceptance criteria."
+msgid "%{name} approved the proposal"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{name} approved the proposal. Ready for Shape"
+msgid "%{name} approved the proposal %{when}."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{name} approved the proposal. Ready for %{stage}"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -1323,7 +1318,12 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{name} changed the proposal and approved it. Ready for Shape"
+msgid "%{name} changed the proposal and approved it"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{name} changed the proposal and approved it. Ready for %{stage}"
 msgstr ""
 
 #: lib/apiary_web/components/backlog_components.ex
@@ -1576,7 +1576,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{name} ran Explore again"
+msgid "%{name} ran %{stage} again"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -1627,22 +1627,22 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{name} took this in %{when}. Until Explore starts, you can undo the take in."
+msgid "%{name} took this in %{when}. Until %{stage} starts, you can undo the take in."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{name} took this in %{when}. Until Explore starts, you can undo the take in. %{integration} is no longer connected, so the label and the comment that Qory Apiary added stay on the %{item}."
+msgid "%{name} took this in %{when}. Until %{stage} starts, you can undo the take in. %{integration} is no longer connected, so the label and the comment that Qory Apiary added stay on the %{item}."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{name} took this in %{when}. Until Explore starts, you can undo the take in: Qory Apiary removes its label from the %{item}, and the comment by %{name} stays."
+msgid "%{name} took this in %{when}. Until %{stage} starts, you can undo the take in: Qory Apiary removes its label from the %{item}, and the comment by %{name} stays."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{name} took this in %{when}. Until Explore starts, you can undo the take in: Qory Apiary removes its label from the %{item}."
+msgid "%{name} took this in %{when}. Until %{stage} starts, you can undo the take in: Qory Apiary removes its label from the %{item}."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -1652,7 +1652,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{name} took this in again %{when}. Until Explore starts, you can undo the take in: the work item goes back to closed, and Qory Apiary changes nothing on the %{item}."
+msgid "%{name} took this in again %{when}. Until %{stage} starts, you can undo the take in: the work item goes back to closed, and Qory Apiary changes nothing on the %{item}."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -1687,7 +1687,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{name} undid the take in %{when}, before Explore started."
+msgid "%{name} undid the take in %{when}, before %{stage} started."
 msgstr ""
 
 #: lib/apiary_web/components/backlog_components.ex
@@ -1697,7 +1697,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{name} undid the take in, before Explore started"
+msgid "%{name} undid the take in, before %{stage} started"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -3340,7 +3340,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{secret} signs in to the same host as %{other}. Change %{secret}'s hosts or paths on the Secrets and variables page, then run Explore again."
+msgid "%{secret} signs in to the same host as %{other}. Change %{secret}'s hosts or paths on the Secrets and variables page, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary_web/components/artifact_components.ex
@@ -3425,6 +3425,11 @@ msgstr ""
 msgid "%{stack} · %{harness} · %{version}"
 msgstr ""
 
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} again by %{name}"
+msgstr ""
+
 #: lib/apiary_web/live/work_item_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "%{stage} counts as passed, and this problem stays open."
@@ -3439,6 +3444,16 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
+msgid "%{stage} did not start."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} did not start: its machine could not start it."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
 msgid "%{stage} does not run on %{track}."
 msgstr ""
 
@@ -3449,7 +3464,63 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
+msgid "%{stage} ended with an error."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} ended without a result"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} ended without a result."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} failed"
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} failed after it wrote proposal version %{version}."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} has no new result. The proposal below is from an earlier attempt."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} has no new result. There is nothing to show or approve."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} has too many secrets with hosts. Remove some on the Secrets and variables page."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} is queued"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
 msgid "%{stage} is queued again, sent back by %{from}."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} is queued again, with %{name}'s answers."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} is queued again, with the answers of this take in."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -3483,7 +3554,22 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
+msgid "%{stage} is running"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
 msgid "%{stage} is running again, sent back by %{from}."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} is running again, with the answers of %{name}."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} is running again, with the answers of this take in."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -3527,9 +3613,49 @@ msgstr ""
 msgid "%{stage} needs %{type} as an input, and no stage before %{stage} lists it as an output."
 msgstr ""
 
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} needs a wall, and the machine has none. Ask the admin of your machines to set a wall in forager.yaml, then run %{stage} again."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} needs a wall, and the machine has none. Contact support."
+msgstr ""
+
 #: lib/apiary/findings.ex
 #, elixir-autogen, elixir-format
 msgid "%{stage} passes only when none is open."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} reached its time limit"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} reached its time limit."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} reads the %{item} and the answers of %{name}, and writes a proposal."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} reads the %{item} and the answers of this take in, and writes a proposal."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} reads the %{item} and writes a proposal."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} reads the %{item} and your answers, and writes a proposal."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -3608,6 +3734,21 @@ msgid_plural "%{stage} starts when a machine is free. The agent reads the %{item
 msgstr[0] ""
 msgstr[1] ""
 
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} starts when a machine is free. The agent reads the %{item}, the newest proposal and the questions with their answers."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} starts when a machine is free. The agent reads the %{item}, then writes a proposal and questions."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} starts when a machine is free. The agent writes a reply to the line."
+msgstr ""
+
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
 msgid "%{stage} stopped after session %{n}: session %{next} did not start."
@@ -3616,6 +3757,21 @@ msgstr ""
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
 msgid "%{stage} stopped after the session %{session}: the next session did not start."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} stopped partway."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} stopped reporting"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} stopped reporting."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -3628,6 +3784,13 @@ msgstr ""
 msgid "%{stage} stopped: the output %{name} does not meet its output type."
 msgstr ""
 
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} used its %{of} attempt"
+msgid_plural "%{stage} used its %{of} attempts"
+msgstr[0] ""
+msgstr[1] ""
+
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
 msgid "%{stage} uses the type %{type}, which this workspace does not have."
@@ -3638,6 +3801,7 @@ msgstr ""
 msgid "%{stage} waits and starts no run: the harness does not list %{workflow}."
 msgstr ""
 
+#: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/work_item_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "%{stage} waits for a machine."
@@ -3650,10 +3814,45 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
+msgid "%{stage} was cancelled"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} was cancelled."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
 msgid "%{stage} wrote 1 question, after %{duration}"
 msgid_plural "%{stage} wrote %{number} questions, after %{duration}"
 msgstr[0] ""
 msgstr[1] ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} wrote a proposal, after %{duration}"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} wrote a proposal, after %{duration}. %{name} approves next"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} wrote a proposal, after %{duration}. %{name} or %{other} approves next"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} wrote a proposal, after %{duration}. One of %{number} approvers approves next"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} wrote a proposal, after %{duration}. You approve next"
+msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
@@ -3670,6 +3869,21 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{stage} · round %{round}"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage}'s last attempt ended with an error. The proposal below is from an earlier attempt."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage}'s last attempt ended with an error. There is nothing to show or approve."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage}'s result is too large or not in %{stage}'s form."
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/workflow.ex
@@ -5381,7 +5595,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Add a harness file to the target, or set a harness in the workspace's settings, then run Explore again. Explore found neither."
+msgid "Add a harness file to the target, or set a harness in the workspace's settings, then run %{stage} again. %{stage} found neither."
 msgstr ""
 
 #: lib/apiary_web/components/policy_components.ex
@@ -5436,11 +5650,6 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Add a model key in Organisation settings › Model provider keys. %{stage} had no model key to start with. That was attempt %{number} of %{of}, the last attempt of this take in."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Add a model key in Organisation settings › Model provider keys. Explore had no model key to start with."
 msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
@@ -6681,7 +6890,7 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Ask an owner or admin of %{workspace} to correct the harness source addresses, then run Explore again."
+msgid "Ask an owner or admin of %{workspace} to correct the harness source addresses, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -6691,7 +6900,7 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Ask an owner or admin of %{workspace} to take fewer private harness sources from one system, then run Explore again."
+msgid "Ask an owner or admin of %{workspace} to take fewer private harness sources from one system, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -6701,7 +6910,7 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Ask an owner or admin of %{workspace} to take only one of the nested private harness sources on each system, then run Explore again."
+msgid "Ask an owner or admin of %{workspace} to take only one of the nested private harness sources on each system, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -6711,7 +6920,7 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Ask an owner or admin of %{workspace} to take the private harness sources on each system through one account, then run Explore again."
+msgid "Ask an owner or admin of %{workspace} to take the private harness sources on each system through one account, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -6721,7 +6930,7 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Ask an owner or admin of %{workspace} to write the harness sources in the case the system names them, then run Explore again."
+msgid "Ask an owner or admin of %{workspace} to write the harness sources in the case the system names them, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -6746,7 +6955,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Ask the admin of your machines to choose an image without nested Docker in the target's environment, then run Explore again. %{cause}"
+msgid "Ask the admin of your machines to choose an image without nested Docker in the target's environment, then run %{stage} again. %{cause}"
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -6756,12 +6965,12 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Ask the admin of your machines to set a wall in forager.yaml, then run Explore again. %{cause}"
+msgid "Ask the admin of your machines to set a wall in forager.yaml, then run %{stage} again. %{cause}"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Ask the admin of your machines to set wall.setup to outside in forager.yaml, or remove it, then run Explore again. %{cause}"
+msgid "Ask the admin of your machines to set wall.setup to outside in forager.yaml, or remove it, then run %{stage} again. %{cause}"
 msgstr ""
 
 #: lib/apiary_web/live/provider_live/key.ex
@@ -6771,7 +6980,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Ask the owner of %{source} to assign it to this organisation, then run Explore again. That harness source belongs to another owner, who has not assigned it here."
+msgid "Ask the owner of %{source} to assign it to this organisation, then run %{stage} again. That harness source belongs to another owner, who has not assigned it here."
 msgstr ""
 
 #: lib/apiary_web/components/harness_update_components.ex
@@ -6781,7 +6990,7 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Ask your Qory Apiary admin to update the %{host} integration, then run Explore again."
+msgid "Ask your Qory Apiary admin to update the %{host} integration, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -6791,7 +7000,7 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Ask your Qory Apiary admin to update the integration for this workspace's harness sources, then run Explore again."
+msgid "Ask your Qory Apiary admin to update the integration for this workspace's harness sources, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -6981,11 +7190,6 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Attempt %{attempt} ended with an error, so Explore has no result"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
 msgid "Attempt %{attempt} ended without a result"
 msgstr ""
 
@@ -7006,17 +7210,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Attempt %{attempt} reached its time limit, so Explore has no result"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
 msgid "Attempt %{attempt} stopped reporting before it ended, so %{stage} has no result"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Attempt %{attempt} stopped reporting before it ended, so Explore has no result"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -7026,12 +7220,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Attempt %{attempt} was cancelled before it ended, so Explore has no result"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Attempt %{attempt} wrote a result that is too large or not in Explore's form"
+msgid "Attempt %{attempt} wrote a result that is too large or not in %{stage}'s form"
 msgstr ""
 
 #: lib/apiary_web/components/host_components.ex
@@ -8117,7 +8306,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Check the integration that brings in this target on the organisation's Integrations page, then run Explore again. Explore had no access to its target: the integration no longer reaches it, or the target's path has a character that access rules do not allow."
+msgid "Check the integration that brings in this target on the organisation's Integrations page, then run %{stage} again. %{stage} had no access to its target: the integration no longer reaches it, or the target's path has a character that access rules do not allow."
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/show.ex
@@ -8850,12 +9039,12 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Connect an account that can read %{source} to this organisation, then run Explore again."
+msgid "Connect an account that can read %{source} to this organisation, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Connect an account that can read %{source} to this organisation, then run Explore again. %{source} is a private harness source, and the access assigned to this organisation gives runs no read token for it."
+msgid "Connect an account that can read %{source} to this organisation, then run %{stage} again. %{source} is a private harness source, and the access assigned to this organisation gives runs no read token for it."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -8870,7 +9059,7 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Connect an account that can read the workspace's private harness sources to this organisation, then run Explore again."
+msgid "Connect an account that can read the workspace's private harness sources to this organisation, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -9142,7 +9331,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Correct %{source}, then run Explore again. The source breaks the harness format: %{rule}."
+msgid "Correct %{source}, then run %{stage} again. The source breaks the harness format: %{rule}."
 msgstr ""
 
 #: lib/apiary_web/components/harness_components.ex
@@ -10849,287 +11038,17 @@ msgstr ""
 msgid "Expires"
 msgstr ""
 
+#: lib/apiary_web/components/run_components.ex
+#: lib/apiary_web/components/spend_dialog.ex
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/work_item_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Explore"
 msgstr ""
 
-#: lib/apiary_web/components/run_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore again by %{name}"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore did not start."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore did not start: its machine could not start it."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore ended with an error."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore ended without a result"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore ended without a result."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore failed"
-msgstr ""
-
-#: lib/apiary/stages/stop_cause.ex
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore failed after it wrote proposal version %{version}."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore has no new result. The proposal below is from an earlier attempt."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore has no new result. There is nothing to show or approve."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore has too many secrets with hosts. Remove some on the Secrets and variables page."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore is queued"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore is queued again, with %{name}'s answers."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore is queued again, with the answers of this take in."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore is queued again, with your answers."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore is queued."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore is running"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore is running again, with the answers of %{name}."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore is running again, with the answers of this take in."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore is running again, with your answers."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore is running."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore needs a wall, and the machine has none. Ask the admin of your machines to set a wall in forager.yaml, then run Explore again."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore needs a wall, and the machine has none. Contact support."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore reached its time limit"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore reached its time limit."
-msgstr ""
-
 #: lib/apiary_web/components/work_item_list_components.ex
 #, elixir-autogen, elixir-format
 msgid "Explore reads the %{item}"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore reads the %{item} and the answers of %{name}, and writes a proposal."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore reads the %{item} and the answers of this take in, and writes a proposal."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore reads the %{item} and writes a proposal."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore reads the %{item} and your answers, and writes a proposal."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore started again in attempt %{attempt}"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore started again, with the answers, in attempt %{attempt}"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore started again, with the comments, in attempt %{attempt}"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore started in attempt %{attempt}"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore starts when a machine is free. The agent reads the %{item}, the newest proposal and the questions with their answers."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore starts when a machine is free. The agent reads the %{item}, then writes a proposal and questions."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore starts when a machine is free. The agent writes a reply to the line."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore stopped partway."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore stopped reporting"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore stopped reporting."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore used its %{of} attempt"
-msgid_plural "Explore used its %{of} attempts"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore waits for a machine."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore was cancelled"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore was cancelled."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore wrote 1 question, after %{duration}"
-msgid_plural "Explore wrote %{number} questions, after %{duration}"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore wrote a proposal, after %{duration}"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore wrote a proposal, after %{duration}. %{name} approves next"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore wrote a proposal, after %{duration}. %{name} or %{other} approves next"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore wrote a proposal, after %{duration}. One of %{number} approvers approves next"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore wrote a proposal, after %{duration}. You approve next"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore wrote a reply to 1 comment, after %{duration}"
-msgid_plural "Explore wrote replies to %{number} comments, after %{duration}"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore's last attempt ended with an error. The proposal below is from an earlier attempt."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore's last attempt ended with an error. There is nothing to show or approve."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore's result is too large or not in Explore's form."
 msgstr ""
 
 #: lib/apiary_web/live/policy_live/show.ex
@@ -11540,7 +11459,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Fix the variables in the workspace or its organisation, then run Explore again. One of the run's variables breaks a variable rule."
+msgid "Fix the variables in the workspace or its organisation, then run %{stage} again. One of the run's variables breaks a variable rule."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/machine_types.ex
@@ -14843,7 +14762,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Move %{workflow} to a separate stage in Workspace settings › Workflows, or ask whoever keeps the harness to give it %{other} access, then run Explore again. The harness sets one workflow to an access that cannot share one run with the others."
+msgid "Move %{workflow} to a separate stage in Workspace settings › Workflows, or ask whoever keeps the harness to give it %{other} access, then run %{stage} again. The harness sets one workflow to an access that cannot share one run with the others."
 msgstr ""
 
 #: lib/apiary_web/live/stages_live/words.ex
@@ -14914,7 +14833,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Move one of the workflows to a separate stage in Workspace settings › Workflows, then run Explore again."
+msgid "Move one of the workflows to a separate stage in Workspace settings › Workflows, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/stage_components.ex
@@ -15606,7 +15525,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "No machine pool can start Explore."
+msgid "No machine pool can start %{stage}."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -18394,7 +18313,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Qory Apiary accepts a result only in Explore's format and up to 128 KiB. This result is outside those limits, so it is not shown."
+msgid "Qory Apiary accepts a result only in %{stage}'s format and up to 128 KiB. This result is outside those limits, so it is not shown."
 msgstr ""
 
 #: lib/apiary_web/components/host_components.ex
@@ -18744,7 +18663,7 @@ msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
-msgid "Ran Explore again on a work item"
+msgid "Ran the first stage again on a work item"
 msgstr ""
 
 #: lib/apiary_web/live/node_live/access_key.ex
@@ -19169,7 +19088,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Remove harness sources or files, then run Explore again. Explore did not start: the call to %{adapter} for %{what} was over 256 KiB."
+msgid "Remove harness sources or files, then run %{stage} again. %{stage} did not start: the call to %{adapter} for %{what} was over 256 KiB."
 msgstr ""
 
 #: lib/apiary_web/live/provider_live/index.ex
@@ -19345,7 +19264,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Remove the user name and password from %{source}, then run Explore again."
+msgid "Remove the user name and password from %{source}, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary_web/live/integration_live/show.ex
@@ -19375,17 +19294,17 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Remove variables in the workspace or its organisation, then run Explore again. Explore's variables take more than %{limit}."
+msgid "Remove variables in the workspace or its organisation, then run %{stage} again. %{stage}'s variables take more than %{limit}."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Remove variables or secrets in the target, its workspace or its organisation, then run Explore again. Explore takes at most %{limit} variables and secrets."
+msgid "Remove variables or secrets in the target, its workspace or its organisation, then run %{stage} again. %{stage} takes at most %{limit} variables and secrets."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Remove variables or secrets in the workspace or its organisation, then run Explore again. Explore takes at most %{limit} variables and secrets."
+msgid "Remove variables or secrets in the workspace or its organisation, then run %{stage} again. %{stage} takes at most %{limit} variables and secrets."
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
@@ -19967,55 +19886,44 @@ msgid "Run %{stage} again"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Run %{stage} again starts attempt %{attempt}."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Run %{stage} again. A workflow of the stage had no model, and that workflow's runtime could not use the provider that the stage would start on."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Run %{stage} again. A workflow of the stage would run on a provider that has no key for the stage, or on a second API of a provider that an earlier workflow uses."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Run %{stage} again. If it ends the same way, %{contact_support}. Reading the harness stopped on an error in Qory Apiary."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Run %{stage} again. If it ends the same way, %{contact_support}. Three calls to %{adapter} failed."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Run %{stage} again. The machine did not remove the setup container, so a process in it could still write the files."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Run %{stage} again. The workflows of the stage used more than 6 model providers, and one stage takes keys of at most 6."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/work_item_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Run %{stage} again?"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#: lib/apiary_web/live/work_item_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "Run Explore again"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Run Explore again starts attempt %{attempt}."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Run Explore again. A workflow of the stage had no model, and that workflow's runtime could not use the provider that the stage would start on."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Run Explore again. A workflow of the stage would run on a provider that has no key for the stage, or on a second API of a provider that an earlier workflow uses."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Run Explore again. If it ends the same way, %{contact_support}. Reading the harness stopped on an error in Qory Apiary."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Run Explore again. If it ends the same way, %{contact_support}. Three calls to %{adapter} failed."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Run Explore again. The machine did not remove the setup container, so a process in it could still write the files."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Run Explore again. The workflows of the stage used more than 6 model providers, and one stage takes keys of at most 6."
-msgstr ""
-
-#: lib/apiary_web/live/work_item_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "Run Explore again?"
 msgstr ""
 
 #: lib/apiary_web/components/set_up_components.ex
@@ -21104,7 +21012,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Set one access level for the workflows of this stage in the harness, or read beside one other level, then run Explore again."
+msgid "Set one access level for the workflows of this stage in the harness, or read beside one other level, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary_web/live/user_live/password.ex
@@ -21322,7 +21230,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Shorten or correct the ticket, then run Explore again. A value in the ticket or the work item breaks a rule for the agent's input, such as the size limit."
+msgid "Shorten or correct the ticket, then run %{stage} again. A value in the ticket or the work item breaks a rule for the agent's input, such as the size limit."
 msgstr ""
 
 #: lib/apiary_web/live/backlog_live/take_in.ex
@@ -22269,7 +22177,7 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Take fewer private harness sources from %{host}, then run Explore again."
+msgid "Take fewer private harness sources from %{host}, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -22333,7 +22241,7 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Take only one of %{first} and %{second}, which nest on %{host}, then run Explore again."
+msgid "Take only one of %{first} and %{second}, which nest on %{host}, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -22348,7 +22256,7 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Take the private harness sources from at most %{n} accounts and assigned targets, then run Explore again."
+msgid "Take the private harness sources from at most %{n} accounts and assigned targets, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -22358,7 +22266,7 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Take the private harness sources on %{host} through one account, then run Explore again. A run reads each system through one account."
+msgid "Take the private harness sources on %{host} through one account, then run %{stage} again. A run reads each system through one account."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -26680,27 +26588,27 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "When Explore starts, it reads the %{item} and the answers of %{name}, and writes a proposal."
+msgid "When %{stage} starts, it reads the %{item} and the answers of %{name}, and writes a proposal."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "When Explore starts, it reads the %{item} and the answers of this take in, and writes a proposal."
+msgid "When %{stage} starts, it reads the %{item} and the answers of this take in, and writes a proposal."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "When Explore starts, it reads the %{item} and writes a proposal."
+msgid "When %{stage} starts, it reads the %{item} and writes a proposal."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "When Explore starts, it reads the %{item} and your answers, and writes a proposal."
+msgid "When %{stage} starts, it reads the %{item} and your answers, and writes a proposal."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "When Explore starts, the agent writes a reply to the line."
+msgid "When %{stage} starts, the agent writes a reply to the line."
 msgstr ""
 
 #: lib/apiary_web/live/stages_live/words.ex
@@ -27186,7 +27094,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Write %{source} as an https address, then run Explore again."
+msgid "Write %{source} as an https address, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/show.ex
@@ -27254,7 +27162,7 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Write the harness source as %{canonical}, its current address on the system, then run Explore again."
+msgid "Write the harness source as %{canonical}, its current address on the system, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -27269,7 +27177,7 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Write the harness source as %{canonical}, the case the system names it in, then run Explore again."
+msgid "Write the harness source as %{canonical}, the case the system names it in, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -27289,7 +27197,7 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Write the path of %{source} without spaces or any of * ? # { } // .., then run Explore again."
+msgid "Write the path of %{source} without spaces or any of * ? # { } // .., then run %{stage} again."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -27485,12 +27393,17 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "You approved the proposal %{when}. Shape is the plan and its acceptance criteria."
+msgid "You approved the proposal"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "You approved the proposal. Ready for Shape"
+msgid "You approved the proposal %{when}."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "You approved the proposal. Ready for %{stage}"
 msgstr ""
 
 #: lib/apiary_web/live/organisation_live.ex
@@ -27727,7 +27640,12 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "You changed the proposal and approved it. Ready for Shape"
+msgid "You changed the proposal and approved it"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "You changed the proposal and approved it. Ready for %{stage}"
 msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
@@ -27850,7 +27768,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "You ran Explore again"
+msgid "You ran %{stage} again"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -27885,22 +27803,22 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "You took this in %{when}. Until Explore starts, you can undo the take in."
+msgid "You took this in %{when}. Until %{stage} starts, you can undo the take in."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "You took this in %{when}. Until Explore starts, you can undo the take in. %{integration} is no longer connected, so the label and the comment that Qory Apiary added stay on the %{item}."
+msgid "You took this in %{when}. Until %{stage} starts, you can undo the take in. %{integration} is no longer connected, so the label and the comment that Qory Apiary added stay on the %{item}."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "You took this in %{when}. Until Explore starts, you can undo the take in: Qory Apiary removes its label from the %{item}, and your comment stays."
+msgid "You took this in %{when}. Until %{stage} starts, you can undo the take in: Qory Apiary removes its label from the %{item}, and your comment stays."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "You took this in %{when}. Until Explore starts, you can undo the take in: Qory Apiary removes its label from the %{item}."
+msgid "You took this in %{when}. Until %{stage} starts, you can undo the take in: Qory Apiary removes its label from the %{item}."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -27910,7 +27828,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "You took this in again %{when}. Until Explore starts, you can undo the take in: the work item goes back to closed, and Qory Apiary changes nothing on the %{item}."
+msgid "You took this in again %{when}. Until %{stage} starts, you can undo the take in: the work item goes back to closed, and Qory Apiary changes nothing on the %{item}."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -27935,7 +27853,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "You undid the take in %{when}, before Explore started."
+msgid "You undid the take in %{when}, before %{stage} started."
 msgstr ""
 
 #: lib/apiary_web/components/backlog_components.ex
@@ -27945,7 +27863,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "You undid the take in, before Explore started"
+msgid "You undid the take in, before %{stage} started"
 msgstr ""
 
 #: lib/apiary_web/live/member_live/index.ex

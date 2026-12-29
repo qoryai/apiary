@@ -529,7 +529,7 @@ defmodule ApiaryWeb.WorkItemLive.Index do
   end
 
   defp running?(_row, %{mark: mark}), do: mark == :run
-  defp running?(row, nil), do: row.state == :exploring and row.status == :running
+  defp running?(row, _status), do: row.state == :exploring and row.status == :running
 
   # The liveness of the running rows' runs, read again.
   defp heard(socket) do

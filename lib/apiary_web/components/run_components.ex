@@ -2665,8 +2665,12 @@ defmodule ApiaryWeb.RunComponents do
   def started_by_words({:taken_in_again, id}, people),
     do: gettext("Taken in again by %{name}", name: person(people, id))
 
-  def started_by_words({:explore_again, id}, people),
-    do: gettext("Explore again by %{name}", name: person(people, id))
+  def started_by_words({:explore_again, id, stage}, people),
+    do:
+      gettext("%{stage} again by %{name}",
+        stage: stage || gettext("Explore"),
+        name: person(people, id)
+      )
 
   def started_by_words({:answers, attempt, of, id}, people),
     do:

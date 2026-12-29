@@ -1081,8 +1081,8 @@ version in force is exported; another version's path sends on to it.
   muted under it, else "No work item".
   Started by says how the run started: "Taken in by dana", "Taken in again by dana",
   "Attempt 2 of 3, after answers from dana", "Explore again by dana", "Test run by
-  dana" (the two take in texts only for the run a take in queued, at the start of the
-  first stage),
+  dana" ("Explore" there is the name of the run's stage; the two take in texts only for
+  the run a take in queued, at the start of the first stage),
   "The workspace's process" (any other run the stage runner placed), "Queued again after a missing image", "qory run on a machine" (a run of no
   queue), each person by the short form of their address, "Former member" for one no
   longer there, else "n/a". Target (Repository in a software workspace) shows only where
@@ -3144,7 +3144,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   in the target's environment, then run Explore again. This stage only reads, and its
   environment image uses nested Docker." ("repository's" in a software workspace); and
   "Run Explore again. The machine did not remove the setup container, so a process in it
-  could still write the files.". A later stage shows its name in place of Explore. On the
+  could still write the files.". Every text that names Explore here shows the name that the
+  work item's process gives the stage. On the
   Qory Pool, whose forager.yaml a person in an organisation cannot edit, "Contact
   support." replaces the ask of the first two. A run that writes, with access `write` or
   `write-no-push`, that qory closes for want of a wall gives `write_needs_wall`, which
