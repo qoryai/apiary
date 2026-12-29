@@ -4868,7 +4868,16 @@ defmodule ApiaryWeb.WorkItemExploreTest do
             {[kind: :confirmed, actor: @dana, changed: true],
              "You changed the proposal and approved it. Ready for Shape"},
             {[kind: :confirmed, actor: @priya, changed: true],
-             "Priya changed the proposal and approved it. Ready for Shape"}
+             "Priya changed the proposal and approved it. Ready for Shape"},
+            {[kind: :explore_again, actor: @dana, stage: "Draft"], "You ran Draft again"},
+            {[kind: :confirmed, actor: @dana, next_stage: "Check"],
+             "You approved the proposal. Ready for Check"},
+            {[kind: :confirmed, actor: @dana, next_stage: nil], "You approved the proposal"},
+            {[kind: :confirmed, actor: @priya, next_stage: nil], "Priya approved the proposal"},
+            {[kind: :confirmed, actor: @dana, changed: true, next_stage: nil],
+             "You changed the proposal and approved it"},
+            {[kind: :confirmed, actor: @priya, changed: true, next_stage: nil],
+             "Priya changed the proposal and approved it"}
           ] do
         assert line(event(extra)) == words <> " 14 Oct, 11:25"
       end

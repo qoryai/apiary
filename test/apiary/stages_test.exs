@@ -567,7 +567,7 @@ defmodule Apiary.StagesTest do
       ticket = backlog_ticket_fixture(scope)
 
       assert Stages.take_in_starts(scope.workspace, ticket.public_id) ==
-               {:run, "explore-a-ticket"}
+               {:run, "explore-a-ticket", "Explore"}
 
       save!(scope, [
         explore_stage(%{"inputs" => [%{"type" => "acceptance-criteria", "required" => true}]})

@@ -4754,6 +4754,21 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   Before, it showed a code, such as “did not start: harness_unresolved”.
 <!-- /feature -->
 <!-- feature: factory, workflow_model -->
+- A work item's page, its row in the Work items list, the take in dialog and the Runs list
+  name a stage as the workspace's process does. The tab of the stage after the first one,
+  when a track skips it, says which proposal version the next stages work to under any
+  name. Before, these texts said Explore, and that tab had the line for a stage named
+  Shape alone. A run's lines in the Thread name the stage that the run ran, also where it
+  is a stage of another process or one the process has no more, and the run that starts a
+  change request's work item by its workflow.
+- A work item at a stage that the process has no more reads "Waits for a person" in the
+  Work items list once no run is there, as on its page. Before, the list said "Ready for
+  Shape".
+- A work item at a later stage whose run is queued reads "Queued" in the Work items list,
+  as on its page. Before, the list said "Running".
+- "Ready for" in a work item's Thread names the process's next stage that the work
+  item's track does not skip, and is left out after the last one. Before, it always said
+  "Ready for Shape".
 - A work item's title with a tag character, such as U+E0067, or with only U+200C and
   U+200D, is left out of a run's documents. Before, the documents had such a title, which
   the integration contract refuses.

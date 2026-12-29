@@ -5254,15 +5254,16 @@ defmodule Apiary.Stages do
   # workflow model, the take in enters the first stage of the workspace's current version
   # (`take_in/3`): the runner's step on that entry, on the facts of the ticket's work
   # item, which Take in again and Take in here bring back, or of a new one with no
-  # artifacts. `{:run, workflow}`, or `:none` where
-  # the stage waits, as for a required input with no version. Without it, a run of the
+  # artifacts. `{:run, workflow, stage}`, with the stage's name, or `:none` where the stage
+  # waits, as for a required input with no version. Without it, a run with no stage, of the
   # workflow the run's walk reads (`Apiary.Stacks.workflow_for/2`), at the first target of
   # the ticket's work item (`WorkItemTarget.targets/1`), which a take in again keeps and a
   # take in sets none of: the one
   # row with a workflow at the workspace and that target, else the first workflow of the
   # current version, nil for none.
   @doc false
-  @spec take_in_starts(Workspace.t(), String.t()) :: {:run, String.t() | nil} | :none
+  @spec take_in_starts(Workspace.t(), String.t()) ::
+          {:run, String.t() | nil, String.t() | nil} | :none
   def take_in_starts(%Workspace{} = workspace, item_id) when is_binary(item_id) do
     if on?() do
       version = Processes.act_version(workspace.id) || Processes.current(workspace)
@@ -5271,19 +5272,15 @@ defmodule Apiary.Stages do
         %{} = first ->
           %{taken_in(workspace, item_id) | workspace_id: workspace.id}
           |> entered(version, first)
-          |> without_stage()
 
         _none ->
           :none
       end
     else
       target = workspace |> taken_in(item_id) |> WorkItemTarget.targets() |> List.first()
-      {:run, Apiary.Stacks.workflow_for(workspace, target)}
+      {:run, Apiary.Stacks.workflow_for(workspace, target), nil}
     end
   end
-
-  defp without_stage({:run, workflow, _stage}), do: {:run, workflow}
-  defp without_stage(:none), do: :none
 
   # The work item of the ticket `item_id` in the organisation of `workspace`, in any of
   # its workspaces and states; for a ticket with none, a work item whose id no row has, so
@@ -8858,8 +8855,9 @@ defmodule Apiary.Stages do
     end
   end
 
+  @doc false
   # Whether a work item in a stage that the process has no more waits there.
-  defp removed?(%WorkItem{state: state, stage_state: stage_state}),
+  def removed?(%WorkItem{state: state, stage_state: stage_state}),
     do: state == :exploring and stage_state not in [:running, :done]
 
   # The stage as a person acts in it: a trial's `stage` is the current version's, nil where
@@ -12304,7 +12302,7 @@ defmodule Apiary.Stages do
   # count again), then a run that stopped, else a run with no verdict. A verdict other
   # than `escalate` counts as none. A run whose registered run failed after it pushed a
   # proposal stopped, and its cause shows the proposal's version
-  # (`StopCause.failed_after_proposal/1`); where the run pushed none, it reads as any
+  # (`StopCause.failed_after_proposal/3`); where the run pushed none, it reads as any
   # stopped run. Beside it, the facts of the run for the runner: whether its take in has a
   # proposal or it left open questions (`explore_result?/1`), and whether it pushed
   # `passed` or `changes-requested`, so that a run with neither stops its stage. In a loop,
@@ -12330,7 +12328,8 @@ defmodule Apiary.Stages do
               {:stopped, stopped_points(run, work_item)}
 
             version ->
-              {:stopped, Points.run_stopped(StopCause.failed_after_proposal(version), nil)}
+              {:stopped,
+               Points.run_stopped(StopCause.failed_after_proposal(run, work_item, version), nil)}
           end
 
         true ->
@@ -13542,7 +13541,7 @@ defmodule Apiary.Stages do
   defp stopped_run_points(%DispatchRun{explore: true} = run, work_item) do
     case failed_proposal(run) do
       nil -> stopped_points(run, work_item)
-      version -> Points.run_stopped(StopCause.failed_after_proposal(version), nil)
+      version -> Points.run_stopped(StopCause.failed_after_proposal(run, work_item, version), nil)
     end
   end
 

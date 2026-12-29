@@ -572,6 +572,7 @@ defmodule Apiary.WorkItems.ExploreViewTest do
         number: first.number,
         workspace_id: here,
         stage_id: nil,
+        stage_name: nil,
         attempt: 1,
         of: 3
       }
@@ -581,6 +582,7 @@ defmodule Apiary.WorkItems.ExploreViewTest do
         number: second.number,
         workspace_id: here,
         stage_id: nil,
+        stage_name: nil,
         attempt: 2,
         of: 3
       }
@@ -747,6 +749,7 @@ defmodule Apiary.WorkItems.ExploreViewTest do
         number: first.number,
         workspace_id: ctx.scope.workspace.id,
         stage_id: nil,
+        stage_name: nil,
         attempt: 1,
         of: 3
       }

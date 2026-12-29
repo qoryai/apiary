@@ -558,7 +558,7 @@ defmodule ApiaryWeb.WorkItemListComponents do
   attr :stage_status, :map,
     default: nil,
     doc:
-      "`:mark`, with `:words` for a live work item, in place of the status, under the feature `workflow_model`"
+      "`:mark`, with `:words` for a live work item, in place of the status, or `:explore_name`, the name of its stage in that status, under the feature `workflow_model`"
 
   attr :liveness, :atom,
     default: nil,
@@ -571,9 +571,9 @@ defmodule ApiaryWeb.WorkItemListComponents do
       "the work item's other processes that run, each `:name`, `:words` and `:mark`, a line each under the title (`ApiaryWeb.WorkItemLive.Workflow.row_processes/2`)"
 
   def work_item_row(assigns) do
-    work_item = assigns.work_item
-    owner = work_item.owner
     stage_status = assigns.stage_status
+    work_item = Map.put(assigns.work_item, :explore_name, stage_status[:explore_name])
+    owner = work_item.owner
 
     assigns =
       assign(assigns,

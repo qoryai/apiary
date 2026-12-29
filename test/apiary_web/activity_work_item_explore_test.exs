@@ -122,7 +122,7 @@ defmodule ApiaryWeb.ActivityWorkItemExploreTest do
     again = entry(:"work_item.explore_again", %{"take_in" => 1, "attempt" => 2}, id)
 
     assert Core.sentence(:"work_item.explore_again", again, %{}) ==
-             "Ran Explore again on a work item"
+             "Ran the first stage again on a work item"
 
     for action <- @actions do
       assert Core.subject(entry(action, %{}, id), action, %{}, scope, scope.workspace) == nil

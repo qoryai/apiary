@@ -1904,8 +1904,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # click that acts on nothing, as Send with an error in an answer, opens none.
   defp spend("explore_again", params, socket) do
     SpendDialog.ask("explore_again", params,
-      title: gettext("Run Explore again?"),
-      action: gettext("Run Explore again"),
+      title: rerun_title(explore_name(socket.assigns.flow)),
+      action: rerun_label(explore_name(socket.assigns.flow)),
       line: run_line(socket, :next_run),
       return_to: "work-item-step-again"
     )
@@ -2288,6 +2288,21 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp stage_now(%{stage: %{name: name}}) when is_binary(name), do: name
   defp stage_now(_flow), do: gettext("Explore")
+
+  # The name of the stage that a take in enters; Explore for a work item in no process.
+  defp explore_name(flow), do: stage_name(flow, flow && flow.explore_id) || stage_now(nil)
+
+  # The page's work item and its runs with that name (`explore_name`), which their lines show.
+  defp named(page, flow) do
+    named = &Map.put(&1, :explore_name, explore_name(flow))
+
+    %{
+      page
+      | work_item: named.(page.work_item),
+        earlier_runs: Enum.map(page.earlier_runs, named),
+        earlier_take_ins: Enum.map(page.earlier_take_ins, &%{&1 | runs: Enum.map(&1.runs, named)})
+    }
+  end
 
   # The id of the stage that waits, nil with no stage card.
   defp stage_id_now(%{stage: %{id: id}}), do: id
@@ -3716,7 +3731,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               tabs: StageTab.tabs(flow, every_run(explore))
           }
 
-      page = View.page(scope, row, explore, thread, names)
+      page = scope |> View.page(row, explore, thread, names) |> named(flow)
       offer = comment_offer(row, flow, thread)
       named_offers = named_offers(row, flow, thread)
       confirmers = confirmers(scope, row, flow)
@@ -3830,7 +3845,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         questions_version: page.questions_version,
         review_comments: page.review_comments,
         can_review: can_review?(scope, row, explore.status, flow),
-        thread: page.thread |> thread_lines(waits_at_confirm, confirmers) |> staged(flow),
+        thread:
+          page.thread
+          |> thread_lines(waits_at_confirm, confirmers)
+          |> staged(flow, Workflow.on?(scope)),
         people: page.people,
         comment_count: WorkItems.count_comments(scope, row),
         comment_offer: offer,
@@ -4357,9 +4375,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # The name of the stage whose comments the tab lists after its stage ended.
   defp kept_stage(tab, flow),
-    do:
-      (is_binary(tab) && stage_name(flow, tab)) || stage_name(flow, flow && flow.explore_id) ||
-        stage_now(nil)
+    do: (is_binary(tab) && stage_name(flow, tab)) || explore_name(flow)
 
   # The place of the comment `going` in view: on its stage's tab, or for a criterion with no
   # row there on the tab of the stage that made it, in its output's frame, which opens, at
@@ -5323,7 +5339,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # `ApiaryWeb.WorkItemLive.View.page/5` reads the people and the workspaces of the runs.
   defp folds(socket) do
     %{explore: read, texts: texts, row: row, names: names} = socket.assigns
-    page = View.page(scope(socket), row, ExploreView.with_proposals(read, texts), [], names)
+
+    page =
+      scope(socket)
+      |> View.page(row, ExploreView.with_proposals(read, texts), [], names)
+      |> named(socket.assigns.flow)
 
     socket
     |> assign(earlier_runs: page.earlier_runs, earlier_take_ins: page.earlier_take_ins)
@@ -5731,20 +5751,37 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp without_next(%{kind: :proposed} = event), do: %{event | owner: nil}
   defp without_next(event), do: event
 
-  # The Thread's events of a run at a stage after Explore's, with that stage's name
-  # (`:stage`), which their lines show in place of Explore's.
-  defp staged(thread, nil), do: thread
+  # The Thread's events with the name of their stage (`:stage`): that of the event's run,
+  # else that of the stage that a take in enters. An approval of the proposal has the name
+  # of the next stage of the process that the work item's track does not skip
+  # (`:next_stage`), nil for none.
+  # None where the reader is not shown the workflow model, and the run's alone with no flow.
+  defp staged(thread, _flow, false), do: thread
 
-  defp staged(thread, flow) do
-    names =
-      for %{id: id, name: name} <- flow.stages, id != flow.explore_id, into: %{}, do: {id, name}
+  defp staged(thread, nil, true) do
+    Enum.map(thread, fn
+      %{run: %{stage_name: name}} = event -> Map.put(event, :stage, name)
+      event -> event
+    end)
+  end
+
+  defp staged(thread, flow, true) do
+    explore = explore_name(flow)
+
+    next = StageTab.next_stage_run(flow)
 
     Enum.map(thread, fn
-      %{run: %{stage_id: id}} = event when is_map_key(names, id) ->
-        Map.put(event, :stage, names[id])
+      %{kind: kind} = event when kind in [:comment, :outside_comment] ->
+        event
+
+      %{kind: :confirmed} = event ->
+        Map.merge(event, %{stage: explore, next_stage: next && next.name})
+
+      %{run: %{stage_name: name}} = event ->
+        Map.put(event, :stage, name || explore)
 
       event ->
-        event
+        Map.put(event, :stage, explore)
     end)
   end
 
@@ -6173,8 +6210,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     Map.merge(run, %{process: process, reader: reader})
   end
 
-  defp with_reader(run, flow) when is_map(run),
-    do: Map.put(run, :reader, stage_name(flow, run[:stage_id]))
+  defp with_reader(run, flow) when is_map(run) and is_map(flow),
+    do: Map.put(run, :reader, stage_name(flow, run[:stage_id] || flow.explore_id))
 
   defp with_reader(run, _flow), do: run
 

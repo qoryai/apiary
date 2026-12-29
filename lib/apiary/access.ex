@@ -667,7 +667,7 @@ defmodule Apiary.Access do
       feature: :factory,
       roles: @members
     ),
-    Action.new(:"work_item.explore_again", "run Explore again on a work item",
+    Action.new(:"work_item.explore_again", "run the first stage again on a work item",
       feature: :factory,
       roles: @members
     ),

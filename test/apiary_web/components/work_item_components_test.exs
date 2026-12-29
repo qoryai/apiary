@@ -725,12 +725,12 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       assert text(html, ".q-wi-badge") == "Ready"
 
       assert text(html, ".q-wi-step > p") ==
-               "Mirek approved the proposal 3 hours ago. Shape is the plan and its acceptance criteria."
+               "Mirek approved the proposal 3 hours ago."
 
       mine = card(work_item(%{status: :shape, confirmed_by: @dana, confirmed_at: ago(3 * 3600)}))
 
       assert text(mine, ".q-wi-step > p") ==
-               "You approved the proposal 3 hours ago. Shape is the plan and its acceptance criteria."
+               "You approved the proposal 3 hours ago."
     end
 
     test "an ended work item has no card" do

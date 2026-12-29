@@ -625,15 +625,20 @@ defmodule Apiary.Stages.StopCause do
     |> Map.new(&{&1.dispatch_run_id, &1})
   end
 
-  # failed_after_proposal/1 is why a run of Explore stopped whose registered run failed
+  # failed_after_proposal/3 is why a run of Explore stopped whose registered run failed
   # after it pushed version `version` of its proposal: one line, in the default locale's
   # words (`ApiaryWeb.Lingo.default_locale/0`) whatever the calling process's locale, as
   # the escalation stores it.
   @doc false
-  @spec failed_after_proposal(pos_integer) :: String.t()
-  def failed_after_proposal(version) when is_integer(version) do
+  @spec failed_after_proposal(DispatchRun.t(), WorkItem.t(), pos_integer) :: String.t()
+  def failed_after_proposal(run, work_item, version) when is_integer(version) do
+    stage = run |> stage_name(work_item) |> capitalised()
+
     in_default_locale(fn ->
-      gettext("Explore failed after it wrote proposal version %{version}.", version: version)
+      gettext("%{stage} failed after it wrote proposal version %{version}.",
+        version: version,
+        stage: stage
+      )
     end)
   end
 
@@ -2268,7 +2273,8 @@ defmodule Apiary.Stages.StopCause do
        support(n)}
 
   # The fixes of a harness walk that failed below end with the action of their surface,
-  # `ending`: `:take_in` on the stop cause, taking the work item in again; `:explore` on
+  # `ending`: `:take_in` on the stop cause, taking the work item in again;
+  # `{:explore, stage}`, with the name of the first stage of the work item's process, on
   # the Explore tab, whose harness lines all end with running Explore again.
 
   @doc false
@@ -2280,7 +2286,7 @@ defmodule Apiary.Stages.StopCause do
   @spec harness_token_words(
           :assigned_without_token | :assigned_gateway,
           String.t() | nil,
-          :take_in | :explore
+          :take_in | {:explore, String.t()}
         ) :: String.t()
   def harness_token_words(code, source, ending \\ :take_in)
 
@@ -2290,10 +2296,11 @@ defmodule Apiary.Stages.StopCause do
         "Connect an account that can read the workspace's private harness sources to this organisation, then take the work item in again."
       )
 
-  def harness_token_words(_code, nil, :explore),
+  def harness_token_words(_code, nil, {:explore, stage}),
     do:
       gettext(
-        "Connect an account that can read the workspace's private harness sources to this organisation, then run Explore again."
+        "Connect an account that can read the workspace's private harness sources to this organisation, then run %{stage} again.",
+        stage: stage
       )
 
   def harness_token_words(:assigned_without_token, source, :take_in),
@@ -2303,11 +2310,12 @@ defmodule Apiary.Stages.StopCause do
         source: source
       )
 
-  def harness_token_words(:assigned_without_token, source, :explore),
+  def harness_token_words(:assigned_without_token, source, {:explore, stage}),
     do:
       gettext(
-        "Connect an account that can read %{source} to this organisation, then run Explore again. %{source} is a private harness source, and the access assigned to this organisation gives runs no read token for it.",
-        source: source
+        "Connect an account that can read %{source} to this organisation, then run %{stage} again. %{source} is a private harness source, and the access assigned to this organisation gives runs no read token for it.",
+        source: source,
+        stage: stage
       )
 
   def harness_token_words(:assigned_gateway, source, :take_in),
@@ -2317,18 +2325,19 @@ defmodule Apiary.Stages.StopCause do
         source: source
       )
 
-  def harness_token_words(:assigned_gateway, source, :explore),
+  def harness_token_words(:assigned_gateway, source, {:explore, stage}),
     do:
       gettext(
-        "Connect an account that can read %{source} to this organisation, then run Explore again.",
-        source: source
+        "Connect an account that can read %{source} to this organisation, then run %{stage} again.",
+        source: source,
+        stage: stage
       )
 
   @doc false
   # hidden_source_case_words/2 is the fix of a walk that failed `source_case` for a hidden
   # harness, which shows no address: owners and admins of `workspace` write the sources,
   # ending with `ending`.
-  @spec hidden_source_case_words(String.t(), :take_in | :explore) :: String.t()
+  @spec hidden_source_case_words(String.t(), :take_in | {:explore, String.t()}) :: String.t()
   def hidden_source_case_words(workspace, ending \\ :take_in)
 
   def hidden_source_case_words(workspace, :take_in),
@@ -2338,11 +2347,12 @@ defmodule Apiary.Stages.StopCause do
         workspace: workspace
       )
 
-  def hidden_source_case_words(workspace, :explore),
+  def hidden_source_case_words(workspace, {:explore, stage}),
     do:
       gettext(
-        "Ask an owner or admin of %{workspace} to write the harness sources in the case the system names them, then run Explore again.",
-        workspace: workspace
+        "Ask an owner or admin of %{workspace} to write the harness sources in the case the system names them, then run %{stage} again.",
+        workspace: workspace,
+        stage: stage
       )
 
   @doc false
@@ -2350,7 +2360,7 @@ defmodule Apiary.Stages.StopCause do
   # takes (`Apiary.Harnesses.Walk.max_links/0`): an account of the organisation counts
   # once, and an account through an assignment once for each assigned repository,
   # ending with `ending`.
-  @spec too_many_words(:take_in | :explore) :: String.t()
+  @spec too_many_words(:take_in | {:explore, String.t()}) :: String.t()
   def too_many_words(:take_in),
     do:
       gettext(
@@ -2358,11 +2368,12 @@ defmodule Apiary.Stages.StopCause do
         n: Walk.max_links()
       )
 
-  def too_many_words(:explore),
+  def too_many_words({:explore, stage}),
     do:
       gettext(
-        "Take the private harness sources from at most %{n} accounts and assigned targets, then run Explore again.",
-        n: Walk.max_links()
+        "Take the private harness sources from at most %{n} accounts and assigned targets, then run %{stage} again.",
+        n: Walk.max_links(),
+        stage: stage
       )
 
   @doc false
@@ -2374,7 +2385,12 @@ defmodule Apiary.Stages.StopCause do
   # two nested sources, or with none the same; `integration_overlap`, which the
   # integration of the host causes, with the host, or with none the integration for the
   # workspace's harness sources. Nil for any other rule.
-  @spec harness_entries_words(map | nil, String.t() | nil, String.t(), :take_in | :explore) ::
+  @spec harness_entries_words(
+          map | nil,
+          String.t() | nil,
+          String.t(),
+          :take_in | {:explore, String.t()}
+        ) ::
           String.t() | nil
   def harness_entries_words(rule, source, workspace, ending \\ :take_in)
 
@@ -2407,11 +2423,12 @@ defmodule Apiary.Stages.StopCause do
         host: host
       )
 
-  defp entries_words("overlap", host, _source, _ws, :explore) when is_binary(host),
+  defp entries_words("overlap", host, _source, _ws, {:explore, stage}) when is_binary(host),
     do:
       gettext(
-        "Take the private harness sources on %{host} through one account, then run Explore again. A run reads each system through one account.",
-        host: host
+        "Take the private harness sources on %{host} through one account, then run %{stage} again. A run reads each system through one account.",
+        host: host,
+        stage: stage
       )
 
   defp entries_words("overlap", nil, _source, ws, :take_in),
@@ -2421,11 +2438,12 @@ defmodule Apiary.Stages.StopCause do
         workspace: ws
       )
 
-  defp entries_words("overlap", nil, _source, ws, :explore),
+  defp entries_words("overlap", nil, _source, ws, {:explore, stage}),
     do:
       gettext(
-        "Ask an owner or admin of %{workspace} to take the private harness sources on each system through one account, then run Explore again.",
-        workspace: ws
+        "Ask an owner or admin of %{workspace} to take the private harness sources on each system through one account, then run %{stage} again.",
+        workspace: ws,
+        stage: stage
       )
 
   defp entries_words("too_many_paths", host, _source, _ws, :take_in) when is_binary(host),
@@ -2435,11 +2453,13 @@ defmodule Apiary.Stages.StopCause do
         host: host
       )
 
-  defp entries_words("too_many_paths", host, _source, _ws, :explore) when is_binary(host),
-    do:
-      gettext("Take fewer private harness sources from %{host}, then run Explore again.",
-        host: host
-      )
+  defp entries_words("too_many_paths", host, _source, _ws, {:explore, stage})
+       when is_binary(host),
+       do:
+         gettext("Take fewer private harness sources from %{host}, then run %{stage} again.",
+           host: host,
+           stage: stage
+         )
 
   defp entries_words("too_many_paths", nil, _source, ws, :take_in),
     do:
@@ -2448,11 +2468,12 @@ defmodule Apiary.Stages.StopCause do
         workspace: ws
       )
 
-  defp entries_words("too_many_paths", nil, _source, ws, :explore),
+  defp entries_words("too_many_paths", nil, _source, ws, {:explore, stage}),
     do:
       gettext(
-        "Ask an owner or admin of %{workspace} to take fewer private harness sources from one system, then run Explore again.",
-        workspace: ws
+        "Ask an owner or admin of %{workspace} to take fewer private harness sources from one system, then run %{stage} again.",
+        workspace: ws,
+        stage: stage
       )
 
   defp entries_words("path_refused", _host, source, _ws, :take_in) when is_binary(source),
@@ -2462,12 +2483,14 @@ defmodule Apiary.Stages.StopCause do
         source: source
       )
 
-  defp entries_words("path_refused", _host, source, _ws, :explore) when is_binary(source),
-    do:
-      gettext(
-        "Write the path of %{source} without spaces or any of * ? # { } // .., then run Explore again.",
-        source: source
-      )
+  defp entries_words("path_refused", _host, source, _ws, {:explore, stage})
+       when is_binary(source),
+       do:
+         gettext(
+           "Write the path of %{source} without spaces or any of * ? # { } // .., then run %{stage} again.",
+           source: source,
+           stage: stage
+         )
 
   defp entries_words("path_refused", _host, nil, ws, ending),
     do: hidden_address_words(ws, ending)
@@ -2482,11 +2505,12 @@ defmodule Apiary.Stages.StopCause do
         workspace: ws
       )
 
-  defp entries_words("nested_sources", _host, _source, ws, :explore),
+  defp entries_words("nested_sources", _host, _source, ws, {:explore, stage}),
     do:
       gettext(
-        "Ask an owner or admin of %{workspace} to take only one of the nested private harness sources on each system, then run Explore again.",
-        workspace: ws
+        "Ask an owner or admin of %{workspace} to take only one of the nested private harness sources on each system, then run %{stage} again.",
+        workspace: ws,
+        stage: stage
       )
 
   defp entries_words(_reason, _host, _source, _ws, _ending), do: nil
@@ -2500,20 +2524,21 @@ defmodule Apiary.Stages.StopCause do
         host: host
       )
 
-  defp nested_words(host, first, second, :explore),
+  defp nested_words(host, first, second, {:explore, stage}),
     do:
       gettext(
-        "Take only one of %{first} and %{second}, which nest on %{host}, then run Explore again.",
+        "Take only one of %{first} and %{second}, which nest on %{host}, then run %{stage} again.",
         first: first,
         second: second,
-        host: host
+        host: host,
+        stage: stage
       )
 
   @doc false
   # hidden_address_words/2 is the fix of a walk whose harness source addresses need
   # correcting, for a hidden harness or a rule with no address: what owners and admins of
   # `workspace` do, ending with `ending`.
-  @spec hidden_address_words(String.t(), :take_in | :explore) :: String.t()
+  @spec hidden_address_words(String.t(), :take_in | {:explore, String.t()}) :: String.t()
   def hidden_address_words(workspace, ending \\ :take_in)
 
   def hidden_address_words(workspace, :take_in),
@@ -2523,11 +2548,12 @@ defmodule Apiary.Stages.StopCause do
         workspace: workspace
       )
 
-  def hidden_address_words(workspace, :explore),
+  def hidden_address_words(workspace, {:explore, stage}),
     do:
       gettext(
-        "Ask an owner or admin of %{workspace} to correct the harness source addresses, then run Explore again.",
-        workspace: workspace
+        "Ask an owner or admin of %{workspace} to correct the harness source addresses, then run %{stage} again.",
+        workspace: workspace,
+        stage: stage
       )
 
   @doc false
@@ -2542,7 +2568,7 @@ defmodule Apiary.Stages.StopCause do
   # no host, ending with `ending`: an overlap the adapter's items cause (`harness_entries`,
   # `integration_overlap`), and an item the run's harness entry drops
   # (`integration_hosts`).
-  @spec integration_words(String.t() | nil, :take_in | :explore) :: String.t()
+  @spec integration_words(String.t() | nil, :take_in | {:explore, String.t()}) :: String.t()
   def integration_words(host, ending \\ :take_in)
 
   def integration_words(host, :take_in) when is_binary(host),
@@ -2552,11 +2578,12 @@ defmodule Apiary.Stages.StopCause do
         host: host
       )
 
-  def integration_words(host, :explore) when is_binary(host),
+  def integration_words(host, {:explore, stage}) when is_binary(host),
     do:
       gettext(
-        "Ask your Qory Apiary admin to update the %{host} integration, then run Explore again.",
-        host: host
+        "Ask your Qory Apiary admin to update the %{host} integration, then run %{stage} again.",
+        host: host,
+        stage: stage
       )
 
   def integration_words(nil, :take_in),
@@ -2565,17 +2592,18 @@ defmodule Apiary.Stages.StopCause do
         "Ask your Qory Apiary admin to update the integration for this workspace's harness sources, then take the work item in again."
       )
 
-  def integration_words(nil, :explore),
+  def integration_words(nil, {:explore, stage}),
     do:
       gettext(
-        "Ask your Qory Apiary admin to update the integration for this workspace's harness sources, then run Explore again."
+        "Ask your Qory Apiary admin to update the integration for this workspace's harness sources, then run %{stage} again.",
+        stage: stage
       )
 
   @doc false
   # source_moved_words/2 is the fix of a walk that failed `source_moved`: a harness source
   # whose address is not the current one of its repository, `canonical`, ending with
   # `ending`. The run's page and its stop cause show the same words.
-  @spec source_moved_words(String.t(), :take_in | :explore) :: String.t()
+  @spec source_moved_words(String.t(), :take_in | {:explore, String.t()}) :: String.t()
   def source_moved_words(canonical, ending \\ :take_in)
 
   def source_moved_words(canonical, :take_in),
@@ -2585,18 +2613,19 @@ defmodule Apiary.Stages.StopCause do
         canonical: canonical
       )
 
-  def source_moved_words(canonical, :explore),
+  def source_moved_words(canonical, {:explore, stage}),
     do:
       gettext(
-        "Write the harness source as %{canonical}, its current address on the system, then run Explore again.",
-        canonical: canonical
+        "Write the harness source as %{canonical}, its current address on the system, then run %{stage} again.",
+        canonical: canonical,
+        stage: stage
       )
 
   @doc false
   # source_case_words/2 is the fix of a walk that failed `source_case`: a harness source
   # written in another letter case than the forge names it, `canonical`, ending with
   # `ending`. The run's page and its stop cause show the same words.
-  @spec source_case_words(String.t(), :take_in | :explore) :: String.t()
+  @spec source_case_words(String.t(), :take_in | {:explore, String.t()}) :: String.t()
   def source_case_words(canonical, ending \\ :take_in)
 
   def source_case_words(canonical, :take_in),
@@ -2606,11 +2635,12 @@ defmodule Apiary.Stages.StopCause do
         canonical: canonical
       )
 
-  def source_case_words(canonical, :explore),
+  def source_case_words(canonical, {:explore, stage}),
     do:
       gettext(
-        "Write the harness source as %{canonical}, the case the system names it in, then run Explore again.",
-        canonical: canonical
+        "Write the harness source as %{canonical}, the case the system names it in, then run %{stage} again.",
+        canonical: canonical,
+        stage: stage
       )
 
   ## Names
