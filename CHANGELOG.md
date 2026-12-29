@@ -2838,6 +2838,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   old image, and a later run tries again after a day. Before, only a changed environment, a
   new prebuild image or an image the registry lost built the image again.
 <!-- /feature -->
+- On a run's page, **Run the checks** and a hook at a session's end are after the merge of
+  the base and before the push, in the order they ran. Before, the checks were in **Save the
+  outputs** and the hook in **Prepare the session**.
 - A run whose machine could not install its runtime, such as Claude Code, reads "Failed ·
   runtime could not be installed". Before, it read "Failed · agent did not start". On the
   Qory Pool, its diagnostics give `instance_admin` as the `fixer`.
