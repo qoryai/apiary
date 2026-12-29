@@ -18,11 +18,11 @@ defmodule Apiary.Runs.Step do
   `commit` step records what an agent session left and checks it: `qory run` may send a
   merge before the first agent session, and after each agent session a commit, a merge
   and the push, in that order. An `after` step is the session's after command, such as the
-  full test suite, which runs once the agent's runtime exits and before the session's
-  `dev.qory.session.exited`. An `app` step is the start of the run's app container between
-  sessions, with the pulls of its images. A `host` step is any other host work of `qory
-  run` outside the sessions, such as its stop before a session or a hook; its name says
-  what it does.
+  full test suite: `qory run` runs it outside every session, between a merge and the push,
+  and an earlier Forager ran it before the session's `dev.qory.session.exited`. An `app`
+  step is the start of the run's app container between sessions, with the pulls of its
+  images. A `host` step is any other host work of `qory run` outside the sessions, such as
+  its stop before a session or a hook; its name says what it does.
   `exit_code`, `duration_ms`, `exited_sequence` and `exited_at` are the exit's, nil until
   the exit is folded. `state` is `running` until then, and the exit's `succeeded`,
   `failed` or `cancelled` after. A step whose run's `dev.qory.run.exited` is folded

@@ -2,8 +2,9 @@ defmodule ApiaryWeb.PreparationHostStepsTest do
   # The host's steps around the agent sessions in the Run list
   # (`ApiaryWeb.PreparationComponents`), in a run with a `commit` or a `merge` step: qory's
   # merge before the first session in Bring the work item up to date; after each session,
-  # Record the changes, Update from the base and the push, after its Save the outputs;
-  # after the last session, once the run has ended with its exit, Before the run ends. A
+  # Record the changes, Update from the base, Run the checks, the hooks at its end and the
+  # push, after its Save the outputs, in the order they ran; after the last session, once
+  # the run has ended with its exit, Before the run ends. A
   # run marked lost keeps them in the last session, and none of them running. A run with
   # neither kind keeps its push in Save the outputs.
   use ExUnit.Case, async: true
@@ -430,6 +431,194 @@ defmodule ApiaryWeb.PreparationHostStepsTest do
            ]
 
     assert names(html, rows("update")) == ["Merge the base", @push]
+  end
+
+  # A run with one agent session, from 100 s to 600 s, that saved a version, with the tests
+  # and `changes` to their step between the merge and the push.
+  defp checked(changes \\ %{}) do
+    preparation(%{
+      steps: [
+        step(1, "fetch", "Fetch git.example.com/acme/shop", 41),
+        step(2, "join", "Join session 1", 99),
+        step(5, "after", "After", 603, changes)
+      ],
+      after_session: [
+        step(3, "commit", @push, 601),
+        step(4, "merge", "Merge main into work/3", 602),
+        step(6, "push", @push, 604)
+      ],
+      outputs: [%{type: "proposal", number: 1, at: at(500)}],
+      sessions: [session(1, 100, 600)]
+    })
+  end
+
+  defp state(html, key),
+    do: html |> LazyHTML.query("#prepare-machine-#{key}") |> LazyHTML.attribute("data-state")
+
+  test "the tests between the merge and the push stand between them, not in Save the outputs" do
+    html = section(checked())
+
+    assert names(html, rows("session")) == [
+             "Prepare the session",
+             "Run the agent",
+             "Save the outputs"
+           ]
+
+    assert names(html, rows("session-outputs")) == []
+
+    assert names(html, rows("run-end")) == [
+             "Commit the changes",
+             "Merge the base",
+             "Run the checks",
+             @push
+           ]
+  end
+
+  test "red tests fail Before the run ends alone, and their row opens" do
+    preparation = checked(%{state: "failed", exit_code: 1})
+    html = section(preparation)
+
+    assert names(html, rows("run-end")) == [
+             "Commit the changes",
+             "Merge the base",
+             "Run the checks",
+             @push
+           ]
+
+    assert state(html, "run-end") == ["failed"]
+    assert state(html, "session") == ["succeeded"]
+    assert state(html, "session-outputs") == ["succeeded"]
+
+    [row] = html |> LazyHTML.query("#prepare-machine-step-5-failed") |> Enum.to_list()
+    assert LazyHTML.attribute(row, "open") == [""]
+    assert html |> LazyHTML.query("#prepare-machine-step-5-failed-cause") |> Enum.empty?()
+    assert PreparationComponents.failed_outputs(preparation) == [5]
+  end
+
+  test "a run marked lost while its tests ran has them cancelled" do
+    running = %{
+      state: "running",
+      exit_code: nil,
+      exited_at: nil,
+      exited_sequence: nil,
+      duration_ms: nil
+    }
+
+    preparation = checked(running)
+    preparation = %{preparation | after_session: Enum.take(preparation.after_session, 2)}
+    html = section(preparation, lost: true)
+
+    assert state(html, "session > .q-xb > ol > li > #prepare-machine-step-5") == ["cancelled"]
+    refute "running" in states(html)
+  end
+
+  test "the tests after each of two sessions stand with that session's host's steps" do
+    preparation = preparation()
+
+    tests = [step(11, "after", "After", 602.5), step(12, "after", "After", 902.5)]
+    html = section(%{preparation | steps: preparation.steps ++ tests})
+
+    assert names(html, rows("session")) == [
+             "Prepare the session",
+             "Run the agent",
+             "Commit the changes",
+             "Merge the base",
+             "Run the checks",
+             @push
+           ]
+
+    assert names(html, rows("session-2")) == ["Prepare the session", "Run the agent"]
+
+    assert names(html, rows("run-end")) == [
+             "Commit the changes",
+             "Merge the base",
+             "Run the checks",
+             @push
+           ]
+  end
+
+  test "the tests before the first session stand after the merge, not under Prepare machine" do
+    preparation = preparation()
+    tests = step(11, "after", "After", 51)
+    push = step(12, "push", @push, 52)
+
+    html =
+      section(%{
+        preparation
+        | steps: preparation.steps ++ [tests],
+          after_session: [push | preparation.after_session]
+      })
+
+    assert names(html, rows("prepare")) == ["Clone the repository"]
+    assert names(html, rows("update")) == ["Merge the base", "Run the checks", @push]
+  end
+
+  test "red tests before the first session fail Bring the work item up to date, not Prepare machine" do
+    tests = step(3, "after", "After", 51, %{state: "failed", exit_code: 1})
+
+    preparation =
+      preparation(%{
+        steps: [step(1, "fetch", "Fetch git.example.com/acme/shop", 41), tests],
+        after_session: [step(2, "merge", "Merge main into work/3", 50)],
+        session_started_at: nil,
+        session_end: nil,
+        sessions: []
+      })
+
+    html = section(preparation)
+
+    assert names(html, rows("prepare")) == ["Clone the repository"]
+    assert names(html, rows("update")) == ["Merge the base", "Run the checks"]
+    assert state(html, "prepare") == ["succeeded"]
+    assert state(html, "update") == ["failed"]
+    assert PreparationComponents.failed_outputs(preparation) == [3]
+  end
+
+  test "a hook at a session's end stands before the push, one at its start under Prepare machine" do
+    preparation = checked()
+
+    hooks = [
+      step(7, "host", "Hook licences at start", 60),
+      step(8, "host", "Hook licences at end", 603.7, %{state: "failed", exit_code: 1})
+    ]
+
+    preparation = %{preparation | steps: preparation.steps ++ hooks}
+    html = section(preparation)
+
+    assert names(html, rows("prepare")) == ["Clone the repository", "Hook licences at start"]
+    assert names(html, rows("session-prepare")) == ["Start the agent"]
+
+    assert names(html, rows("run-end")) == [
+             "Commit the changes",
+             "Merge the base",
+             "Run the checks",
+             "Hook licences at end",
+             @push
+           ]
+
+    # A failed hook keeps its row, so the page need not send the row's events again.
+    assert state(html, "step-8") == ["failed"]
+    assert PreparationComponents.failed_outputs(preparation) == []
+  end
+
+  test "a run with neither kind keeps its tests in Save the outputs and its hook in the session" do
+    preparation =
+      preparation(%{
+        steps: [
+          step(1, "fetch", "Fetch git.example.com/acme/shop", 41),
+          step(2, "join", "Join session 1", 99),
+          step(3, "after", "After", 599),
+          step(4, "host", "Hook licences at end", 601)
+        ],
+        after_session: [step(5, "push", @push, 602)],
+        sessions: [session(1, 100, 600)]
+      })
+
+    html = section(preparation)
+
+    assert names(html, rows("session-prepare")) == ["Start the agent", "Hook licences at end"]
+    assert names(html, rows("session-outputs")) == ["Run the checks", @push]
+    assert html |> LazyHTML.query("#prepare-machine-run-end") |> Enum.empty?()
   end
 
   test "a failed push after a session has no line, as in Save the outputs" do

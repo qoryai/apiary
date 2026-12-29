@@ -1822,8 +1822,9 @@ What the projection reads:
   `image`, `build`, `setup`, `join`, `wall`, `push`, `machine`, `copy`, `build_join`,
   `merge`, `commit`, `after`, `app` or `host`, and any other value is absent
   (`Apiary.Runs.Step.kinds/0`). `after` is a session's After, the command that runs
-  once the agent's runtime exits, such as the full test suite; its step ends before the
-  session's `dev.qory.session.exited`, and a failed one is no failed preparation.
+  once the agent's runtime exits, such as the full test suite. `qory run` runs it outside
+  every session, between a merge and the push; an earlier Forager ends its step before the
+  session's `dev.qory.session.exited`. A failed one is no failed preparation.
   `app` is the start of the run's app container between sessions, with the pulls of its
   images; a failed one is no failed preparation, as qory goes on to the next pass.
   Forager's contract has a fixture of it (`link-batch-app-step.json`), which
