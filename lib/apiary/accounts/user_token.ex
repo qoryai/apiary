@@ -98,6 +98,7 @@ defmodule Apiary.Accounts.UserToken do
       select: coalesce(t.session_id, t.id)
   end
 
+  # The one rule for a session's token that signs a person in.
   defp live(session_tokens) do
     from(t in session_tokens,
       join: user in assoc(t, :user),
@@ -119,14 +120,8 @@ defmodule Apiary.Accounts.UserToken do
   """
   def verify_session_token_query(token) do
     query =
-      from(token in by_token_and_context_query(token, "session"),
-        join: user in assoc(token, :user),
-        as: :account,
-        where: token.inserted_at > ago(@session_validity_in_days, "day"),
-        where: is_nil(user.deleted_at),
+      from [token, account: user] in live(by_token_and_context_query(token, "session")),
         select: {%{user | authenticated_at: token.authenticated_at}, token.inserted_at}
-      )
-      |> Apiary.Edition.active_accounts(:account)
 
     {:ok, query}
   end
@@ -139,15 +134,10 @@ defmodule Apiary.Accounts.UserToken do
   """
   def verify_session_token_id_query(id) do
     query =
-      from(token in __MODULE__,
-        where: token.id == ^id and token.context == "session",
-        join: user in assoc(token, :user),
-        as: :account,
-        where: token.inserted_at > ago(@session_validity_in_days, "day"),
-        where: is_nil(user.deleted_at),
-        select: {%{user | authenticated_at: token.authenticated_at}, token.inserted_at}
-      )
-      |> Apiary.Edition.active_accounts(:account)
+      from [token, account: user] in live(
+             from t in __MODULE__, where: t.id == ^id and t.context == "session"
+           ),
+           select: {%{user | authenticated_at: token.authenticated_at}, token.inserted_at}
 
     {:ok, query}
   end
