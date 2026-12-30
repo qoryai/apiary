@@ -311,7 +311,16 @@ defmodule ApiaryWeb.Contract.GrantsControllerTest do
       conn = read(ctx, 1)
       assert conn.status == 200
       assert signed_answer?(conn)
-      assert conn.resp_body == compact("grants/two-grants.json")
+
+      # The fixture's answer, with the organisations of the two connections.
+      [first_id, second_id] =
+        for grant <- fixture("grants/two-grants.json")["grants"], do: grant["organisation_id"]
+
+      assert conn.resp_body ==
+               "grants/two-grants.json"
+               |> compact()
+               |> String.replace(first_id, connection.organisation_id)
+               |> String.replace(second_id, second.organisation_id)
 
       # The answer always names its revision, which the refused fixture leaves out.
       refute Map.has_key?(fixture("invalid/grants-without-revision.json"), "revision")

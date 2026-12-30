@@ -247,11 +247,11 @@ defmodule Apiary.Adapters.Grants do
   @doc false
   # list_for_adapter/1 is Qory Apiary's copy of the grants of the connections of the
   # adapter whose key `key_scope` carries that have not ended (`adapter.read_grants`), as
-  # `GET /v1/grants` answers it: `{:ok, [{connection_id, grant_ref}]}`, by connection id,
-  # then ref, a connection whose organisation is out of use included.
+  # `GET /v1/grants` answers it: `{:ok, [{connection_id, grant_ref, organisation_id}]}`, by
+  # connection id, then ref, a connection whose organisation is out of use included.
   # `{:error, :forbidden}` for a request outside the key's rights.
   @spec list_for_adapter(Scope.t() | nil) ::
-          {:ok, [{String.t(), String.t()}]} | {:error, :forbidden}
+          {:ok, [{String.t(), String.t(), Ecto.UUID.t()}]} | {:error, :forbidden}
   def list_for_adapter(key_scope) do
     with {:ok, adapter_id} <- Connections.key_rights(key_scope, :"adapter.read_grants") do
       {:ok,
@@ -261,7 +261,7 @@ defmodule Apiary.Adapters.Grants do
            on: c.id == g.connection_id,
            where: g.adapter_id == ^adapter_id and is_nil(g.ended_at) and is_nil(c.ended_at),
            order_by: [c.public_id, g.grant_ref],
-           select: {c.public_id, g.grant_ref}
+           select: {c.public_id, g.grant_ref, c.organisation_id}
        )}
     end
   end

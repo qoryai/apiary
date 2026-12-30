@@ -534,9 +534,9 @@ defmodule Apiary.Adapters.GrantsTest do
 
       expected =
         Enum.sort([
-          {connection.public_id, "G_1"},
-          {fourths.public_id, "G_2"},
-          {theirs.public_id, "G_3"}
+          {connection.public_id, "G_1", ctx.scope.organisation.id},
+          {fourths.public_id, "G_2", fourth.organisation.id},
+          {theirs.public_id, "G_3", other.organisation.id}
         ])
 
       assert Grants.list_for_adapter(ctx.key_scope) == {:ok, expected}
