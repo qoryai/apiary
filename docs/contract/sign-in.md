@@ -138,9 +138,11 @@ A JWT signed with RS256, valid for 5 minutes:
 - `nonce` is in the first token of a sign-in alone.
 - `email` and `email_verified` come with the scope `email`.
 - `organisations` comes with the scope `organisations`: every organisation the person is a
-  member of, with their level there, the one they used last first. A suspended membership is
-  not in it. `id` never changes; `slug`, `name` and `url`, the organisation's page in Qory
-  Apiary, may.
+  member of, with their level there, the one they used last first. The list leaves out
+  suspended memberships, and organisations that are suspended or marked for deletion. An
+  organisation that is not in the list gives no access now; the application keeps its data,
+  as the organisation can come back. `id` never changes; `slug`, `name` and `url`, the
+  organisation's page in Qory Apiary, may.
 - The token has no size limit: with many organisations it is over the 4 KB that a cookie
   holds, so the application keeps it on its server.
 

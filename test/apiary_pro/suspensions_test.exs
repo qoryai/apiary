@@ -23,6 +23,7 @@ defmodule ApiaryPro.SuspensionsTest do
   alias Apiary.{Access, AccessKeys, Accounts, Audit, ConnectedApplications, Nodes, Organisations}
   alias Apiary.Accounts.{User, UserToken}
   alias Apiary.Audit.Entry
+  alias Apiary.ConnectedApplications.{IdToken, Jwt}
   alias Apiary.Organisations.{Membership, Organisation}
   alias ApiaryPro.{Suspensions, WorkspaceAccess}
   alias ApiaryPro.Suspensions.AccountSuspension
@@ -270,6 +271,24 @@ defmodule ApiaryPro.SuspensionsTest do
 
       assert {:ok, _} = Organisations.update_organisation(ctx.owner, %{name: "Renamed"})
       assert {:ok, _} = AccessKeys.add_access_key(ctx.admin.scope, ctx.node, new_key())
+    end
+
+    test "a connected application does not read of it until it is activated", ctx do
+      application = application_fixture()
+      id = ctx.owner.organisation.id
+
+      read = fn ->
+        token = IdToken.issue(application, ctx.owner.user, ["openid", "organisations"], nil)
+        {:ok, %{"organisations" => organisations}} = Jwt.claims(token)
+        Enum.map(organisations, & &1["id"])
+      end
+
+      assert read.() == [id]
+      {:ok, _} = Suspensions.suspend_organisation(ctx.instance_admin, id)
+      assert read.() == []
+      assert [%{organisation_id: ^id}] = Organisations.list_memberships(ctx.owner.user)
+      {:ok, _} = Suspensions.activate_organisation(ctx.instance_admin, id)
+      assert read.() == [id]
     end
 
     test "its access keys are refused at verification until it is activated", ctx do
