@@ -7,13 +7,16 @@ defmodule Apiary.ConnectedApplications.SignInTest do
   # Not async: connecting an application writes in the instance's organisation, which every
   # test shares.
   use Apiary.DataCase, async: false
+  use Oban.Testing, repo: Apiary.Repo
 
+  import Apiary.AccountsFixtures, only: [offset_user_token: 3]
   import Apiary.ConnectedApplicationsFixtures
   import Apiary.OrganisationsFixtures
   import ExUnit.CaptureLog
 
   alias Apiary.{Accounts, ConnectedApplications, Organisations}
   alias Apiary.Accounts.UserToken
+  alias Apiary.Adapters.SeenRequestsPurge
   alias Apiary.ConnectedApplications.{Jwt, SignIn}
 
   setup do
@@ -251,6 +254,21 @@ defmodule Apiary.ConnectedApplications.SignInTest do
       assert count() == 0
     end
 
+    test "once the session's token is too old, and the clean-up takes the rest", ctx do
+      answer = signed_in(ctx)
+      _another = signed_in(ctx)
+      offset_user_token(ctx.session.token, -15, :day)
+
+      refused(
+        fn -> ConnectedApplications.refresh(ctx.application, answer.refresh_token) end,
+        "session has ended"
+      )
+
+      assert count() == 1
+      assert ConnectedApplications.purge(DateTime.utc_now()) == 1
+      assert count() == 0
+    end
+
     test "not with another session of the person", ctx do
       answer = signed_in(ctx)
       Accounts.end_session(session_fixture(ctx.user).token)
@@ -290,6 +308,14 @@ defmodule Apiary.ConnectedApplications.SignInTest do
       assert {:ok, _deleted} = ConnectedApplications.delete(admin, application)
       assert count() == 0
     end
+  end
+
+  test "the job that cleans up every ten minutes deletes what is over", ctx do
+    _over = signed_in(ctx)
+    Accounts.end_session(ctx.session.token)
+    assert count() == 1
+    assert :ok = perform_job(SeenRequestsPurge, %{})
+    assert count() == 0
   end
 
   test "purge/1 deletes what is over, and keeps the rest", ctx do
