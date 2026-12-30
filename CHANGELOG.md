@@ -5410,6 +5410,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - Bandit 1.14.1, Ecto 3.14.3, Phoenix.HTML 4.4.0, and JSV 0.26.2 close published
   advisories, among them a WebSocket message that made the server hold about 150 times the
   message size limit in memory.
+- Phoenix 1.8.19, Phoenix LiveView 1.2.18, Plug 1.21.0, DBConnection 2.10.3, HPAX 1.1.1,
+  and Postgrex 0.23.1 close published advisories.
 - The log filter replaces an invitation link's token before it looks for `qak_` and an
   enrolment code's prefix. Before, a token that contained one of them could leave up to
   39 of its 43 characters in the log line.

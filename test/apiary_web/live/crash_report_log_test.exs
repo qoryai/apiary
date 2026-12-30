@@ -116,8 +116,8 @@ defmodule ApiaryWeb.CrashReportLogTest do
       [
         {%{"type" => "form", "event" => "submit", "value" => %{"user" => %{"password" => m}}},
          [
-           "(FunctionClauseError) no function clause matching in Plug.Conn.Query.decode/4",
-           "Plug.Conn.Query.decode/4",
+           "(FunctionClauseError) no function clause matching in Plug.Conn.Query.decode_query/5",
+           "Plug.Conn.Query.decode_query/5",
            "Phoenix.LiveView.Channel.decode_event_type/3"
          ]},
         {%{"event" => "submit", "value" => %{"password" => m}},

@@ -50,7 +50,7 @@ defmodule Apiary.MixProject do
   defp deps do
     [
       {:bcrypt_elixir, "~> 3.0"},
-      {:phoenix, "~> 1.8.14"},
+      {:phoenix, "~> 1.8.18"},
       {:phoenix_ecto, "~> 4.5"},
       {:ecto_sql, "~> 3.13"},
       {:postgrex, ">= 0.0.0"},
@@ -59,7 +59,7 @@ defmodule Apiary.MixProject do
       {:oban, "~> 2.24"},
       {:phoenix_html, "~> 4.1"},
       {:phoenix_live_reload, "~> 1.2", only: :dev},
-      {:phoenix_live_view, "~> 1.2.0"},
+      {:phoenix_live_view, "~> 1.2.17"},
       # HTML parsed by the HTML5 algorithm (lexbor, a precompiled NIF): the pages of a
       # mockup version are checked as a browser reads them (Apiary.Artifacts.Mockup).
       {:lazy_html, ">= 0.1.0"},
