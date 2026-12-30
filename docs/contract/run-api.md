@@ -234,7 +234,7 @@ counts. Qory Apiary reads it each time it forms the inputs of a session.
 The `inputs` of every run of a stage, any stage, contain `highlight`: Qory Apiary's highlight
 colour, one CSS colour such as `oklch(62% 0.15 70)`, in the run's documents and in the
 answer to `POST next-session`. A demo film that the run records draws its click rings in
-this colour. The value is `--q-ring` of the light theme in `assets/css/app.css`
+this colour. The value is `--q-ring` of the light theme in `ui/priv/css/theme.css`
 (`Apiary.Highlight`), so it changes with the console's colour.
 
 ## A run that a member has

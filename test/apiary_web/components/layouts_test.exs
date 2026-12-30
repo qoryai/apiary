@@ -1127,7 +1127,7 @@ defmodule ApiaryWeb.LayoutsTest do
 
     test "every menu of the frame and of a list's filters has a trigger the Menu hook finds",
          %{conn: conn, scope: scope} do
-      js = File.read!(Path.expand("../../../assets/js/hooks/menu.js", __DIR__))
+      js = File.read!(Path.expand("../../../ui/priv/js/hooks/menu.js", __DIR__))
       [_, trigger] = Regex.run(~r/export const TRIGGER = "([^"]+)"/, js)
 
       for path <- [
@@ -1707,7 +1707,7 @@ defmodule ApiaryWeb.LayoutsTest do
 
       # The stylesheet: the button below 1024 px, the column's heading from 1024 px; the
       # list shown while the button is expanded.
-      css = File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
+      css = ApiaryWeb.Stylesheet.read()
 
       assert css =~
                ~r/\.q-second-toggle\[aria-expanded="true"\] \+ \.q-second-list \{\s*display: grid;/
@@ -1866,7 +1866,7 @@ defmodule ApiaryWeb.LayoutsTest do
     end
 
     test "folded, the sidebar's foot shows the mark alone, and the open menu its version" do
-      css = File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
+      css = ApiaryWeb.Stylesheet.read()
 
       assert css =~
                ~r/\[data-sidebar="collapsed"\] :is\(\.q-brand-name, \.q-brand-chev\) \{\s*display: none;/
@@ -1883,7 +1883,7 @@ defmodule ApiaryWeb.LayoutsTest do
     # file's indent and spacing do not matter. It covers these two boxes only.
     test "keeps its hidden labels inside it" do
       css =
-        File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
+        ApiaryWeb.Stylesheet.read()
         |> String.replace(~r{/\*.*?\*/}s, "")
 
       for class <- ~w(q-canvas-side q-term-tr) do

@@ -131,7 +131,8 @@ checksums above.
 Six git icons of [Lucide](https://lucide.dev), which a domain names for the states of a change
 request (`Apiary.Lingo.Domain.change_icon/2`). They come from Lucide's repository, not from a
 package, and esbuild does not bundle them: the Tailwind plugin `lucide.js` inlines each one as
-the class `lucide-<name>`, which `<.icon>` draws as `heroicons.js` draws `hero-<name>`.
+the class `lucide-<name>`, which `<.icon>` draws as the shared look's
+`ui/priv/css/heroicons.js` draws `hero-<name>`.
 `lucide.js` is this repository's file, not a copy.
 
 Source: `lucide-icons/lucide`, tag `1.89.0` (commit
@@ -160,4 +161,4 @@ needs its file here, with its line in the table.
 
 ## Others
 
-`heroicons.js` and `topbar.js` came with the Phoenix generator; their headers say what they are.
+`topbar.js` came with the Phoenix generator; its header says what it is.

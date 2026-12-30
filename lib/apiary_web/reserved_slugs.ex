@@ -12,8 +12,8 @@ defmodule ApiaryWeb.ReservedSlugs do
   them.
 
   The core reserves the paths it serves, `gateways` among the organisation's pages, which
-  no workspace slug may take, and a few names kept back: `admin`, `api`, `new` and
-  `settings` as organisation slugs, `api` and `new` as workspace slugs. An edition
+  no workspace slug may take, and a few names kept back: `admin`, `api`, `fonts`, `new`
+  and `settings` as organisation slugs, `api` and `new` as workspace slugs. An edition
   reserves the paths it adds, and settles for itself a slug an instance of the core gave
   out before the edition took the instance over. The test (`ApiaryWeb.ReservedSlugsCase`)
   fails when a route of the router the endpoint dispatches to, a static path or a socket
@@ -33,7 +33,7 @@ defmodule ApiaryWeb.ReservedSlugs do
 
   # The first segments of the instance's own paths: the routes, the endpoint's sockets
   # and static files, and the development routes; and a few names kept back (`admin`,
-  # `api`, `new`, `settings`).
+  # `api`, `fonts`, `new`, `settings`).
   @instance ~w(
     .well-known admin api assets dev docs favicon-32.png favicon.ico favicon.svg fonts health
     images instance integrations invitations live new phoenix registry robots.txt settings setup

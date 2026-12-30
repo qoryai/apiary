@@ -43,7 +43,7 @@ defmodule ApiaryWeb.PageComponentsTest do
   end
 
   test "a page's header fits a phone: a long name wraps, and so do the actions" do
-    css = File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
+    css = ApiaryWeb.Stylesheet.read()
 
     rule = fn selector ->
       [body] =
@@ -110,7 +110,7 @@ defmodule ApiaryWeb.PageComponentsTest do
     # The class undoes what makes a thing's bar a bar: not sticky, no bleed to the gutter,
     # no side padding, wrapping in place of the sideways scroll; and the root keeps no room
     # for a sticky bar that a section's tabs are not.
-    css = File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
+    css = ApiaryWeb.Stylesheet.read()
     [rule] = Regex.run(~r/\.q-tabs\.q-tabs-section \{([^}]*)\}/, css, capture: :all_but_first)
 
     for declaration <- [
@@ -195,7 +195,7 @@ defmodule ApiaryWeb.PageComponentsTest do
     refute html =~ "<h2"
 
     # The column goes beside the form once the section has room for both, under it below.
-    css = File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
+    css = ApiaryWeb.Stylesheet.read()
 
     assert css =~
              ".q-settings-main-context {\n    max-width: 66.25rem;\n    container-type: inline-size;"

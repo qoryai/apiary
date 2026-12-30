@@ -31,7 +31,7 @@ defmodule ApiaryWeb do
   # Not `docs`: `priv/static/docs` holds a tree of the documentation per set of features,
   # and the endpoint serves /docs from the instance's tree alone (ApiaryWeb.DocsController).
   def static_paths,
-    do: ~w(assets fonts images favicon.ico favicon.svg favicon-32.png robots.txt)
+    do: ~w(assets images favicon.ico favicon.svg favicon-32.png robots.txt)
 
   def router do
     quote do
@@ -174,7 +174,8 @@ defmodule ApiaryWeb do
       use Phoenix.VerifiedRoutes,
         endpoint: ApiaryWeb.Endpoint,
         router: unquote(router),
-        statics: ApiaryWeb.static_paths()
+        # `/qory_ui`: the fonts of the shared look (`ApiaryWeb.Endpoint`)
+        statics: ["qory_ui" | ApiaryWeb.static_paths()]
     end
   end
 

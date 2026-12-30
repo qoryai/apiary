@@ -8608,7 +8608,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert found(view, "#{row} > :not(.q-xp-parts)") == 0
 
       css =
-        File.read!(Path.expand("../../../../assets/css/app.css", __DIR__))
+        ApiaryWeb.Stylesheet.read()
         |> String.replace(~r{/\*.*?\*/}s, "")
 
       # The strip starts one separator left of the row, and the clip hides the separator of

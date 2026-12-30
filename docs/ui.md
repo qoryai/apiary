@@ -1749,7 +1749,7 @@ a tab 14 px and regular, the current one medium (and a tab's underline honey, th
 step); a count 12 px in the sans face, a tab's in a filled pill and a tab's denials red
 words without one; a pinned target 12.5 px mono; an entry of the second column 14 px, in the column and in
 its disclosure alike.
-The classes of the shell are in `app.css`'s shell block, and they are
+The classes of the shell are in `ui/priv/css/frame.css` and in `app.css`'s shell block, and they are
 `@layer qory`: a Tailwind display utility on the same element loses to them, so the shell
 hides its parts on phones in that block.
 
@@ -2082,7 +2082,8 @@ needs becomes a component, or an attribute of one, not a copy.
   at 16 px; `Apiary.Lingo.Domain.change_icon/2` gives a state's icon and colour, and
   every other domain gets the general Heroicons.
 
-The styles are in `assets/css/app.css`. Overrides of daisyUI are in `@layer utilities`,
+The styles of the shared look are in `ui/priv/css`, and those of this application alone in
+`assets/css/app.css`, which imports them. Overrides of daisyUI are in `@layer utilities`,
 wrapped in `:where()` so a Tailwind utility on the element still wins; the classes a group
 of pages owns are in `@layer qory` and start with `q-`, clear of daisyUI's names.
 
@@ -2144,7 +2145,7 @@ reloads the page when one changes.
 
 ## Colour and themes
 
-`app.css` defines two daisyUI themes, `qory` (light, the default) and `qory-dark`. The
+`ui/priv/css/theme.css` defines two daisyUI themes, `qory` (light, the default) and `qory-dark`. The
 script in `root.html.heex` sets `data-theme` from the theme menu (Auto, Light or Dark,
 kept in `localStorage`); Auto follows the system, and without JavaScript the
 `prefers-color-scheme` block does the same. The dark theme is designed separately, not
@@ -4710,7 +4711,7 @@ the Activity page's.
 - **Motion.** Motion shows cause and effect for what floats; layout, rows and streamed
   inserts never animate. The only loops mean "still being written": the spinner, the
   skeleton and the alive ripple. Under `prefers-reduced-motion: reduce` the global block
-  in `app.css` zeroes every duration, the loops stand still, and a hook that scrolls uses
+  in `ui/priv/css/base.css` zeroes every duration, the loops stand still, and a hook that scrolls uses
   `behavior: "auto"`.
 
 ## Phones and touch
