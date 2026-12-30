@@ -1152,6 +1152,8 @@ shell that runs it before `.env`: a value exported in the shell wins over the li
 | `COMPOSE_PROFILES` | `postgres` in `.env.example` | `postgres` runs the bundled Postgres. Take the line out, or leave it empty, with an external Postgres in `DATABASE_URL`. |
 
 <!-- feature: factory -->
+The profile `github` runs the GitHub adapter: [Connect GitHub](github.md).
+
 For adapters that receive webhooks through a proxy, `compose.yaml` reads one more variable:
 
 | Variable | Required or default | Meaning and accepted values |
