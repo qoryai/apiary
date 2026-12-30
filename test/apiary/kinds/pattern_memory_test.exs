@@ -4,7 +4,7 @@ defmodule Apiary.Kinds.PatternMemoryTest do
   alias Apiary.Kinds.PatternMemory
 
   # The most a compile holds: what a pattern whose code is past PCRE's limit is counted.
-  defp cap, do: PatternMemory.estimate("(?:a){65535}")
+  defp cap, do: PatternMemory.estimate("(?:a){65535}", [])
 
   describe "estimate/1 and estimate/2" do
     # Measured on OTP 29 (PCRE2 10.47): the bytes each source holds once compiled as JSV
@@ -74,7 +74,9 @@ defmodule Apiary.Kinds.PatternMemoryTest do
       {String.duplicate("[^\\s]", 500), 79_248},
       {String.duplicate("[\\S]", 500), 124_704},
       {String.duplicate(".*", 1000), 68_949},
-      {String.duplicate("\\s+", 500), 79_753}
+      {String.duplicate("\\s+", 500), 79_753},
+      # The source JSV keeps, 16100 bytes, is more than the compiled pattern.
+      {String.duplicate("\\p{Script_Extensions=Old_Hungarian}", 460), 17_353}
     ]
 
     test "is at least what each family of patterns was measured to hold" do
@@ -110,8 +112,10 @@ defmodule Apiary.Kinds.PatternMemoryTest do
     end
 
     test "counts a pattern's code at most at the cap, and its names beyond it" do
-      assert PatternMemory.estimate("(?:a){7900}b") == cap()
-      assert PatternMemory.estimate("(?:(?:(?:a){1000}){1000}){1000}") == cap()
+      assert PatternMemory.estimate("(?:a){7900}b") == cap() + byte_size("(?:a){7900}b")
+
+      assert PatternMemory.estimate("(?:(?:(?:a){1000}){1000}){1000}") ==
+               cap() + byte_size("(?:(?:(?:a){1000}){1000}){1000}")
 
       names = "(?J)(?<" <> String.duplicate("a", 128) <> ">)" <> String.duplicate("(?<b>)", 1500)
       assert PatternMemory.estimate(names, [:unicode, :ucp]) > cap()
@@ -119,7 +123,7 @@ defmodule Apiary.Kinds.PatternMemoryTest do
 
     test "counts at the cap what it does not read" do
       for source <- ["(?x)a", "(?ix-s)a", "(?x:a)", "(?C1)a", "(?C)a", "(*ACCEPT)", "(?*a)"] do
-        assert PatternMemory.estimate(source) == cap(), inspect(source)
+        assert PatternMemory.estimate(source) >= cap(), inspect(source)
         assert PatternMemory.estimate(source, []) == cap(), inspect(source)
       end
 

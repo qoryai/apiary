@@ -260,9 +260,9 @@ defmodule Apiary.Integrations.Description do
   # The most bytes the patterns of a settings check may hold once compiled, those of the
   # schema and the settings checked against `"format": "regex"`, by the estimates of
   # `Apiary.Kinds.PatternMemory`: 16 MiB, as much as the heap of the budget. Measured on
-  # OTP 29: 1000 settings, each against `^[a-z0-9]{1,40}$`, are estimated at 1128000
-  # bytes, 14.9 times fewer, and their compiled patterns hold about 219 bytes each; a
-  # schema of 1950 patterns such as `(?:a){7900}b1` is estimated at 161740800 bytes, and
+  # OTP 29: 1000 settings, each against `^[a-z0-9]{1,40}$`, are estimated at 1144000
+  # bytes, 14.7 times fewer, and their compiled patterns hold about 219 bytes each; a
+  # schema of 1950 patterns such as `(?:a){7900}b1` is estimated at 161766150 bytes, and
   # built, it took the node 126 MiB more memory.
   @pattern_bytes 16_777_216
 

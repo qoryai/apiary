@@ -67,7 +67,7 @@ defmodule Apiary.MixProject do
       # The component storybook at /dev/storybook (docs/ui.md), in development; in test
       # too, where every story is rendered. Never in a release.
       {:phoenix_storybook, "~> 1.5", only: [:dev, :test]},
-      {:jsv, "~> 0.23"},
+      {:jsv, "~> 0.29"},
       # YAML, read for harness documents only (Apiary.Harnesses.Reader): yamerl, the parser
       # under yaml_elixir, called directly, so that the reader refuses anchors and aliases
       # from the parser's tokens before any node is built, and refuses a repeated key.
