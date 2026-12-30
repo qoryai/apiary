@@ -2832,6 +2832,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+- `DATABASE_URL` takes `channel_binding=require`, `prefer` or `disable`, as libpq does.
+  Before, it had no effect.
 <!-- feature: observability -->
 - The workspace **Overview** is new. **Waiting on you**, **In progress**, **Stopped** and
   **Done** show the work items, each with the one thing to do or its result. Under them, the
@@ -5436,6 +5438,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - Bandit 1.14.1, Ecto 3.14.3, Phoenix.HTML 4.4.0, and JSV 0.26.2 close published
   advisories, among them a WebSocket message that made the server hold about 150 times the
   message size limit in memory.
+- Phoenix 1.8.19, Phoenix LiveView 1.2.18, Plug 1.21.0, DBConnection 2.10.3, HPAX 1.1.1,
+  Postgrex 0.23.1, Mint 1.12.2, MDEx 0.15.4, idna 8.0.0 and Swoosh 1.32.0 close published
+  advisories.
 - The log filter replaces an invitation link's token before it looks for `qak_` and an
   enrolment code's prefix. Before, a token that contained one of them could leave up to
   39 of its 43 characters in the log line.
@@ -5495,8 +5500,24 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   integrations down, back up, and empty the tables `workspace_connections`,
   `connection_targets`, `integration_releases` and `service_definitions`. Add the
   integrations again after it.
+- A `DATABASE_URL` with `channel_binding=require` and no `sslmode` no longer connects: add
+  `sslmode=require`, or remove `channel_binding`. An empty or unknown `channel_binding`
+  stops the start: remove it.
 - Replace `compose.yaml` with the release's. With the old file, Qory Apiary does not start:
   it cannot read its keys.
+<!-- feature: secrets -->
+- A `pattern` in the `settings` of an integration's description is now read as ECMA-262
+  reads it. One with a bare `]` outside a class, such as `^\[[A-Z]+]$`, with `(?x)` or
+  `(?#…)`, or over 8192 bytes is refused: write `\]`, and write the pattern without the
+  option or the comment. For `[[:alpha:]]` write `[A-Za-z]`, and for `[^]]+` write
+  `[^\]]+`. `\d`, `\w` and `\b` match ASCII only, so write `\p{L}` or `\p{Nd}` for
+  other letters and digits, and `.` no longer matches a carriage return, U+2028 or U+2029.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- The same goes for a `pattern` in the JSON Schema of an artifact type, except the limit
+  of 8192 bytes. Change a stored type with such a pattern: until then, a run's push of
+  that type is refused.
+<!-- /feature -->
 <!-- feature: factory -->
 - To turn on the GitHub adapter, set `QORY_GITHUB_PUBLIC_URL` in `.env` to
   `https://github.<host of PUBLIC_URL>`, with no slash at the end: Qory Apiary calls the

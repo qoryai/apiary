@@ -95,7 +95,14 @@ defmodule ApiaryWeb.ArtifactLive.Markdown do
   @budget [heap_words: 8_388_608, reductions: 100_000_000, ms: 10_000]
 
   @parse_options [
-    extension: [table: true, strikethrough: true, autolink: true, tasklist: true],
+    # `inline_code_attributes` would drop a `{…}` that touches inline code.
+    extension: [
+      table: true,
+      strikethrough: true,
+      autolink: true,
+      tasklist: true,
+      inline_code_attributes: false
+    ],
     render: [unsafe: false],
     syntax_highlight: nil
   ]

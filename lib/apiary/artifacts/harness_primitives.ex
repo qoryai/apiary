@@ -19,7 +19,7 @@ defmodule Apiary.Artifacts.HarnessPrimitives do
 
   # The copy's patterns are outside the estimate of `Apiary.Kinds.PatternMemory`, which
   # counts those of the type's schema. The copy is fixed, and `PatternMemory.schema/1`
-  # puts its patterns at 50,580 bytes against the 16 MiB budget, so this is accepted.
+  # puts its patterns at 53,583 bytes against the 16 MiB budget, so this is accepted.
   @schema @path |> File.read!() |> Jason.decode!() |> Apiary.Kinds.Pattern.end_only()
   @id Map.fetch!(@schema, "$id")
 

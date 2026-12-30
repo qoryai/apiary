@@ -27,6 +27,8 @@ defmodule Apiary.Kinds.RegexFormatTest do
   defp verdict({:ok, %Regex{source: source}}), do: {:ok, source}
   defp verdict({:error, _} = error), do: error
 
+  defp default(pattern), do: JSV.FormatValidator.Default.validate_cast("regex", pattern)
+
   defp reductions do
     {:reductions, reductions} = Process.info(self(), :reductions)
     reductions
@@ -39,17 +41,24 @@ defmodule Apiary.Kinds.RegexFormatTest do
     reductions()
   end
 
-  test "each pattern gets the verdict JSV's default gives, the first time and after" do
+  test "each pattern gets the verdict Regex.compile/1 gives, the first time and after" do
     for pattern <- @valid ++ @invalid do
-      default = verdict(JSV.FormatValidator.Default.validate_cast("regex", pattern))
+      expected = verdict(Regex.compile(pattern))
 
       assert fresh(fn ->
                for _ <- 1..2, do: verdict(RegexFormat.validate_cast("regex", pattern))
-             end) == [default, default]
+             end) == [expected, expected]
     end
 
     assert Enum.all?(@valid, &match?({:ok, _}, Regex.compile(&1)))
     assert Enum.all?(@invalid, &match?({:error, _}, Regex.compile(&1)))
+  end
+
+  test "a pattern that only JSV's default refuses is valid" do
+    for pattern <- ["a]", "a(?#c)", "(?x)a", String.duplicate("a", 8193)] do
+      assert {:error, _} = default(pattern)
+      assert {:ok, _} = fresh(fn -> RegexFormat.validate_cast("regex", pattern) end)
+    end
   end
 
   test "a schema built with it accepts and refuses each value as one built with the default" do
