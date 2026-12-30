@@ -522,7 +522,8 @@ and of the key it verified under.
 
 - `ApiaryWeb.Contract.DiagnosticsController` calls `Apiary.Access.check/3` with
   `run.read_diagnostics` and the run. The key is at the instance and reads the
-  diagnostics of a run of any organisation and workspace. Feature `observability`.
+  diagnostics of a run of any organisation and workspace, and with `events_before` its
+  earlier events. Feature `observability`.
 - `ApiaryWeb.Contract.RunListController` calls it with `run.list_instance` and `%Run{}`, a
   run with no organisation and no workspace, which stands for every run of the instance,
   for `GET /v1/runs`. A key that fails gets `401`. Feature `observability`.

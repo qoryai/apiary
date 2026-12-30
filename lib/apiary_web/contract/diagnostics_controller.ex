@@ -16,6 +16,13 @@ defmodule ApiaryWeb.Contract.DiagnosticsController do
   `rn_` form, a run's number among them, or of no run is `404` `not_found`, and a document
   that cannot be built is
   `503` `unavailable`. Nothing of the run, the key or the document is logged.
+
+  With the query parameter `events_before`, a sequence, the `200` answer is a page of the
+  run's events below that sequence in place of the document
+  (`Apiary.Runs.Diagnostics.encode_events/3`). A value outside its rule
+  (`Apiary.Runs.Diagnostics.events_before/1`) is `400`
+  `{"error":"invalid_request","parameter":"events_before"}`, once the run is found. Any
+  other parameter is ignored.
   """
   use ApiaryWeb, :controller
   use ApiaryWeb.Features, :observability
@@ -31,14 +38,24 @@ defmodule ApiaryWeb.Contract.DiagnosticsController do
 
     with true <- Run.public_id?(run_id),
          %Run{} = run <- Repo.get_by(Run, public_id: run_id),
-         :ok <- Access.check(scope, :"run.read_diagnostics", run) do
-      body = Diagnostics.encode(run, scope)
+         :ok <- Access.check(scope, :"run.read_diagnostics", run),
+         {:ok, before} <- Diagnostics.events_before(conn.query_string) do
+      body =
+        if before,
+          do: Diagnostics.encode_events(run, before),
+          else: Diagnostics.encode(run, scope)
 
       conn
       |> put_resp_content_type("application/json")
       |> send_resp(200, body)
     else
-      _none -> conn |> put_status(404) |> json(%{error: "not_found"})
+      {:error, "events_before" = parameter} ->
+        conn
+        |> put_status(400)
+        |> json(%{error: "invalid_request", parameter: parameter})
+
+      _none ->
+        conn |> put_status(404) |> json(%{error: "not_found"})
     end
   rescue
     exception ->

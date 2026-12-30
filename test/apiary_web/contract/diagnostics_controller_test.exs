@@ -313,6 +313,93 @@ defmodule ApiaryWeb.Contract.DiagnosticsControllerTest do
       end
     end
 
+    defp diagnose_query(key, seed, run_id, query) do
+      signed_get(build_conn(), key.key_id, seed, "/v1/runs/#{run_id}/diagnostics?" <> query)
+    end
+
+    @tag :contract
+    test "with events_before, answers the events below the sequence, signed, of any run of the instance",
+         %{admin: admin, key: key, seed: seed, run: run} do
+      refute run.organisation_id == admin.organisation.id
+      events_fixture(run, [{2, "run.heartbeat", %{}}, {3, "run.exited", %{"exit_code" => 0}}])
+
+      # The name and the value are percent-decoded, and an empty pair is no parameter.
+      for query <- ["events_before=3", "&events%5Fbefore=%33&", "other=1&events_before=3"] do
+        conn = diagnose_query(key, seed, run.public_id, query)
+        assert conn.status == 200, conn.resp_body
+        assert signed_answer?(conn)
+        assert [<<"application/json", _::binary>>] = get_resp_header(conn, "content-type")
+
+        page = Jason.decode!(conn.resp_body)
+        assert DiagnosticsSchema.validate(DiagnosticsSchema.events(), page) == :ok
+        assert %{"version" => 1, "events_omitted" => 0, "events" => events} = page
+        assert map_size(page) == 3
+        assert [%{"sequence" => 1, "data" => %{"note" => "ok"}}, %{"sequence" => 2}] = events
+      end
+    end
+
+    test "without events_before, answers the document, whatever other parameter is there",
+         %{key: key, seed: seed, run: run} do
+      conn = diagnose_query(key, seed, run.public_id, "before=3")
+      assert conn.status == 200
+      assert %{"run" => _, "events" => [%{"sequence" => 1}]} = Jason.decode!(conn.resp_body)
+    end
+
+    test "refuses an events_before that breaks its rule, or is given twice",
+         %{key: key, seed: seed, run: run} do
+      for query <- [
+            "events_before",
+            "events_before=",
+            "events_before=0",
+            "events_before=01",
+            "events_before=-1",
+            "events_before=%2B1",
+            "events_before=1.0",
+            "events_before=1%0A",
+            "events_before=ten",
+            "events_before=9223372036854775808",
+            "events_before=10000000000000000000",
+            "events_before=2&events_before=2",
+            "events_before=&events_before=2"
+          ] do
+        refused!(diagnose_query(key, seed, run.public_id, query), "events_before")
+      end
+
+      conn = diagnose_query(key, seed, run.public_id, "events_before=9223372036854775807")
+      assert conn.status == 200
+    end
+
+    test "with events_before, a run id of no run is not found", %{key: key, seed: seed} do
+      for query <- ["events_before=2", "events_before=0"] do
+        conn = diagnose_query(key, seed, Run.new_public_id(), query)
+        assert conn.status == 404
+        assert signed_answer?(conn)
+        assert Jason.decode!(conn.resp_body) == %{"error" => "not_found"}
+      end
+    end
+
+    test "with events_before, refuses a key of another kind, and a query the signature does not cover",
+         %{key: key, seed: seed, run: run} do
+      %{scope: scope} = sign_up_fixture()
+
+      %{access_key: node_key, secret: node_seed} =
+        Apiary.AccessKeysFixtures.access_key_fixture(scope)
+
+      assert_unauthorized(diagnose_query(node_key, node_seed, run.public_id, "events_before=2"))
+
+      # Signed for the sequence 2, and sent with 3.
+      path = "/v1/runs/#{run.public_id}/diagnostics"
+      signed = signed_get(build_conn(), key.key_id, seed, path <> "?events_before=2")
+      assert signed.status == 200
+
+      headers = Enum.filter(signed.req_headers, fn {name, _} -> name =~ "x-qory-" end)
+
+      build_conn()
+      |> Map.update!(:req_headers, &(&1 ++ headers))
+      |> get(path <> "?events_before=3")
+      |> assert_unauthorized()
+    end
+
     # The features are the node's: observability, which every other needs, cannot be
     # left out of a set the tag parses, so the test switches it off for its run. The
     # contract has no refusal schema of the run diagnostics: the body is the one of a run
