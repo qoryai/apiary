@@ -434,6 +434,18 @@ replaces the navigation it is in.
   Invite people and, for whoever manages members, the workspace People's Manage people
   lead there too, since membership is the organisation's; nothing else in a workspace
   does.
+- **Organisation settings › Integrations** (`/:org/settings/integrations`,
+  `ApiaryWeb.AdapterLive.Index`, with the feature `factory`) lists the instance's adapters.
+  An installed one says how many collections it reaches, in the adapter's word; one that
+  has no collections, such as an adapter of a connected application, says only Installed.
+  The foot note names the integrations with collections, and there is none without one. An
+  integration's page (`…/:adapter_id`, `ApiaryWeb.AdapterLive.Show`) has its collections.
+  For an adapter without collections it says "Connecting…" until the adapter reports the
+  account, then has the part Account, the account's name. Where the organisation enters
+  keys for the adapter, owners and admins have Change keys beside the account, which opens
+  the adapter's page, and a danger zone with Uninstall…, confirmed in place at
+  `…/uninstall`, with the sentence of the adapter's description on what is left to do at
+  its system.
 - **A machine's** (`/:org/:workspace/machines/:node_id/settings`), the last tab of the
   machine's page (Machines, below): General (name, kind, a pool's machine limit, and its
   danger zone). The page's header is the machine's, so the section list and the section sit under the
@@ -829,8 +841,9 @@ title, one muted sentence of what it does and what cannot be undone, and at the 
 default button in the error colour, Delete organisation…, Delete workspace… or Delete
 account…. No box, and never an entry of a list. **Its confirmation is inline, never a
 dialog**: the button is a patch to the act's path, `/:org/settings/danger`,
-`/:org/:workspace/settings/danger`, `/users/settings/delete` and a machine's
-`/machines/:node_id/settings/delete` (the older `/…/settings/delete` paths open the same),
+`/:org/:workspace/settings/danger`, `/users/settings/delete`, a machine's
+`/machines/:node_id/settings/delete` and an integration's
+`/:org/settings/integrations/:adapter_id/uninstall` (the older `/…/settings/delete` paths open the same),
 and there the line expands in place under its sentence
 (`SettingsComponents.deletion_confirm/1`), set apart by a rule in the error colour at its
 left: what is lost, the field asked to confirm where there is one (the slug, or for the

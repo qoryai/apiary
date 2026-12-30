@@ -495,6 +495,18 @@ of its subject and writes no audit entry.
 key alone, before it looks up a collection. The change requests are kept as they are and
 write no audit entry.
 
+`adapter_key` alone has `adapter.connection_secrets_set` and
+`adapter.connection_secrets_seal`, of the feature `factory`, for an adapter that stores and
+reads the keys of one connection (`Apiary.Adapters.ConnectionSecrets`,
+[contract-assumptions.md](contract-assumptions.md), The keys of a connection). Both are
+asked of the adapter, before the connection is looked up. Owners and admins have
+`adapter.uninstall`, asked of the organisation, which ends such a connection and deletes its
+keys (`Apiary.Adapters.uninstall/2`). The instance has `adapter.connection_secrets_delete`,
+for the keys that go when a connection ends in another way, or that no account uses.
+Storing and deleting are entries in the trail of the connection's organisation, about the
+organisation. A read is an entry in the trail of the instance's organisation, about the
+adapter. An entry has the names of the keys, never a value.
+
 Owners, admins and members have `work_item.link_change`, of the feature `factory`, to link a
 change request to a live work item of their workspace and to remove a link.
 `Apiary.ChangeRequests.Links` asks it of the work item, and each act writes one audit entry,
@@ -1120,6 +1132,10 @@ The modes keep a row that only names another out of it:
   (`dispatch_runs`) as a write of its variables does. A new organisation secret and a
   workspace's variable saved at the same moment take turns on the workspace's row, so the
   second checks its spelling and the run limit against the first.
+- A write of a connection's keys (`Apiary.Adapters.ConnectionSecrets`) holds the adapter's
+  row `FOR SHARE`, then the connection's `FOR UPDATE`, as an uninstall does. So keys that
+  come while the connection ends are refused, or deleted with it. The deletion of keys that
+  no account uses holds the connection's row `FOR UPDATE` and looks again.
 - A marking for deletion locks the organisation's row `FOR NO KEY UPDATE`, and a
   workspace's marking locks every workspace of the organisation in use: they wait for a
   write in flight, and one asked after them waits and then sees them. What an edition

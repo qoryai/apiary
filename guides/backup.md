@@ -183,6 +183,13 @@ It also encrypts the stored secret values, the table `secret_values`, each under
 key of its workspace or of its organisation, which is kept encrypted under a key derived
 from it.
 <!-- /feature -->
+<!-- feature: factory -->
+
+It also encrypts the keys that organisations entered for their integrations, the table
+`adapter_connection_secrets`, each under the data key of its organisation. After a restore
+they are as they were when the dump was taken: enter again a key that was replaced since.
+An integration uninstalled since is installed again: uninstall it again.
+<!-- /feature -->
 
 It also encrypts the SMTP password saved in Instance settings › Mail, which a restore keeps
 with the secret the dump recorded. Where that saved password cannot be read, mail from
