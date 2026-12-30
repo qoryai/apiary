@@ -2826,6 +2826,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+- `DATABASE_URL` takes `channel_binding=require`, `prefer` or `disable`, as libpq does.
+  Before, it had no effect.
 <!-- feature: workflow_model -->
 - A run of a process that an event or feedback starts, such as Resolve conflicts, pushes no
   unfinished work when it stops halfway, also where a member started it. This needs a qory

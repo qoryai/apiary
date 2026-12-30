@@ -196,6 +196,9 @@ the connection is as with no `sslmode` (the first row above), where libpq takes
 nothing here, where libpq checks the certificate against that file. Write
 `sslmode=verify-full` for a checked connection.
 
+`channel_binding` is read as libpq reads it: `require`, `prefer` or `disable`. `require`
+needs TLS. Any other value stops the boot.
+
 A CA your provider does not publish to the system's store is a file you mount into the
 container, with a `compose.override.yaml` beside `compose.yaml`, and name with
 `sslrootcert`. Written as `postgres://`, the same URL serves `pg_dump` and `psql` too
