@@ -2121,6 +2121,16 @@ defmodule ApiaryWeb.AdapterLive.ShowTest do
       assert Repo.reload!(connection).ended_reason == :uninstalled
     end
 
+    test "a second open page follows an uninstall", ctx do
+      connection = ctx.connection.(:connected)
+      :ok = report_account(ctx.webshop, connection)
+      {:ok, lv, _html} = live(ctx.conn, page(ctx.scope, ctx.webshop.adapter))
+      assert has_element?(lv, "#integration-account")
+
+      {:ok, _ended} = Apiary.Adapters.uninstall(ctx.scope, ctx.webshop.adapter)
+      assert words(lv, "#integration-status") == "Not installed."
+    end
+
     test "an open page whose account ends later says Connecting…, with Install", ctx do
       connection = ctx.connection.(:connected)
       {:ok, lv, _html} = live(ctx.conn, page(ctx.scope, ctx.webshop.adapter))

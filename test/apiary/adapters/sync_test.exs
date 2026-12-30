@@ -805,6 +805,50 @@ defmodule Apiary.Adapters.SyncTest do
       refute_received {:connection_changed, _payload}
     end
 
+    test "so does one that changes whether it has collections, its keys or its last sentence",
+         %{scope: scope, adapter: adapter, key_scope: key_scope} do
+      {connection, _nonce} = connection_fixture(scope, adapter, :connected)
+      document = contract_description("example-application-adapter.json")
+
+      without_keys =
+        update_in(
+          document,
+          ["roles", "application_adapter"],
+          &Map.delete(&1, "connection_secrets")
+        )
+
+      :ok = Collections.subscribe(scope)
+
+      told? = fn ->
+        receive do
+          {:connection_changed, payload} ->
+            assert payload == %{connection_id: connection.id, adapter_id: adapter.id}
+            true
+        after
+          0 -> false
+        end
+      end
+
+      # Each start finds one field that differs from what it says, and the next one none.
+      for {document, field, stored} <- [
+            {without_keys, :collections, true},
+            {document, :connection_secret_names, ["api-key"]},
+            {document, :disconnect, "End it there."}
+          ] do
+        start = %{declaration() | description: read_description(document)}
+        {:ok, _} = Adapters.declare(key_scope, start)
+        _ = told?.()
+
+        {1, _} =
+          Repo.update_all(from(n in Node, where: n.id == ^adapter.id), set: [{field, stored}])
+
+        assert {:ok, _} = Adapters.declare(key_scope, start)
+        assert told?.(), "#{field}"
+        assert {:ok, _} = Adapters.declare(key_scope, start)
+        refute told?.(), "#{field}"
+      end
+    end
+
     test "a start whose connections the database fails to read answers as stored, and logs it",
          %{scope: scope, adapter: adapter, key_scope: key_scope} do
       {_connection, _nonce} = connection_fixture(scope, adapter, :listed)
