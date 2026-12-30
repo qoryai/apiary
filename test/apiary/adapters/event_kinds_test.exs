@@ -17,7 +17,7 @@ defmodule Apiary.Adapters.EventKindsTest do
     described = describe_source(adapter, "example-source-events.json")
 
     assert %{"kind" => "case.replied", "label" => "When a customer replies"} in described.event_kinds
-    assert length(described.event_kinds) == 11
+    assert length(described.event_kinds) == 12
     assert Repo.get!(Node, adapter.id).event_kinds == described.event_kinds
 
     assert describe_source(described, "acme-tracker.json").event_kinds == []
