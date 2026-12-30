@@ -3699,8 +3699,9 @@ Executions tab use it.
   named after that workflow and starts only from the … menu. A click on a lane but the
   take-in process's opens it beside the canvas, in place of the stage, as "Edit Fix failed
   checks" with **Starts** (none, "When a member gives feedback", or a kind the
-  integrations label, but `change.review_commented`, `change.base_failed` and
-  `ticket.change_linked`), "From the … menu", **Workflow** for a process of one step
+  integrations label, but `change.review_commented`, `change.base_failed`,
+  `change.checks_passed` and `ticket.change_linked`), "From the … menu", **Workflow** for a
+  process of one step
   ("No workflow", then the workflows offered; a process named after its old workflow takes
   the new one's name), and **Rounds before a member is asked**, 1 to 10 (2 where the file
   sets none). A round limit that is no number from 1 to 10 changes nothing and shows

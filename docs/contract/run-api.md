@@ -710,7 +710,8 @@ Returns `200` with the work item snapshot:
   An event has a note when its kind is `change.conflicted`, `change.out_of_date` or
   `change.checks_failed`, or when a process of a `qory.process/v2` file starts
   on its kind. A `change.review_commented`, a `change.base_failed` and a
-  `change.checks_passed` event have no note. `id`, `stage_id` and `by` are null, and the note has no `artifact_version_id`.
+  `change.checks_passed` event have no note. `id`, `stage_id` and `by` are null, and the
+  note has no `artifact_version_id`.
   `note` is the adapter's line about the event and `at` is the event's time. `event.key`
   is the adapter's key of the event, and `event.label` is the label of the kind in the
   adapter's `event_kinds`, or null where the adapter lists no such kind. The note is gone

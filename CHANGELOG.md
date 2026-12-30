@@ -39,8 +39,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   adapter sends the whole list again, and the run reads the new list.
 - A run reads the checks of its work item's open change requests in `change_requests` of
   `GET work-item`: the version they ran on, whether they passed, failed or still run, and
-  their names. An adapter reports checks that passed with the event `change.checks_passed`,
-  which starts no run.
+  the names of the checks that passed or failed. An adapter reports checks that passed with
+  the event `change.checks_passed`, which starts no run.
 - Each commit and other reference of a change, on a stage's tab and a run's page, links to
   its page where the integration has a link template for its system. The target of the
   change stays text. An integration's `links` are read at its next start.
