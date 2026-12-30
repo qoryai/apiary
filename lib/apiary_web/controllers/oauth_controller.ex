@@ -14,7 +14,7 @@ defmodule ApiaryWeb.OauthController do
 
   A request to `authorize/2` with an unknown application or another return address than the
   stored one is answered "Not Found", and nobody is sent to the address it had. The reason
-  of each refusal is in the log, with the application's id.
+  of each refusal is in the log, with the application's id where the request names one.
   """
   use ApiaryWeb, :controller
 
@@ -193,18 +193,19 @@ defmodule ApiaryWeb.OauthController do
       {:ok, application} ->
         if params["client_id"] in [nil, Application.client_id(application)],
           do: {:ok, application},
-          else: unproven("another client_id")
+          else: unproven("another client_id", application)
 
-      {:error, reason} ->
-        unproven(reason)
+      {:error, reason, application} ->
+        unproven(reason, application)
 
       false ->
-        unproven("no client_assertion_type")
+        unproven("no client_assertion_type", nil)
     end
   end
 
-  defp unproven(reason) do
-    Logger.warning("a connected application did not prove itself: #{reason}")
+  defp unproven(reason, application) do
+    named = if application, do: ", application=#{application.id}"
+    Logger.warning("a connected application did not prove itself: #{reason}#{named}")
     {:error, "invalid_client"}
   end
 

@@ -23,11 +23,7 @@ defmodule Apiary.ConnectedApplications.RacesTest do
   setup do: on_exit(&remove/0)
 
   defp remove do
-    Ecto.Adapters.SQL.Sandbox.unboxed_run(Repo, fn ->
-      for table <- [Application, SigningKey], do: Repo.delete_all(table)
-    end)
-
-    :ok
+    Ecto.Adapters.SQL.Sandbox.unboxed_run(Repo, &delete_applications/0)
   end
 
   # A sign-in of a person: their session, and the first answer.

@@ -4,7 +4,17 @@ defmodule Apiary.ConnectedApplicationsFixtures do
   made for the test.
   """
 
-  alias Apiary.{ConnectedApplications, OrganisationsFixtures}
+  alias Apiary.{ConnectedApplications, OrganisationsFixtures, Repo}
+  alias Apiary.ConnectedApplications.{Application, SigningKey}
+
+  @doc """
+  delete_applications/0 deletes every application and every key that signs, such as those
+  a race (`Apiary.Races`) that was stopped half way left behind.
+  """
+  def delete_applications do
+    for table <- [Application, SigningKey], do: Repo.delete_all(table)
+    :ok
+  end
 
   @doc "application_key/0 is a P-256 key pair as a JWK, the private half with it."
   def application_key do

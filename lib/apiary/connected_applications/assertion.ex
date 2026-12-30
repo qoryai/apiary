@@ -22,7 +22,7 @@ defmodule Apiary.ConnectedApplications.Assertion do
   @lifetime 300
   @leeway 60
 
-  @typedoc "Why an assertion is refused, for the log."
+  @typedoc "Why an assertion is refused."
   @type refusal ::
           :no_assertion
           | :unknown_application
@@ -34,18 +34,26 @@ defmodule Apiary.ConnectedApplications.Assertion do
 
   @doc """
   prove/3 is the application that `assertion` proves at `now`, for the instance of the
-  address `issuer`.
+  address `issuer`; or, for the log, why it is refused and the application it names, nil
+  for none that is connected.
   """
-  @spec prove(term, String.t(), DateTime.t()) :: {:ok, Application.t()} | {:error, refusal}
+  @spec prove(term, String.t(), DateTime.t()) ::
+          {:ok, Application.t()} | {:error, refusal, Application.t() | nil}
   def prove(assertion, issuer, %DateTime{} = now) do
     with {:ok, %{"sub" => client_id}} <- unproven(assertion),
-         {:ok, application} <- application(client_id),
-         {:ok, claims} <- verified(assertion, application),
-         :ok <- issued_by(claims, application),
-         :ok <- audience(claims, issuer),
-         :ok <- times(claims, DateTime.to_unix(now)),
-         :ok <- once(claims, application),
-         do: {:ok, application}
+         {:ok, application} <- application(client_id) do
+      with {:ok, claims} <- verified(assertion, application),
+           :ok <- issued_by(claims, application),
+           :ok <- audience(claims, issuer),
+           :ok <- times(claims, DateTime.to_unix(now)),
+           :ok <- once(claims, application) do
+        {:ok, application}
+      else
+        {:error, reason} -> {:error, reason, application}
+      end
+    else
+      {:error, reason} -> {:error, reason, nil}
+    end
   end
 
   @doc "purge/1 deletes what is kept of the assertions past their time at `now`."

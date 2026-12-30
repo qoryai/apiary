@@ -15,6 +15,7 @@ defmodule Apiary.ConnectedApplicationsTest do
   alias Apiary.ConnectedApplications.{PublicKey, SigningKey}
 
   setup do
+    delete_applications()
     %{admin: instance_admin_scope()}
   end
 

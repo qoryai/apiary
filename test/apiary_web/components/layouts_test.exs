@@ -1304,6 +1304,7 @@ defmodule ApiaryWeb.LayoutsTest do
     end
 
     test "are not there without one, nor in a person's sidebar", %{conn: conn, scope: scope} do
+      Apiary.ConnectedApplicationsFixtures.delete_applications()
       {:ok, view, _html} = live(conn, ~p"/#{scope.organisation}/#{scope.workspace}")
       refute has_element?(view, "[id^='nav-application-']")
 

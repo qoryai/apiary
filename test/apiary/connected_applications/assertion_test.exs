@@ -27,7 +27,13 @@ defmodule Apiary.ConnectedApplications.AssertionTest do
   end
 
   defp prove(ctx, changes) do
-    ctx.application |> claims(changes) |> sign_es256(ctx.key) |> Assertion.prove(@issuer, @now)
+    ctx.application |> claims(changes) |> sign_es256(ctx.key) |> prove()
+  end
+
+  # The application proven, or why not.
+  defp prove(assertion) do
+    with {:error, reason, _application} <- Assertion.prove(assertion, @issuer, @now),
+         do: {:error, reason}
   end
 
   test "proves the application, for the instance as text and as a list of one", ctx do
@@ -38,8 +44,8 @@ defmodule Apiary.ConnectedApplications.AssertionTest do
 
   test "works once", ctx do
     assertion = ctx.application |> claims() |> sign_es256(ctx.key)
-    assert {:ok, _application} = Assertion.prove(assertion, @issuer, @now)
-    assert Assertion.prove(assertion, @issuer, @now) == {:error, :replayed}
+    assert {:ok, _application} = prove(assertion)
+    assert prove(assertion) == {:error, :replayed}
 
     {:ok, %{"jti" => jti}} = Jwt.claims(assertion)
     assert prove(ctx, %{"jti" => jti}) == {:error, :replayed}
@@ -101,11 +107,11 @@ defmodule Apiary.ConnectedApplications.AssertionTest do
           header <> "." <> body <> "." <> Base.url_encode64(<<0::512>>, padding: false),
           header <> "." <> body <> "."
         ] do
-      assert Assertion.prove(token, @issuer, @now) == {:error, :signature}
+      assert Assertion.prove(token, @issuer, @now) == {:error, :signature, ctx.application}
     end
 
     for token <- [nil, "", "a.b.c", "a.b", %{}, good <> ".", String.duplicate("a", 9_000)],
-        do: assert(Assertion.prove(token, @issuer, @now) == {:error, :no_assertion})
+        do: assert(Assertion.prove(token, @issuer, @now) == {:error, :no_assertion, nil})
   end
 
   test "is kept until no clock takes it any more", ctx do

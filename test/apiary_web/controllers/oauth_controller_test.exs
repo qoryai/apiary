@@ -16,6 +16,8 @@ defmodule ApiaryWeb.OauthControllerTest do
 
   @assertion_type "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 
+  setup do: delete_applications()
+
   defp connected(_ctx) do
     {application, key} = application_with_key_fixture()
     %{application: application, key: key, user: sign_up_fixture().user}
@@ -271,7 +273,18 @@ defmodule ApiaryWeb.OauthControllerTest do
       for params <- [
             %{},
             proof(ctx) |> Map.delete("client_assertion_type"),
-            proof(ctx) |> Map.delete("client_assertion"),
+            proof(ctx) |> Map.delete("client_assertion")
+          ] do
+        {conn, log} =
+          with_log(fn -> post(build_conn(), ~p"/oauth/token", Map.merge(code, params)) end)
+
+        assert json_response(conn, 401) == %{"error" => "invalid_client"}
+        assert log =~ "did not prove itself"
+        refute log =~ "application="
+      end
+
+      # Whoever names a connected application is refused with its id in the log.
+      for params <- [
             proof(%{ctx | key: key}),
             proof(ctx, %{"aud" => ApiaryWeb.Endpoint.url() <> "/oauth/token"}),
             Map.put(proof(ctx), "client_id", other.address)

@@ -15,6 +15,7 @@ defmodule ApiaryWeb.InstanceLive.ApplicationsTest do
   @wrong_address "Correct the address: write it as https://, a host, an optional port and an optional path."
 
   setup do
+    delete_applications()
     Apiary.Edition.put_test_stub(Apiary.EditionStubs.SetUpFinished)
   end
 
