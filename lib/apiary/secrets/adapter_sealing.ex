@@ -71,12 +71,14 @@ defmodule Apiary.Secrets.AdapterSealing do
   verified under, its id and its Ed25519 public key; for the keys of one connection, that
   connection's public id too.
   """
-  @type recipient :: %{
-          required(:adapter_id) => String.t(),
-          required(:access_key_id) => String.t(),
-          required(:public_key) => <<_::256>>,
-          optional(:connection_id) => String.t()
-        }
+  @type recipient ::
+          %{adapter_id: String.t(), access_key_id: String.t(), public_key: <<_::256>>}
+          | %{
+              adapter_id: String.t(),
+              access_key_id: String.t(),
+              public_key: <<_::256>>,
+              connection_id: String.t()
+            }
 
   @doc "suite/0 is the suite of every envelope."
   @spec suite() :: String.t()
