@@ -1,7 +1,7 @@
 defmodule QoryUI.Page do
   @moduledoc """
   What every page is built from: the theme's script in the root layout's `<head>`, the main
-  column and the page's header.
+  column, the page's header and a form on a separate page.
   """
   use Phoenix.Component
 
@@ -126,6 +126,67 @@ defmodule QoryUI.Page do
         {render_slot(@actions)}
       </div>
     </header>
+    """
+  end
+
+  @doc """
+  A form that creates or changes one thing, as a separate page: never a dialog over a
+  list. Its title, one line of what it does, then the form in a 720 px column. The page's
+  form holds its fields and ends with `page_form_foot/1`, its button and Cancel, which
+  leads back to where the form was opened from: the list, or the thing's page. The
+  breadcrumb adds the form's name as the page's last segment. The header has no other way
+  back: a link the page adds names where it goes ("Back to the members"), never a bare
+  Back.
+
+      <.page_form id="new-member" title="Invite a member">
+        <:description>They get a link by email.</:description>
+        <.form for={@form} id="new-member-form" phx-submit="invite" novalidate>
+          <.input field={@form[:email]} type="email" label="Email" />
+          <.page_form_foot id="new-member-save" cancel={~p"/members"}>
+            <.button variant="primary" type="submit" loading_text="Inviting">Invite</.button>
+          </.page_form_foot>
+        </.form>
+      </.page_form>
+  """
+  attr :id, :string, required: true
+  attr :title, :string, required: true
+
+  slot :description, doc: "one line: what the form does"
+  slot :inner_block, required: true, doc: "the form"
+
+  def page_form(assigns) do
+    ~H"""
+    <section id={@id} class="q-form-page" aria-labelledby={"#{@id}-title"}>
+      <header class="q-page-head">
+        <div class="q-page-head-main">
+          <h1 id={"#{@id}-title"} class="q-page-h1 outline-none" tabindex="-1">{@title}</h1>
+          <p :if={@description != []} class="q-page-desc">{render_slot(@description)}</p>
+        </div>
+      </header>
+      <div class="q-form-page-body">
+        {render_slot(@inner_block)}
+      </div>
+    </section>
+    """
+  end
+
+  @doc """
+  The foot of a form page's form (`QoryUI.Form.save/1`): its button, then Cancel back to
+  where the form was opened from (`cancel`), and one muted line beside them where the form
+  needs one (`note`): who may change it, or what happens once it is saved.
+  """
+  attr :id, :string, default: nil
+  attr :cancel, :string, required: true
+  attr :cancel_by, :string, default: "navigate", values: ~w(navigate patch href)
+  slot :inner_block, required: true, doc: "the button"
+  slot :note, doc: "the muted line"
+
+  def page_form_foot(assigns) do
+    ~H"""
+    <QoryUI.Form.save id={@id} cancel={@cancel} cancel_by={@cancel_by}>
+      {render_slot(@inner_block)}
+      <:note :if={@note != []}>{render_slot(@note)}</:note>
+    </QoryUI.Form.save>
     """
   end
 end

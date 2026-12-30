@@ -21,6 +21,17 @@ msgstr ""
 msgid "%{product} menu"
 msgstr ""
 
+#: lib/qory_ui/form.ex
+#, elixir-autogen, elixir-format
+msgid "%{shown} of %{total} options"
+msgstr ""
+
+#: lib/qory_ui/field.ex
+#: lib/qory_ui/form.ex
+#, elixir-autogen, elixir-format
+msgid "(optional)"
+msgstr ""
+
 #: lib/qory_ui/frame.ex
 #, elixir-autogen, elixir-format
 msgid "1 organisation matches."
@@ -42,6 +53,11 @@ msgstr ""
 msgid "Auto"
 msgstr ""
 
+#: lib/qory_ui/form.ex
+#, elixir-autogen, elixir-format
+msgid "Cancel"
+msgstr ""
+
 #: lib/qory_ui/core.ex
 #, elixir-autogen, elixir-format
 msgid "Connection lost."
@@ -56,6 +72,11 @@ msgstr ""
 #: lib/qory_ui/core.ex
 #, elixir-autogen, elixir-format
 msgid "Dismiss"
+msgstr ""
+
+#: lib/qory_ui/form.ex
+#, elixir-autogen, elixir-format
+msgid "Find a %{filter}"
 msgstr ""
 
 #: lib/qory_ui/frame.ex
@@ -77,6 +98,11 @@ msgstr ""
 #: lib/qory_ui/frame.ex
 #, elixir-autogen, elixir-format
 msgid "Log out"
+msgstr ""
+
+#: lib/qory_ui/form.ex
+#, elixir-autogen, elixir-format
+msgid "No option matches. Clear the search to see every option."
 msgstr ""
 
 #: lib/qory_ui/frame.ex
