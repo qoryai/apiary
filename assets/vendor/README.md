@@ -159,6 +159,3 @@ To update: at the new tag, download `icons/<name>.svg` for each of the six and `
 replace the tag, the commit and the checksums above. An icon that a domain adds to its set
 needs its file here, with its line in the table.
 
-## Others
-
-`topbar.js` came with the Phoenix generator; its header says what it is.

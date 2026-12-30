@@ -121,7 +121,7 @@ defmodule Apiary.EditionWordsTest do
                    guides/organisation-variables.md),
         do: assert(file in whole, "#{file} is not held")
 
-    refute "assets/vendor/topbar.js" in whole
+    refute "assets/vendor/lucide.js" in whole
     refute "mix.exs" in whole
   end
 
