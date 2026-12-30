@@ -1,8 +1,8 @@
 defmodule Apiary.ConnectedApplications.SignInTest do
   @moduledoc """
   A sign-in to a connected application (`Apiary.ConnectedApplications.authorize/3`,
-  `exchange/3`, `refresh/2`): what each token is taken for, what the application reads of
-  the person, and what ends it.
+  `exchange/3`, `refresh/2`, `log_out/2`): what each token is taken for, what the
+  application reads of the person, and what ends it.
   """
   # Not async: connecting an application writes in the instance's organisation, which every
   # test shares.
@@ -307,6 +307,67 @@ defmodule Apiary.ConnectedApplications.SignInTest do
       assert claims(signed_in(ctx))["aud"] == "https://new.example.com"
       assert {:ok, _deleted} = ConnectedApplications.delete(admin, application)
       assert count() == 0
+    end
+  end
+
+  describe "log_out/2" do
+    defp log_out(application, token) do
+      for %{token: token} <- ConnectedApplications.log_out(application, token), do: token
+    end
+
+    defp live?(session), do: Accounts.get_session_user(session.session_id) != nil
+
+    test "ends the whole session, and so the sign-ins to every application", ctx do
+      answer = signed_in(ctx)
+      other = %{ctx | application: application_fixture()}
+      other_answer = signed_in(other)
+      replaced = Accounts.generate_user_session_token(ctx.user, ctx.session.token)
+      elsewhere = session_fixture(ctx.user)
+
+      assert Enum.sort(log_out(ctx.application, answer.refresh_token)) ==
+               Enum.sort([ctx.session.token, replaced])
+
+      refute live?(ctx.session)
+      assert live?(elsewhere)
+
+      for {application, token} <- [
+            {ctx.application, answer.refresh_token},
+            {other.application, other_answer.refresh_token}
+          ],
+          do:
+            refused(
+              fn -> ConnectedApplications.refresh(application, token) end,
+              "session has ended"
+            )
+
+      # Asked again, there is nothing left to end.
+      assert log_out(ctx.application, answer.refresh_token) == []
+    end
+
+    test "takes the token before the newest at any time, and none before that one", ctx do
+      first = signed_in(ctx)
+      {:ok, second} = ConnectedApplications.refresh(ctx.application, first.refresh_token)
+      {:ok, _third} = ConnectedApplications.refresh(ctx.application, second.refresh_token)
+      put!(refreshed_at: ago(3600))
+
+      assert log_out(ctx.application, first.refresh_token) == []
+      assert live?(ctx.session)
+      assert log_out(ctx.application, second.refresh_token) == [ctx.session.token]
+    end
+
+    test "ends nothing for another application's token, a code and what is no token", ctx do
+      code = code(ctx)
+      answer = signed_in(ctx)
+      unknown = "qas_" <> Base.url_encode64(:crypto.strong_rand_bytes(48), padding: false)
+
+      assert log_out(application_fixture(), answer.refresh_token) == []
+
+      for token <- [code, unknown, "qas_", "", nil],
+          do: assert(log_out(ctx.application, token) == [])
+
+      assert live?(ctx.session)
+      assert {:ok, _answer} = ConnectedApplications.refresh(ctx.application, answer.refresh_token)
+      assert {:ok, _answer} = exchange(ctx, code)
     end
   end
 
