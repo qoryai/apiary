@@ -609,6 +609,16 @@ defmodule Apiary.AccountsTest do
       end
     end
 
+    test "leaves nothing to extend, nor does a token of someone else", %{user: user} do
+      token = Accounts.generate_user_session_token(user)
+      assert {:ok, next} = Accounts.extend_session(user, token)
+      assert Accounts.get_session(next) == Accounts.get_session(token)
+
+      assert Accounts.extend_session(user_fixture(), token) == {:error, :ended}
+      Accounts.end_session(token)
+      assert Accounts.extend_session(user, next) == {:error, :ended}
+    end
+
     test "ends nothing for a token that is none" do
       assert Accounts.end_session("no such token") == []
     end

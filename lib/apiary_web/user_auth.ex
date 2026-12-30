@@ -108,21 +108,23 @@ defmodule ApiaryWeb.UserAuth do
     end
   end
 
-  # Reissue the session token if it is older than the configured reissue age.
+  # Reissue the session token if it is older than the configured reissue age. Nobody is
+  # signed in when the session ended since the token was read.
   defp maybe_reissue_user_session_token(conn, user, token_inserted_at) do
     token_age = DateTime.diff(DateTime.utc_now(:second), token_inserted_at, :day)
 
     if token_age >= @session_reissue_age_in_days do
-      create_or_extend_session(conn, user, %{})
+      case Accounts.extend_session(user, get_session(conn, :user_token)) do
+        {:ok, token} -> put_session_token(conn, user, token, %{})
+        {:error, :ended} -> assign(conn, :current_scope, Scope.for_user(nil))
+      end
     else
       conn
     end
   end
 
-  # This function is the one responsible for creating session tokens
-  # and storing them safely in the session and cookies. It may be called
-  # either when logging in, during sudo mode, or to renew a session which
-  # will soon expire.
+  # This function is the one responsible for creating session tokens at a log-in, during
+  # sudo mode too, and storing them safely in the session and cookies.
   #
   # When the session is created, rather than extended, the renew_session
   # function will clear the session to avoid fixation attacks. See the
@@ -135,6 +137,10 @@ defmodule ApiaryWeb.UserAuth do
          do: end_session(conn)
 
     token = Accounts.generate_user_session_token(user, get_session(conn, :user_token))
+    put_session_token(conn, user, token, params)
+  end
+
+  defp put_session_token(conn, user, token, params) do
     remember_me = get_session(conn, :user_remember_me)
 
     conn

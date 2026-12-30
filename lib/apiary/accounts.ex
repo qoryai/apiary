@@ -362,13 +362,42 @@ defmodule Apiary.Accounts do
   Given `previous`, a token that still signs the same person in, the new token goes on its
   session, and `end_session/1` of either ends both. Any other `previous` starts a session.
   """
-  def generate_user_session_token(user, previous \\ nil) do
-    {token, user_token} = UserToken.build_session_token(user, session_id(user, previous))
-    Repo.insert!(user_token)
+  def generate_user_session_token(user, previous \\ nil)
+
+  def generate_user_session_token(user, nil), do: insert_session_token(user, nil)
+
+  def generate_user_session_token(user, previous) do
+    {:ok, token} =
+      Repo.transact(fn ->
+        _account = lock_account(user.id)
+        {:ok, insert_session_token(user, session_id(user, previous))}
+      end)
+
     token
   end
 
-  defp session_id(_user, nil), do: nil
+  @doc """
+  extend_session/2 is a new token on the session of `previous`, a token of `user`, or
+  `{:error, :ended}` once the session has ended. The account is locked, as `end_session/1`
+  locks it: no token is made on a session that ends at the same moment.
+  """
+  @spec extend_session(%User{}, binary) :: {:ok, binary} | {:error, :ended}
+  def extend_session(%User{} = user, previous) do
+    Repo.transact(fn ->
+      _account = lock_account(user.id)
+
+      case session_id(user, previous) do
+        nil -> {:error, :ended}
+        session_id -> {:ok, insert_session_token(user, session_id)}
+      end
+    end)
+  end
+
+  defp insert_session_token(user, session_id) do
+    {token, user_token} = UserToken.build_session_token(user, session_id)
+    Repo.insert!(user_token)
+    token
+  end
 
   defp session_id(%User{id: user_id}, token) do
     with %{user: %User{id: ^user_id}, session_id: session_id} <- get_session(token),
@@ -912,12 +941,19 @@ defmodule Apiary.Accounts do
         []
 
       user_token ->
-        {_count, tokens} =
-          user_token
-          |> UserToken.session_id()
-          |> UserToken.session_tokens_query()
-          |> select([t], t)
-          |> Repo.delete_all()
+        {:ok, tokens} =
+          Repo.transact(fn ->
+            _account = lock_account(user_token.user_id)
+
+            {_count, tokens} =
+              user_token
+              |> UserToken.session_id()
+              |> UserToken.session_tokens_query()
+              |> select([t], t)
+              |> Repo.delete_all()
+
+            {:ok, tokens}
+          end)
 
         tokens
     end
