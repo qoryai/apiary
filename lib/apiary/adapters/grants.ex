@@ -105,7 +105,9 @@ defmodule Apiary.Adapters.Grants do
   # entry, `linked`, is written; and the entry `adapter.report_grant` goes into the trail
   # the key records in, the instance organisation's, about the adapter, with the key as
   # its actor and the connection's and the grant's public ids, without the nonce or the
-  # ref. `{:ok, grant}`. None of the refusals changes anything or leaves an entry.
+  # ref. Once it commits, the organisation is told that its connection changed
+  # (`Apiary.Adapters.Collections.broadcast_connection/1`). `{:ok, grant}`. None of the
+  # refusals changes anything or leaves an entry.
   @spec report(Scope.t() | nil, report) :: {:ok, Grant.t()} | {:error, refusal}
   def report(
         key_scope,
@@ -134,9 +136,17 @@ defmodule Apiary.Adapters.Grants do
                  replaced: replaced
                }
              }) do
-        {:ok, grant}
+        {:ok, {connection, grant}}
       end
     end)
+    |> case do
+      {:ok, {connection, grant}} ->
+        :ok = Collections.broadcast_connection(connection)
+        {:ok, grant}
+
+      {:error, _reason} = refused ->
+        refused
+    end
   end
 
   # The connection, found for the key, held `FOR UPDATE` and still connected: an end
@@ -267,6 +277,13 @@ defmodule Apiary.Adapters.Grants do
   end
 
   @doc false
+  # live_for_connection/1 is the live grant of `connection`, the account the organisation
+  # connected, or nil: a connection has one at most.
+  @spec live_for_connection(Connection.t()) :: Grant.t() | nil
+  def live_for_connection(%Connection{id: id}),
+    do: Repo.one(from g in Grant, where: g.connection_id == ^id and is_nil(g.ended_at))
+
+  @doc false
   # live_for_organisation/3 is the live grant of the adapter `adapter_id` with
   # `grant_ref` under a connected connection of the organisation `organisation_id`, as a
   # resolve answer names it (`resolve-answer.schema.json`), or nil: a ref the adapter
@@ -311,7 +328,8 @@ defmodule Apiary.Adapters.Grants do
   # the instance organisation's, about the adapter, with the key as its actor, the
   # connection's and the grant's public ids and the number of collections ended, without
   # the ref. The connection stays connected.
-  # Once it commits, the collections ended are broadcast to the organisation.
+  # Once it commits, the collections ended are broadcast to the organisation, and that the
+  # connection changed.
   # `{:ok, grant}`, ended. None of the refusals changes anything or leaves an entry.
   @spec end_grant(Scope.t() | nil, grant_end) ::
           {:ok, Grant.t()} | {:error, :forbidden | :unknown | :ended | :grant_unknown}
@@ -353,6 +371,7 @@ defmodule Apiary.Adapters.Grants do
       |> case do
         {:ok, {connection, ended, collections}} ->
           :ok = Collections.broadcast_ended(connection, collections)
+          :ok = Collections.broadcast_connection(connection)
           {:ok, ended}
 
         {:error, _reason} = refused ->

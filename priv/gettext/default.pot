@@ -954,6 +954,13 @@ msgid_plural "%{instance} is cleared: its %{number} open runs are marked lost."
 msgstr[0] ""
 msgstr[1] ""
 
+#: lib/apiary_web/live/adapter_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "%{integrations} serves each workspace through the %{collections} assigned to it."
+msgid_plural "%{integrations} serve each workspace through the %{collections} assigned to it."
+msgstr[0] ""
+msgstr[1] ""
+
 #: lib/apiary_web/components/integration_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{integration} can't be installed yet: this instance's admins are still setting it up."
@@ -5456,6 +5463,7 @@ msgid "Access: %{level} (set for this stage; the harness allows %{harness})"
 msgstr ""
 
 #: lib/apiary_web/components/layouts.ex
+#: lib/apiary_web/live/adapter_live/show.ex
 #: lib/apiary_web/live/user_live/settings.ex
 #, elixir-autogen, elixir-format
 msgid "Account"
@@ -6572,11 +6580,6 @@ msgstr ""
 msgid "An integration"
 msgstr ""
 
-#: lib/apiary_web/live/adapter_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "An integration installed here serves each workspace through the %{collections} assigned to it."
-msgstr ""
-
 #: lib/apiary_web/live/instance_live/configuration.ex
 #, elixir-autogen, elixir-format
 msgid "An integration is added only from a release on github.com, gitlab.com or codeberg.org."
@@ -6626,6 +6629,11 @@ msgstr ""
 #: lib/apiary_web/live/organisation_live.ex
 #, elixir-autogen, elixir-format
 msgid "An owner or an admin of the organisation added you to %{workspace}."
+msgstr ""
+
+#: lib/apiary_web/controllers/adapter_redirect_controller.ex
+#, elixir-autogen, elixir-format
+msgid "Another account is connected. To use this one, uninstall %{integration} first."
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/stage_components.ex
@@ -7799,6 +7807,11 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/machine_types.ex
 #, elixir-autogen, elixir-format
 msgid "Change key"
+msgstr ""
+
+#: lib/apiary_web/live/adapter_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "Change keys"
 msgstr ""
 
 #: lib/apiary_web/components/policy_components.ex
@@ -9225,6 +9238,7 @@ msgstr ""
 msgid "Connected with a command by %{person}, %{date}"
 msgstr ""
 
+#: lib/apiary_web/live/adapter_live/show.ex
 #: lib/apiary_web/live/collections_live.ex
 #: lib/apiary_web/live/workspace_setup_live.ex
 #, elixir-autogen, elixir-format
@@ -10000,6 +10014,11 @@ msgstr ""
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Deleted the activity older than the retention period"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Deleted the keys of %{integration}"
 msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
@@ -12771,6 +12790,7 @@ msgstr ""
 msgid "Install an integration Qory Apiary offers for %{organisation}."
 msgstr ""
 
+#: lib/apiary_web/live/adapter_live/index.ex
 #: lib/apiary_web/live/instance_live/adapter.ex
 #, elixir-autogen, elixir-format
 msgid "Installed"
@@ -12841,6 +12861,26 @@ msgstr ""
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Integration changed"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Integration keys deleted"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Integration keys sent"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Integration keys stored"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Integration uninstalled"
 msgstr ""
 
 #: lib/apiary_web/components/backlog_components.ex
@@ -13290,6 +13330,11 @@ msgid "Its key is now %{key}. Fix the file that still uses %{old}."
 msgid_plural "Its key is now %{key}. Fix the %{number} files that still use %{old}."
 msgstr[0] ""
 msgstr[1] ""
+
+#: lib/apiary_web/live/adapter_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "Its keys are deleted from Qory Apiary."
+msgstr ""
 
 #: lib/apiary_web/live/instance_live/adapter.ex
 #, elixir-autogen, elixir-format
@@ -17614,6 +17659,11 @@ msgstr ""
 msgid "Organisations on this instance bring in tickets from %{adapter} once its adapter is set up. Set up opens the %{adapter} adapter's set-up page in a new tab, and this step shows the new state without a reload."
 msgstr ""
 
+#: lib/apiary_web/live/instance_live/set_up.ex
+#, elixir-autogen, elixir-format
+msgid "Organisations on this instance can install %{adapter} once its adapter is set up. Set up opens the %{adapter} adapter's set-up page in a new tab, and this step shows the new state without a reload."
+msgstr ""
+
 #: lib/apiary_web/live/instance_live/adapter.ex
 #, elixir-autogen, elixir-format
 msgid "Organisations see the new name on their Integrations page and when they install the adapter, unless Qory Apiary shows the title from its description."
@@ -21030,6 +21080,11 @@ msgstr[1] ""
 msgid "Sent an adapter its secrets, sealed to its access key, revision %{revision}"
 msgstr ""
 
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Sent an adapter the keys of an organisation, sealed to its access key"
+msgstr ""
+
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Sent back to %{stage}."
@@ -22126,6 +22181,11 @@ msgstr ""
 msgid "Stored secrets, variables and integrations, in each workspace's settings."
 msgstr ""
 
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Stored the keys of %{integration}"
+msgstr ""
+
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
 msgid "Stream"
@@ -22696,6 +22756,11 @@ msgstr ""
 msgid "That could not be saved."
 msgstr ""
 
+#: lib/apiary_web/controllers/adapter_redirect_controller.ex
+#, elixir-autogen, elixir-format
+msgid "That didn't work just now. Try again."
+msgstr ""
+
 #: lib/apiary_web/controllers/user_session_controller.ex
 #, elixir-autogen, elixir-format
 msgid "That email and password do not match."
@@ -22771,6 +22836,11 @@ msgstr ""
 #: lib/apiary_web/live/secret_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "That secret is no longer in this workspace."
+msgstr ""
+
+#: lib/apiary_web/controllers/adapter_redirect_controller.ex
+#, elixir-autogen, elixir-format
+msgid "That took too long. Try again."
 msgstr ""
 
 #: lib/apiary_web/live/artifact_live/types.ex
@@ -22995,7 +23065,7 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/adapters.ex
 #, elixir-autogen, elixir-format
 msgctxt "plain"
-msgid "The adapters that bring work into Qory Apiary from other systems. Each organisation installs the ones it uses from its Integrations page; their keys and how often they pull are set here."
+msgid "The adapters that connect Qory Apiary to other systems. Each organisation installs the ones it uses from its Integrations page."
 msgstr ""
 
 #: lib/apiary_web/components/settings_components.ex
@@ -23654,6 +23724,11 @@ msgstr ""
 #: lib/apiary_web/live/node_live/access_key.ex
 #, elixir-autogen, elixir-format
 msgid "The key's secret is on %{name}, in %{file}, where the command saved it. It has never been on a screen."
+msgstr ""
+
+#: lib/apiary_web/live/instance_live/adapter.ex
+#, elixir-autogen, elixir-format
+msgid "The keys organisations entered for it are deleted."
 msgstr ""
 
 #: lib/apiary_web/live/target_live/show.ex
@@ -25908,9 +25983,34 @@ msgstr ""
 msgid "Undone by you %{when}"
 msgstr ""
 
+#: lib/apiary_web/live/adapter_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "Uninstall %{integration}?"
+msgstr ""
+
 #: lib/apiary_web/controllers/adapter_redirect_controller.ex
 #, elixir-autogen, elixir-format
 msgid "Uninstall the app from the account you just chose, in that account's %{integration} settings. To use that account here, disconnect the connected account first, then install again."
+msgstr ""
+
+#: lib/apiary_web/live/adapter_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "Uninstall this integration"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Uninstalled %{integration}"
+msgstr ""
+
+#: lib/apiary_web/live/adapter_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "Uninstalling"
+msgstr ""
+
+#: lib/apiary_web/live/adapter_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "Uninstall…"
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -27535,6 +27635,11 @@ msgstr ""
 #: lib/apiary_web/components/integration_components.ex
 #, elixir-autogen, elixir-format
 msgid "Yes, unassign"
+msgstr ""
+
+#: lib/apiary_web/live/adapter_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "Yes, uninstall"
 msgstr ""
 
 #: lib/apiary_web/components/backlog_components.ex

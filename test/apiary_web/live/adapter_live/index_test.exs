@@ -15,6 +15,7 @@ defmodule ApiaryWeb.AdapterLive.IndexTest do
 
   import Ecto.Query, only: [from: 2]
   import Phoenix.LiveViewTest
+  import Apiary.ConnectionSecretsFixtures, only: [keys_adapter_fixture: 0]
   import Apiary.NodesFixtures
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures
@@ -72,7 +73,7 @@ defmodule ApiaryWeb.AdapterLive.IndexTest do
     end
 
     assert words(lv, "#integrations-serve") ==
-             "An integration installed here serves each workspace through the collections assigned to it."
+             "#{acme.name} and #{shop.name} serve each workspace through the collections assigned to it."
 
     refute has_element?(lv, "#integrations-who")
   end
@@ -190,21 +191,23 @@ defmodule ApiaryWeb.AdapterLive.IndexTest do
     conn: conn,
     scope: scope
   } do
-    connectable_adapter_fixture(%{name: unique_adapter_name("Beta")}).adapter
-    |> describe_source("example-tracker.json")
+    %{name: beta} =
+      connectable_adapter_fixture(%{name: unique_adapter_name("Beta")}).adapter
+      |> describe_source("example-tracker.json")
 
     {:ok, lv, _html} = live(conn, list_path(scope))
 
     assert words(lv, "#integrations-serve") ==
-             "An integration installed here serves each workspace through the projects assigned to it."
+             "#{beta} serves each workspace through the projects assigned to it."
 
-    connectable_adapter_fixture(%{name: unique_adapter_name("Gamma")}).adapter
-    |> describe_source("acme-tracker.json")
+    %{name: gamma} =
+      connectable_adapter_fixture(%{name: unique_adapter_name("Gamma")}).adapter
+      |> describe_source("acme-tracker.json")
 
     {:ok, lv, _html} = live(conn, list_path(scope))
 
     assert words(lv, "#integrations-serve") ==
-             "An integration installed here serves each workspace through the projects and collections assigned to it."
+             "#{beta} and #{gamma} serve each workspace through the projects and collections assigned to it."
 
     %{adapter: alpha} = connectable_adapter_fixture(%{name: unique_adapter_name("Alpha")})
 
@@ -216,7 +219,54 @@ defmodule ApiaryWeb.AdapterLive.IndexTest do
     {:ok, lv, _html} = live(conn, list_path(scope))
 
     assert words(lv, "#integrations-serve") ==
-             "An integration installed here serves each workspace through the queues, projects and collections assigned to it."
+             "#{alpha.name}, #{beta} and #{gamma} serve each workspace through the queues, projects and collections assigned to it."
+  end
+
+  describe "an adapter whose keys the organisation enters" do
+    test "is installed without a number, and in no foot note", %{conn: conn, scope: scope} do
+      %{adapter: webshop} = keys_adapter_fixture()
+      {_connection, _nonce} = connection_fixture(scope, webshop, :connected)
+
+      {:ok, lv, _html} = live(conn, list_path(scope))
+      assert words(lv, "#integration-#{webshop.public_id}-state") == "Installed"
+      refute has_element?(lv, "#integrations-serve")
+
+      %{adapter: acme} = connectable_adapter_fixture(%{name: unique_adapter_name("Acme tracker")})
+      describe_source(acme, "example-tracker.json")
+      {:ok, lv, _html} = live(conn, list_path(scope))
+
+      assert words(lv, "#integrations-serve") ==
+               "#{acme.name} serves each workspace through the projects assigned to it."
+    end
+
+    test "leaves out who assigns collections while no integration has some", %{scope: scope} do
+      Edition.put_test_stub(EditionStubs.ManyWorkspaces)
+      workspace_fixture(scope.organisation, "Platform")
+      keys_adapter_fixture()
+      member = member_conn(scope)
+
+      {:ok, lv, _html} = live(member, list_path(scope))
+
+      assert words(lv, "#integrations-who") ==
+               "Owners and admins of #{scope.organisation.name} install integrations."
+
+      # With one that has, its word alone is used.
+      connectable_adapter_fixture().adapter |> describe_source("example-tracker.json")
+      {:ok, lv, _html} = live(member, list_path(scope))
+
+      assert words(lv, "#integrations-who") ==
+               "Owners and admins of #{scope.organisation.name} install integrations and assign their projects to workspaces."
+    end
+
+    test "is offered without the line about its collections", %{conn: conn, scope: scope} do
+      %{adapter: webshop} = keys_adapter_fixture()
+      {:ok, lv, _html} = live(conn, list_path(scope) <> "/new")
+
+      assert words(lv, "#add-#{webshop.public_id}") =~
+               "Webshop then brings you back here. #{scope.organisation.name} can have one installation of Webshop."
+
+      refute words(lv, "#add-#{webshop.public_id}") =~ "listed on this page"
+    end
   end
 
   test "a source that names no word for its collections: collection, for one and many", %{
@@ -233,7 +283,7 @@ defmodule ApiaryWeb.AdapterLive.IndexTest do
     assert words(lv, "#integration-#{acme.public_id}-state") == "Installed · 1 collection"
 
     assert words(lv, "#integrations-serve") ==
-             "An integration installed here serves each workspace through the collections assigned to it."
+             "Acme tracker and Shop tracker serve each workspace through the collections assigned to it."
 
     {:ok, lv, _html} = live(conn, list_path(scope) <> "/new")
 

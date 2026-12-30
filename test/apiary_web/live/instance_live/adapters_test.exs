@@ -64,7 +64,7 @@ defmodule ApiaryWeb.InstanceLive.AdaptersTest do
     assert has_element?(lv, ~s{#instance-tab-adapters[aria-current="page"]})
 
     assert words(lv, ".q-settings-head-sub") ==
-             "The adapters that bring work into Qory Apiary from other systems. Each organisation installs the ones it uses from its Integrations page; their keys and how often they pull are set here."
+             "The adapters that connect Qory Apiary to other systems. Each organisation installs the ones it uses from its Integrations page."
 
     assert html =~ ~r{<th[^>]*>\s*Adapter\s*</th>}
     assert html =~ ~s(<span class="sr-only">State</span>)

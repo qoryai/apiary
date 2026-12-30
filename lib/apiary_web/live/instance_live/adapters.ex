@@ -73,7 +73,7 @@ defmodule ApiaryWeb.InstanceLive.Adapters do
         <:subtitle>
           {pgettext(
             "plain",
-            "The adapters that bring work into Qory Apiary from other systems. Each organisation installs the ones it uses from its Integrations page; their keys and how often they pull are set here."
+            "The adapters that connect Qory Apiary to other systems. Each organisation installs the ones it uses from its Integrations page."
           )}
         </:subtitle>
 

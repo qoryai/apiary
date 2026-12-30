@@ -151,6 +151,36 @@ defmodule ApiaryWeb.AdapterRedirectControllerTest do
       end
     end
 
+    test "an adapter whose keys the organisation enters: no message without a change, and words for keys",
+         %{conn: conn, scope: scope} do
+      made = Apiary.ConnectionSecretsFixtures.keys_adapter_fixture()
+
+      for {opts, kind, message} <- [
+            {[outcome: :linked], :info, "Webshop is connected."},
+            {[outcome: :linked], :info, "Webshop is connected."},
+            {[outcome: :cancelled], :info, nil},
+            {[outcome: :refused, reason: :connection_held], :error,
+             "Another account is connected. To use this one, uninstall Webshop first."},
+            {[outcome: :refused, reason: :pass_expired], :error,
+             "That took too long. Try again."},
+            {[outcome: :refused, reason: :source_unavailable], :error,
+             "That didn't work just now. Try again."},
+            {[outcome: :refused, reason: :grant_taken], :error,
+             "That account is already connected to another organisation."}
+          ] do
+        {:ok, _url, {id, nonce} = session} = Adapters.connect(scope, made.adapter)
+        token = return_token(made.pair.secret, id, nonce, opts)
+
+        answered =
+          conn |> ConnectSession.put(session) |> get(~p"/integrations/#{id}?return=#{token}")
+
+        assert redirected_to(answered) == page(scope, made.adapter)
+        assert Phoenix.Flash.get(answered.assigns.flash, kind) == message
+        if message == nil, do: assert(answered.assigns.flash == %{})
+        :ok = pass_made_earlier(id)
+      end
+    end
+
     test "another person, or another browser, is told it is not theirs, and nothing changes",
          %{
            conn: conn,

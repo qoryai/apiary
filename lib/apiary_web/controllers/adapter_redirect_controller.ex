@@ -30,6 +30,7 @@ defmodule ApiaryWeb.AdapterRedirectController do
 
   use ApiaryWeb.Features, :factory
 
+  alias Apiary.Adapters
   alias Apiary.Adapters.Connections
   alias ApiaryWeb.ConnectSession
 
@@ -66,7 +67,7 @@ defmodule ApiaryWeb.AdapterRedirectController do
 
         conn
         |> ConnectSession.drop(connection.public_id)
-        |> told(outcome, Apiary.Adapters.title(connection.adapter))
+        |> told(outcome, connection.adapter)
         |> redirect(to: to)
 
       {:error, :wrong_person} ->
@@ -81,12 +82,18 @@ defmodule ApiaryWeb.AdapterRedirectController do
 
   defp no_referrer(conn, _opts), do: put_resp_header(conn, "referrer-policy", "no-referrer")
 
-  # How the install ended, said on the integration's page.
-  defp told(conn, :linked, name) do
-    put_flash(conn, :info, gettext("%{integration} is connected.", integration: name))
-  end
+  # How the install ended, said on the integration's page. For an adapter that keeps the
+  # keys the organisation enters (`Apiary.Adapters.connection_keys?/1`), a return without a
+  # change says nothing, and three refusals have words for keys (`refused_keys/2`).
+  defp told(conn, outcome, adapter),
+    do: told(conn, outcome, Adapters.title(adapter), Adapters.connection_keys?(adapter))
 
-  defp told(conn, :cancelled, name) do
+  defp told(conn, :linked, name, _keys?),
+    do: put_flash(conn, :info, gettext("%{integration} is connected.", integration: name))
+
+  defp told(conn, :cancelled, _name, true), do: conn
+
+  defp told(conn, :cancelled, name, false) do
     put_flash(
       conn,
       :info,
@@ -96,7 +103,23 @@ defmodule ApiaryWeb.AdapterRedirectController do
     )
   end
 
-  defp told(conn, {:refused, reason}, name), do: put_flash(conn, :error, refused(reason, name))
+  defp told(conn, {:refused, reason}, name, keys?) do
+    words = (keys? && refused_keys(reason, name)) || refused(reason, name)
+    put_flash(conn, :error, words)
+  end
+
+  defp refused_keys(:connection_held, name) do
+    gettext("Another account is connected. To use this one, uninstall %{integration} first.",
+      integration: name
+    )
+  end
+
+  defp refused_keys(:pass_expired, _name), do: gettext("That took too long. Try again.")
+
+  defp refused_keys(:source_unavailable, _name),
+    do: gettext("That didn't work just now. Try again.")
+
+  defp refused_keys(_reason, _name), do: nil
 
   defp refused(:person_not_permitted, name) do
     gettext(

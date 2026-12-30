@@ -10,15 +10,17 @@ defmodule ApiaryWeb.AdapterLive.Index do
   # the organisation's connection to it is connected (`Apiary.Adapters.Connections`); a
   # pending one is not installed yet. An installed one says how many collections it
   # reaches, in its words (`Apiary.Adapters.Collections.counts/2`), and, with several
-  # workspaces, how many of them are assigned to none, when any is. Its name, and its
+  # workspaces, how many of them are assigned to none, when any is; one of an adapter that
+  # has no collections (`Apiary.Adapters.collections?/1`) says no number. Its name, and its
   # chevron, lead to its page (`ApiaryWeb.AdapterLive.Show`); one not installed offers Add
   # to whoever may connect one (`adapter.connect`, owners and admins), which leads to Add
   # an integration. With no adapter in the instance, an empty state takes the table's
   # place: "No integration yet", and that an instance admin adds them. Under the table,
-  # what an integration installed here does, in each adapter's words for its collections,
-  # joined where they differ; and under the table or the empty state, for whoever may not
-  # connect one, who does: with several workspaces, who assigns their collections too, in
-  # the adapters' words when they all name the same.
+  # what the integrations with collections do, by name, in each adapter's words for its
+  # collections, joined where they differ, and nothing without one; and under the table or
+  # the empty state, for whoever may not connect one, who does: with several workspaces and
+  # an integration with collections, who assigns their collections too, in the adapters'
+  # words when they all name the same.
   #
   # Add an integration is for whoever may connect one (`adapter.connect`); to anyone else
   # it is a path that does not exist. It offers only the configured adapters that serve
@@ -27,7 +29,7 @@ defmodule ApiaryWeb.AdapterLive.Index do
   # that check; Install asks the same (`Apiary.Adapters.offered?/2`). Each one not
   # installed is a block
   # (`ApiaryWeb.IntegrationComponents.install_block/1`): what Install does, in its words
-  # for its collections, then Install, which posts to the Install path and sends the
+  # for its collections if it has some, then Install, which posts to the Install path and sends the
   # person on to the integration, and Cancel, back to the list. Once pressed, the block
   # says where the person is taken. In place of the lead, a line says to contact support,
   # where none is configured or none serves the organisation's workspaces, or that every
@@ -74,7 +76,8 @@ defmodule ApiaryWeb.AdapterLive.Index do
         %{
           adapter: adapter,
           installed: installed,
-          counts: installed && Collections.counts(scope, connection),
+          counts:
+            installed && Adapters.collections?(adapter) && Collections.counts(scope, connection),
           ready: new? and IntegrationComponents.ready?(adapter)
         }
       end
@@ -87,7 +90,7 @@ defmodule ApiaryWeb.AdapterLive.Index do
        rows: rows,
        all_installed: rows != [] and Enum.all?(rows, & &1.installed),
        noun: Adapters.shared_collection_noun(adapters),
-       nouns: Enum.map(adapters, &Adapters.collection_noun/1),
+       serving: Enum.filter(adapters, &Adapters.collections?/1),
        connects: connects,
        several: length(workspaces) > 1,
        any_configured: new? and offered.(configured(Domain.choices())) != [],
@@ -188,7 +191,10 @@ defmodule ApiaryWeb.AdapterLive.Index do
             id={"add-#{row.adapter.public_id}"}
             adapter={row.adapter}
             organisation={@current_scope.organisation}
-            collections={SourceComponents.collections(Adapters.collection_noun(row.adapter))}
+            collections={
+              if Adapters.collections?(row.adapter),
+                do: SourceComponents.collections(Adapters.collection_noun(row.adapter))
+            }
             action={IntegrationComponents.paths(@current_scope, row.adapter).install}
             ready={row.ready}
             instance_admin={@instance_admin}
@@ -312,18 +318,29 @@ defmodule ApiaryWeb.AdapterLive.Index do
         </.table>
 
         <div class="grid gap-1.5">
-          <p :if={@rows != []} id="integrations-serve" class="q-foot-note">
-            {gettext(
-              "An integration installed here serves each workspace through the %{collections} assigned to it.",
-              collections: SourceComponents.collections(@nouns, :and)
+          <p :if={@serving != []} id="integrations-serve" class="q-foot-note">
+            {ngettext(
+              "%{integrations} serves each workspace through the %{collections} assigned to it.",
+              "%{integrations} serve each workspace through the %{collections} assigned to it.",
+              length(@serving),
+              integrations: SourceComponents.joined(Enum.map(@serving, &Adapters.title/1), :and),
+              collections:
+                SourceComponents.collections(
+                  Enum.map(@serving, &Adapters.collection_noun/1),
+                  :and
+                )
             )}
           </p>
-          <p :if={!@connects && !@several} id="integrations-who" class="q-foot-note">
+          <p
+            :if={!@connects && !(@several && @serving != [])}
+            id="integrations-who"
+            class="q-foot-note"
+          >
             {gettext("Owners and admins of %{organisation} install integrations.",
               organisation: @current_scope.organisation.name
             )}
           </p>
-          <p :if={!@connects && @several} id="integrations-who" class="q-foot-note">
+          <p :if={!@connects && @several && @serving != []} id="integrations-who" class="q-foot-note">
             {gettext(
               "Owners and admins of %{organisation} install integrations and assign their %{collections} to workspaces.",
               organisation: @current_scope.organisation.name,
@@ -336,8 +353,10 @@ defmodule ApiaryWeb.AdapterLive.Index do
     """
   end
 
-  # An installed integration's state: how many collections it reaches, in its words, and,
+  # An installed integration's state: that it is, for one without collections; else how many collections it reaches, in its words, and,
   # with several workspaces, how many of them are assigned to none, when any is.
+  defp installed_words(%{counts: false}, _several), do: gettext("Installed")
+
   defp installed_words(
          %{adapter: adapter, counts: %{total: total, unassigned: unassigned}},
          several

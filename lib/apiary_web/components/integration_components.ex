@@ -58,7 +58,7 @@ defmodule ApiaryWeb.IntegrationComponents do
 
   defp with_adapter(%{list: list} = paths, public_id) do
     show = list <> "/" <> public_id
-    Map.merge(paths, %{show: show, install: show <> "/install"})
+    Map.merge(paths, %{show: show, install: show <> "/install", uninstall: show <> "/uninstall"})
   end
 
   @doc false
@@ -82,7 +82,11 @@ defmodule ApiaryWeb.IntegrationComponents do
   attr :id, :string, required: true
   attr :adapter, Node, required: true
   attr :organisation, Organisation, required: true
-  attr :collections, :string, required: true, doc: "the word for many of its collections"
+
+  attr :collections, :string,
+    required: true,
+    doc: "the word for many of its collections; nil for an adapter that has none"
+
   attr :named, :boolean, default: true, doc: "whether the block starts with the name"
   attr :action, :string, required: true, doc: "Install's path, `paths/2`'s `install`"
   attr :ready, :boolean, required: true, doc: "whether the adapter can be installed yet"
@@ -108,9 +112,10 @@ defmodule ApiaryWeb.IntegrationComponents do
         {gettext("%{integration} then brings you back here.",
           integration: Apiary.Adapters.title(@adapter)
         )}
-        {gettext("The %{collections} it reaches are listed on this page.",
-          collections: @collections
-        )}
+        {@collections &&
+          gettext("The %{collections} it reaches are listed on this page.",
+            collections: @collections
+          )}
         {gettext("%{organisation} can have one installation of %{integration}.",
           organisation: @organisation.name,
           integration: Apiary.Adapters.title(@adapter)

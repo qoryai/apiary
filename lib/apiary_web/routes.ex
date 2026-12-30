@@ -902,6 +902,7 @@ defmodule ApiaryWeb.Routes do
               live "/settings/integrations", AdapterLive.Index, :index
               live "/settings/integrations/new", AdapterLive.Index, :new
               live "/settings/integrations/:adapter_id", AdapterLive.Show, :collections
+              live "/settings/integrations/:adapter_id/uninstall", AdapterLive.Show, :uninstall
               # Organisation settings › Model provider keys, with the features `factory` and
               # `secrets`: the list of keys, New model provider key a separate page, and a
               # key's Edit key, by its provider's public id (`con_…`) and the key's row id.

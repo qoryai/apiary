@@ -523,6 +523,17 @@ defmodule ApiaryWeb.InstanceLive.AdapterTest do
   end
 
   describe "Remove" do
+    test "of an adapter whose keys organisations enter says that they are deleted",
+         %{conn: conn} do
+      %{adapter: webshop} = Apiary.ConnectionSecretsFixtures.keys_adapter_fixture()
+      {:ok, lv, _html} = live(conn, page_path(webshop, "/settings/remove"))
+
+      assert words(lv, "#adapter-remove-follows li:nth-child(2)") ==
+               "The keys organisations entered for it are deleted."
+
+      refute words(lv, "#adapter-remove-follows") =~ "work items"
+    end
+
     test "says what happens, then revokes its keys, cancels its codes, ends its connections and closes their work items",
          %{conn: conn, admin: admin} do
       %{scope: scope} = sign_up_fixture()
