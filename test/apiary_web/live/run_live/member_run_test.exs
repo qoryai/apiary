@@ -107,6 +107,7 @@ defmodule ApiaryWeb.RunLive.MemberRunTest do
       render_async(view)
 
       assert steps(view) == ["plan-the-build", "implement-changes"]
+      refute has_element?(view, "#run-about-kind")
       assert texts(view, "#run-tab-timeline") == ["Steps 2"]
       assert has_element?(view, "#member-step-1[data-state=succeeded]")
       assert has_element?(view, "#member-step-2[data-state=running]")

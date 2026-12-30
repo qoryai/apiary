@@ -4799,6 +4799,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Fixed
 
 <!-- feature: factory, workflow_model -->
+- The page of a run of several workflows shows the workflow that runs now, or ran last, in
+  its header and as **Kind** in Details. Before, it showed the first one.
+- `workflow` of a run in `GET /v1/runs` is the workflow that runs now, or ran last, and
+  `?workflow=` finds the runs that run or ran that workflow, or will start with it. Before,
+  both read the first workflow alone.
+- The Runs page shows `hello` for the run of a test work item. Before, it showed the
+  workflow of the item's stage once the session started.
 - When a new version of the process is saved while a run of a process beside a stage, such
   as Fix failed checks, is queued, that run stays queued and the stage goes on as it was.
   The run starts under the new version. It ends only where that version no longer has its

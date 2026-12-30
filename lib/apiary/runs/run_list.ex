@@ -22,15 +22,19 @@ defmodule Apiary.Runs.RunList do
   the greatest first, compared byte by byte. `before` selects the runs whose `created_at`
   is earlier than that run's, or the same with a smaller id; `since` selects the runs
   whose `created_at` is at or after it. `next` is the id of the page's last run when at
-  least one more run matches, else nil. One query reads the page with its organisation,
-  workspace, workflow and work item, in the order of the index
+  least one more run matches, else nil. `workflow` selects the runs that run or ran that
+  workflow, or will start with it, as the filter of the workspace's Runs page does: a later
+  workflow that has not started does not count. One query reads the page with its
+  organisation, workspace, workflow and work item, in the order of the index
   `runs_inserted_at_public_id_index`; the workspace and `before` are each looked up
   first, when given.
 
-  **Each row.** `workflow` is the workflow of the run's resolved harness walk, as in the
-  run diagnostics (`Apiary.Runs.Diagnostics`), and the work item is the one of the run's
-  row in its workspace's queue (`dispatch_run_id`), as there too: a run whose start
-  failed left that row, and has neither. The work item's number and title are there only
+  **Each row.** `workflow` is the id of the workflow that the run runs now, or ran last, by
+  the rule of the workspace's Runs page (`Apiary.Runs.list_facts/2`): before its first session,
+  the workflow it starts, which `run.workflow` of the run diagnostics
+  (`Apiary.Runs.Diagnostics`) stays. The work item is the one of the run's row in its
+  workspace's queue (`dispatch_run_id`), as in the diagnostics: a run whose start failed
+  left that row, and has neither. The work item's number and title are there only
   while the work item is in the run's workspace. `duration_seconds` counts whole seconds
   from `started_at` to `exited_at`, or to `now` for a started run that is pending or
   running without an exit. A member the run has not got, or whose value is outside the
@@ -44,10 +48,9 @@ defmodule Apiary.Runs.RunList do
 
   alias Apiary.Contract.Query
   alias Apiary.Dispatches.DispatchRun
-  alias Apiary.Harnesses.RunHarness
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Repo
-  alias Apiary.Runs.Run
+  alias Apiary.Runs.{ListFacts, Run, Worked}
   alias Apiary.WorkItems.WorkItem
 
   # The contract's `created_at` of a run, `inserted_at` cut to whole seconds, in the form
@@ -260,15 +263,14 @@ defmodule Apiary.Runs.RunList do
   # that row (a unique index) and one work item, so the joins add no row.
   defp query(filters, workspace_id, before) do
     from(r in Run,
+      as: :run,
       join: o in Organisation,
       on: o.id == r.organisation_id,
       join: ws in Workspace,
       on: ws.id == r.workspace_id,
       left_join: d in DispatchRun,
+      as: :queued,
       on: d.id == r.dispatch_run_id,
-      left_join: h in RunHarness,
-      as: :walk,
-      on: h.dispatch_run_id == d.id and h.state == :resolved,
       left_join: w in WorkItem,
       as: :work_item,
       on: w.id == d.work_item_id and w.workspace_id == r.workspace_id,
@@ -288,11 +290,11 @@ defmodule Apiary.Runs.RunList do
         organisation_slug: o.slug,
         workspace_id: ws.public_id,
         workspace_slug: ws.slug,
-        workflow: h.workflow,
         work_item_number: w.number,
         work_item_title: w.title
       }
     )
+    |> ListFacts.with_workflow()
     |> filter(:workspace, workspace_id)
     |> filter(:work_item, filters.work_item)
     |> filter(:workflow, filters.workflow)
@@ -307,8 +309,13 @@ defmodule Apiary.Runs.RunList do
   defp filter(query, :work_item, number),
     do: where(query, [work_item: w], w.number == ^number)
 
-  defp filter(query, :workflow, workflow),
-    do: where(query, [walk: h], h.workflow == ^workflow)
+  # Read run by run, for the runs that the other filters leave, until the page is full.
+  # shortcut: a workflow alone that few runs have reads the sessions of every run, about 5 ms
+  # for each 1,000 runs; add an index of the sessions by workflow when that is too slow.
+  defp filter(query, :workflow, workflow) do
+    run = from r in Run, as: :run, where: r.id == parent_as(:run).id
+    where(query, [_r], exists(Worked.of_workflow(run, workflow)))
+  end
 
   defp filter(query, :state, state), do: where(query, [r], r.state == ^state)
 
@@ -340,7 +347,7 @@ defmodule Apiary.Runs.RunList do
       "state" => run.state,
       "created_at" => time(run.inserted_at)
     }
-    |> put_member("workflow", matching(run.workflow, @workflow))
+    |> put_member("workflow", matching(ListFacts.workflow(run), @workflow))
     |> put_work_item(run.work_item_number, title(run.work_item_title))
     |> put_member("reason", matching(run.reason, @code))
     |> put_member("started_at", time(run.started_at))

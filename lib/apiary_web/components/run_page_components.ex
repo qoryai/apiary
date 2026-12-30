@@ -2459,10 +2459,16 @@ defmodule ApiaryWeb.RunPageComponents do
   each a link out with its title and its url's host as the tooltip (`subject_tip/1`), then
   how many more there are (all of them are in the rail's About). The subject of the work
   item, `work_item` and its public id, is left out here: the work item is first. Nothing
-  when the run has no work item, no kind and no subject. The kind is a workflow's name
-  where it is the id of one (`ApiaryWeb.RunComponents.about_kind/2`).
+  when the run has no work item, no kind and no subject. The kind of a run that has a
+  `workflow` is that workflow's name; any other run's is the kind it reported, a workflow's
+  name where it is the id of one (`ApiaryWeb.RunComponents.about_kind/2`).
   """
   attr :run, :map, required: true
+
+  attr :workflow, :string,
+    default: nil,
+    doc: "the id of the workflow the run runs now, or ran last (`Apiary.Runs.workflow/2`), or nil"
+
   attr :names, :map, default: %{}, doc: "the workspace's workflow names"
   attr :scope, :map, default: nil
 
@@ -2484,7 +2490,7 @@ defmodule ApiaryWeb.RunPageComponents do
 
     assigns =
       assign(assigns,
-        kind: ExternalText.present(RunComponents.about_kind(assigns.run, assigns.names)),
+        kind: kind(assigns),
         subjects: Enum.take(subjects, @header_subjects),
         more: max(length(subjects) - @header_subjects, 0)
       )
@@ -2514,6 +2520,13 @@ defmodule ApiaryWeb.RunPageComponents do
     """
   end
 
+  # `about_kind` is the first workflow of a run that has one, for its whole life, so the
+  # run's `workflow` is shown in its place. A run that has reported no kind shows none.
+  defp kind(%{run: run, workflow: workflow, names: names}) do
+    run = if run.about_kind && workflow, do: %{run | about_kind: workflow}, else: run
+    ExternalText.present(RunComponents.about_kind(run, names))
+  end
+
   # The subject a run of a work item reports for it: the type `work_item` and the work
   # item's public id (`Apiary.Dispatches.Handover`).
   defp work_item_subject?(%{"type" => "work_item", "ref" => ref}, %{public_id: ref})
@@ -2529,12 +2542,13 @@ defmodule ApiaryWeb.RunPageComponents do
   title is the page's h1, and not repeated here. The kind is as `about_header/1` shows it.
   """
   attr :run, :map, required: true
+  attr :workflow, :string, default: nil, doc: "as `about_header/1`'s"
   attr :names, :map, default: %{}, doc: "the workspace's workflow names"
 
   def about_section(assigns) do
     assigns =
       assign(assigns,
-        kind: ExternalText.present(RunComponents.about_kind(assigns.run, assigns.names)),
+        kind: kind(assigns),
         subjects: shown_subjects(assigns.run.about_subjects),
         details: about_details(assigns.run.about_details)
       )

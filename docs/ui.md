@@ -2285,7 +2285,9 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
 
 - **The header** is "Run" and the run's number, `Run 14`, alone; then the title the run
   gave in its `about`, when it gave one, on the next line; then, when the run names a kind or
-  subjects, one line of what it is about: the kind, then at most three subjects, each its type and ref
+  subjects, one line of what it is about: the kind, which for a run with a workflow is the
+  workflow that runs now, or ran last, as the runs list has it, and changes on the open page
+  when the next one starts; then at most three subjects, each its type and ref
   as given and a link out (`<.external_link>`) with its title as the tooltip, then "+N
   more" (all of them are in the rail's About); then one muted meta line that starts with
   the state as a dot and its word (`ApiaryWeb.TargetComponents.state_mark/1`), then, each
@@ -2449,7 +2451,7 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   line under it. Run's Policy row and the Policy in force section show only for a run
   whose policy event arrived.
 - **About** is the rail's first section, shown when the run names a kind, a subject or
-  details: Kind; Subjects, each its type and ref, a link out when its url may be one, with
+  details: Kind, the header's; Subjects, each its type and ref, a link out when its url may be one, with
   its title muted under it, cut to a line and whole on hover; then the details in mono, by
   key, a row per member, a member that is a non-empty object a row per member of that object,
   keyed `outer.inner`, a string as given and anything else as compact JSON, each value

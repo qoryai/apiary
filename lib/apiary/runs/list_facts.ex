@@ -3,7 +3,9 @@ defmodule Apiary.Runs.ListFacts do
   # fields of the run's row: the workflow it ran, the stage that placed it, its work item and how
   # it started. Four reads, whatever the number of runs: the runs with their run of the
   # queue, harness walk and work item; the process versions of the stages; the work items'
-  # events. It writes nothing. `Apiary.Runs.list_facts/2` is the way in.
+  # events. It writes nothing. `Apiary.Runs.list_facts/2` is the way in. The rule of the
+  # workflow (`with_workflow/1`, `workflow/1`) is also the run page's
+  # (`Apiary.Runs.workflow/2`) and the instance's run list's (`Apiary.Runs.RunList`).
   #
   # The run of the queue of a run is its `dispatch_run_id`, or, for a run whose start
   # failed, the run of the queue of its dispatch (`dispatch_id`), which it left.
@@ -15,7 +17,8 @@ defmodule Apiary.Runs.ListFacts do
   #     session record (`Apiary.Runs.SessionRecord`, by `session_number`), in a shared run
   #     its newest session's, else the workflow the claim handed to the machine, its
   #     harness walk's `workflow`. Only while that walk is resolved with the origin `:file`,
-  #     `:setting` or `:builtin` (`Apiary.Dispatches.Handover`, the harness members); nil
+  #     `:setting` or `:builtin` (`Apiary.Dispatches.Handover`, the harness members), and
+  #     always the walk's with `:builtin`, a test work item's run; nil
   #     for every other run: a run of the step `prebuild`, which has no walk, a walk
   #     pending or failed, the origin `:none`, a run of the queue queued before walks were
   #     kept, and a run of no queue.
@@ -90,20 +93,16 @@ defmodule Apiary.Runs.ListFacts do
 
   def of(%Scope{organisation: organisation, workspace: workspace}, runs, names) do
     ids = Enum.map(runs, & &1.id)
+    base = runs_with_work_item(organisation, workspace, ids)
 
     rows =
       Repo.all(
-        from [r, queued: d, work_item: w] in runs_with_work_item(organisation, workspace, ids),
-          left_join: h in RunHarness,
-          on: h.dispatch_run_id == d.id,
-          left_lateral_join: s in subquery(newest_session()),
-          on: true,
+        from [r, queued: d, work_item: w] in with_workflow(base),
           select_merge: %{
             run_id: r.id,
             member_id: r.member_id,
             member_since: r.member_since,
             dispatch_run_id: d.id,
-            step: d.step,
             take_in: d.take_in,
             attempt: d.attempt,
             of: d.of,
@@ -113,10 +112,6 @@ defmodule Apiary.Runs.ListFacts do
             round: d.round,
             stage_entry: d.stage_entry,
             loop_entry: d.loop_entry,
-            walk_state: h.state,
-            walk_origin: h.origin,
-            walk_workflow: h.workflow,
-            session_workflow: s.workflow,
             work_item_id: w.id,
             number: w.number,
             public_id: w.public_id,
@@ -171,6 +166,37 @@ defmodule Apiary.Runs.ListFacts do
       )
 
     row && work_item(row)
+  end
+
+  @doc """
+  The id of the workflow that `run` runs now, or ran last, by the rule of `of/2`
+  (`workflow/1`), in one read. Nil for a run that rule has none for, and for a run of
+  another workspace.
+  """
+  @spec workflow(Scope.t(), Run.t()) :: String.t() | nil
+  def workflow(%Scope{organisation: organisation, workspace: workspace}, %Run{id: id}) do
+    row = Repo.one(with_workflow(runs_with_work_item(organisation, workspace, [id])))
+    row && workflow(row)
+  end
+
+  @doc """
+  `query`, whose runs are bound as `:run` and their run of the queue as `:queued`, with what
+  `workflow/1` reads of each run merged into its selected map. It adds no row.
+  """
+  @spec with_workflow(Ecto.Query.t()) :: Ecto.Query.t()
+  def with_workflow(query) do
+    from [queued: d] in query,
+      left_join: h in RunHarness,
+      on: h.dispatch_run_id == d.id,
+      left_lateral_join: s in subquery(newest_session()),
+      on: true,
+      select_merge: %{
+        step: d.step,
+        walk_state: h.state,
+        walk_origin: h.origin,
+        walk_workflow: h.workflow,
+        session_workflow: s.workflow
+      }
   end
 
   # The `environment_ref` that the run before the run of the queue `:queued` built, in its
@@ -261,15 +287,23 @@ defmodule Apiary.Runs.ListFacts do
       select: %{workflow: s.workflow}
   end
 
-  defp workflow(%{step: step}) when is_nil(step), do: nil
+  @doc """
+  The id of the workflow of a row of `with_workflow/1`, nil for none: the workflow that the
+  run runs now, or ran last, else the one it starts with.
+  """
+  @spec workflow(map) :: String.t() | nil
+  def workflow(%{step: step}) when is_nil(step), do: nil
 
-  defp workflow(row) do
+  def workflow(row) do
     cond do
       row.walk_state == :resolved and row.walk_origin in @handed_over and
         is_binary(row.walk_workflow) and row.walk_workflow != "" ->
-        if is_binary(row.session_workflow) and row.session_workflow != "",
-          do: row.session_workflow,
-          else: row.walk_workflow
+        # The session records of a test work item's run have its stage's workflow, while it
+        # runs the built-in harness's (`Apiary.Harnesses.Builtin`), its walk's.
+        if row.walk_origin != :builtin and is_binary(row.session_workflow) and
+             row.session_workflow != "",
+           do: row.session_workflow,
+           else: row.walk_workflow
 
       true ->
         nil

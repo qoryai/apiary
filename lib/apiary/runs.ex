@@ -333,8 +333,8 @@ defmodule Apiary.Runs do
   @doc """
   What the runs list shows of each of `runs`, runs of the scope's workspace, beside the
   fields of their rows, by run id: `%{workflow:, stage:, work_item:, started_by:}`. `workflow` is
-  the name of the workflow the run's claim handed to its machine, or nil where the run
-  was handed none; `stage` the stage of
+  the name of the workflow that the run runs now, or ran last, else of the one its claim
+  handed to its machine, or nil where the run was handed none; `stage` the stage of
   the workspace's process that placed it, `%{name:, round:}`, where its name adds to the
   workflow's, else nil; `work_item` its work item, `%{number:, public_id:, title:, here:,
   target_system:, target_path:}`, where the work item moved to another workspace `here`
@@ -360,6 +360,14 @@ defmodule Apiary.Runs do
   """
   @spec work_item(Scope.t(), Run.t()) :: map | nil
   def work_item(%Scope{} = scope, %Run{} = run), do: ListFacts.work_item(scope, run)
+
+  @doc """
+  The id of the workflow that `run` runs now, or ran last, by the rule of `list_facts/2`'s
+  `workflow` and for the run alone, in one read: nil for a run that shows none there and for a
+  run of another workspace.
+  """
+  @spec workflow(Scope.t(), Run.t()) :: String.t() | nil
+  def workflow(%Scope{} = scope, %Run{} = run), do: ListFacts.workflow(scope, run)
 
   # The query of a page of the runs that are not queued, which newest first follow the
   # queued ones (`page_of/3`).
