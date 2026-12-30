@@ -21,7 +21,7 @@ page and an Instance page, the one the person came from (Two levels, below).
   `ApiaryWeb.Edition.nav_entries/1`, and never in a page. A page that no entry names
   passes its scope as `place` instead: its sidebar is that scope's, with no entry current.
   An Instance page passes `:instance`, and keeps the sidebar the person came from.
-- **The top bar** is one `<header aria-label="Top bar">`, 48 px, across the window and
+- **The top bar** (`QoryUI.Frame.top_bar/1`) is one `<header aria-label="Top bar">`, 48 px, across the window and
   above the sidebar, first in the tab order after Skip to content. From the left: the
   **breadcrumb** (`<nav id="breadcrumb">`: the organisation first, its tile and its name,
   then the workspace, each a link to its home, and the page's segments, a target or a
@@ -42,7 +42,7 @@ page and an Instance page, the one the person came from (Two levels, below).
   **New** and the **account menu**. The bar has no mark: Qory Apiary is the sidebar's
   foot. A page's title stays its `<h1>`; the breadcrumb is navigation. A page without a
   person has no sidebar, and the Qory Apiary menu opens downward from the bar's left.
-- **The organisation menu and the workspace menu.** The chevron beside the organisation
+- **The organisation menu and the workspace menu** (`QoryUI.Frame.switcher/1`). The chevron beside the organisation
   opens the organisation menu, and the one beside the workspace the workspace menu, each a
   separate dropdown under its segment (a disclosure: the chevron's `aria-expanded` and
   `aria-controls`, the panel a named `role="group"`; the `Switcher` hook). A menu shows only
