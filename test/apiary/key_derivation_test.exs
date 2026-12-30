@@ -15,7 +15,10 @@ defmodule Apiary.KeyDerivationTest do
       {"00c237515a3185d8", "d1ab9a54546e72272622c028ba38845262ea3a0732b383b1dc888841c8519bbf"},
     check:
       {"89ef57e62daaf45c", "ef59b7c0cd78286f0459e9577e3140e8722b0fe5e8c53a1507b45a4132d47b1f"},
-    mail: {"bfd68b3c2fa8fe8d", "076928a8ed4e402068a1099a08c1e4ed59d56dda48fd37a4bae6d0bf76841b7e"}
+    mail:
+      {"bfd68b3c2fa8fe8d", "076928a8ed4e402068a1099a08c1e4ed59d56dda48fd37a4bae6d0bf76841b7e"},
+    application_signing:
+      {"8efbc19379f78b7e", "4ef0f9016e59a04e3fd0b9fffbb83a0cc098e0732e11d56b18c671158d6dafd3"}
   }
 
   setup do

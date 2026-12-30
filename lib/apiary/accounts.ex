@@ -358,11 +358,76 @@ defmodule Apiary.Accounts do
 
   @doc """
   Generates a session token.
+
+  Given `previous`, a token that still signs the same person in, the new token goes on its
+  session, and `end_session/1` of either ends both. Any other `previous` starts a session.
   """
-  def generate_user_session_token(user) do
-    {token, user_token} = UserToken.build_session_token(user)
+  def generate_user_session_token(user, previous \\ nil)
+
+  def generate_user_session_token(user, nil), do: insert_session_token(user, nil)
+
+  def generate_user_session_token(user, previous) do
+    {:ok, token} =
+      Repo.transact(fn ->
+        _account = lock_account(user.id)
+        {:ok, insert_session_token(user, session_id(user, previous))}
+      end)
+
+    token
+  end
+
+  @doc """
+  extend_session/2 is a new token on the session of `previous`, a token of `user`, or
+  `{:error, :ended}` once the session has ended. The account is locked, as `end_session/1`
+  locks it: no token is made on a session that ends at the same moment.
+  """
+  @spec extend_session(%User{}, binary) :: {:ok, binary} | {:error, :ended}
+  def extend_session(%User{} = user, previous) do
+    Repo.transact(fn ->
+      _account = lock_account(user.id)
+
+      case session_id(user, previous) do
+        nil -> {:error, :ended}
+        session_id -> {:ok, insert_session_token(user, session_id)}
+      end
+    end)
+  end
+
+  defp insert_session_token(user, session_id) do
+    {token, user_token} = UserToken.build_session_token(user, session_id)
     Repo.insert!(user_token)
     token
+  end
+
+  defp session_id(%User{id: user_id}, token) do
+    with %{user: %User{id: ^user_id}, session_id: session_id} <- get_session(token),
+         do: session_id,
+         else: (_other -> nil)
+  end
+
+  @doc """
+  get_session/1 is the session of the token `token`: the person and `session_id`, the id
+  that every token of the session shares (`Apiary.Accounts.UserToken.session_id/1`). Nil
+  for a token that signs nobody in.
+  """
+  @spec get_session(binary) :: %{user: %User{}, session_id: Ecto.UUID.t()} | nil
+  def get_session(token) when is_binary(token) do
+    with {user, _inserted_at} <- get_user_by_session_token(token),
+         %UserToken{} = user_token <- Repo.get_by(UserToken, token: token, context: "session"),
+         do: %{user: user, session_id: UserToken.session_id(user_token)}
+  end
+
+  @doc """
+  get_session_user/1 is the person of the session `session_id` (`get_session/1`), nil once
+  the session has ended or the account is out of use.
+  """
+  @spec get_session_user(Ecto.UUID.t()) :: %User{} | nil
+  def get_session_user(session_id) do
+    Repo.one(
+      from [account: user] in UserToken.live_session_tokens_query(session_id),
+        select: user,
+        limit: 1
+    )
   end
 
   @doc """
@@ -865,11 +930,33 @@ defmodule Apiary.Accounts do
   end
 
   @doc """
-  Deletes the signed token with the given context.
+  end_session/1 ends the session of the token `token`: it deletes every token of it, those
+  that `token` replaced and those that replaced `token`. Returns the tokens deleted, whose
+  open pages the caller disconnects (`ApiaryWeb.UserAuth.disconnect_sessions/1`).
   """
-  def delete_user_session_token(token) do
-    Repo.delete_all(from(UserToken, where: [token: ^token, context: "session"]))
-    :ok
+  @spec end_session(binary) :: [%UserToken{}]
+  def end_session(token) when is_binary(token) do
+    case Repo.get_by(UserToken, token: token, context: "session") do
+      nil ->
+        []
+
+      user_token ->
+        {:ok, tokens} =
+          Repo.transact(fn ->
+            _account = lock_account(user_token.user_id)
+
+            {_count, tokens} =
+              user_token
+              |> UserToken.session_id()
+              |> UserToken.session_tokens_query()
+              |> select([t], t)
+              |> Repo.delete_all()
+
+            {:ok, tokens}
+          end)
+
+        tokens
+    end
   end
 
   ## Token helper

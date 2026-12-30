@@ -1167,6 +1167,7 @@ msgid "%{name} added a note %{when}"
 msgstr ""
 
 #: lib/apiary_web/live/artifact_live/types.ex
+#: lib/apiary_web/live/instance_live/applications.ex
 #: lib/apiary_web/live/instance_live/machine_types.ex
 #, elixir-autogen, elixir-format
 msgid "%{name} added."
@@ -1459,6 +1460,7 @@ msgid "%{name} is on the list of names that no run receives."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/adapter.ex
+#: lib/apiary_web/live/instance_live/applications.ex
 #: lib/apiary_web/live/integration_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "%{name} is removed."
@@ -1562,6 +1564,7 @@ msgid "%{name} requires enforce in every workspace and target."
 msgstr "%{name} requires enforce in every workspace and repository."
 
 #: lib/apiary_web/live/artifact_live/types.ex
+#: lib/apiary_web/live/instance_live/applications.ex
 #: lib/apiary_web/live/instance_live/machine_types.ex
 #, elixir-autogen, elixir-format
 msgid "%{name} saved."
@@ -5455,6 +5458,7 @@ msgid "Adapters"
 msgstr ""
 
 #: lib/apiary_web/live/adapter_live/index.ex
+#: lib/apiary_web/live/instance_live/applications.ex
 #: lib/apiary_web/live/instance_live/machine_types.ex
 #: lib/apiary_web/live/work_item_live/feedback.ex
 #, elixir-autogen, elixir-format
@@ -5654,6 +5658,11 @@ msgstr ""
 #: lib/apiary_web/live/secret_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Add another value"
+msgstr ""
+
+#: lib/apiary_web/live/instance_live/applications.ex
+#, elixir-autogen, elixir-format
+msgid "Add application"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -5881,6 +5890,11 @@ msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
+msgid "Added an application"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
 msgid "Added an integration"
 msgstr ""
 
@@ -5941,6 +5955,8 @@ msgstr ""
 msgid "Adding a pool needs the right to set its machine limit."
 msgstr ""
 
+#: lib/apiary_web/activity/describer/core.ex
+#: lib/apiary_web/live/instance_live/applications.ex
 #: lib/apiary_web/live/organisation_live.ex
 #, elixir-autogen, elixir-format
 msgid "Address"
@@ -6556,6 +6572,32 @@ msgstr ""
 #: lib/apiary/runs/filters.ex
 #, elixir-autogen, elixir-format
 msgid "Any time"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Application added"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Application changed"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Application removed"
+msgstr ""
+
+#: lib/apiary_web/components/layouts.ex
+#: lib/apiary_web/live/instance_live/applications.ex
+#, elixir-autogen, elixir-format
+msgid "Applications"
+msgstr ""
+
+#: lib/apiary_web/live/instance_live/applications.ex
+#, elixir-autogen, elixir-format
+msgid "Applications people sign in to with their Qory account."
 msgstr ""
 
 #: lib/apiary_web/components/output_components.ex
@@ -7906,6 +7948,11 @@ msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
+msgid "Changed an application"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
 msgid "Changed an integration"
 msgstr ""
 
@@ -8415,6 +8462,11 @@ msgstr ""
 #: lib/apiary_web/live/integration_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Choose an outside API: a built-in one, or a custom API of this organisation."
+msgstr ""
+
+#: lib/apiary_web/live/instance_live/applications.ex
+#, elixir-autogen, elixir-format
+msgid "Choose another address: %{address} exists."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/machine_types.ex
@@ -9264,6 +9316,7 @@ msgid "Correct the address: write it as https://, a host and a path, not as user
 msgstr ""
 
 #: lib/apiary_web/components/harness_components.ex
+#: lib/apiary_web/live/instance_live/applications.ex
 #, elixir-autogen, elixir-format
 msgid "Correct the address: write it as https://, a host, an optional port and an optional path."
 msgstr ""
@@ -14697,6 +14750,7 @@ msgstr ""
 #: lib/apiary_web/live/artifact_live/show.ex
 #: lib/apiary_web/live/artifact_live/types.ex
 #: lib/apiary_web/live/instance_live/adapter.ex
+#: lib/apiary_web/live/instance_live/applications.ex
 #: lib/apiary_web/live/instance_live/general.ex
 #: lib/apiary_web/live/instance_live/machine_types.ex
 #: lib/apiary_web/live/instance_live/nodes.ex
@@ -15052,6 +15106,11 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/adapters.ex
 #, elixir-autogen, elixir-format
 msgid "No adapter yet"
+msgstr ""
+
+#: lib/apiary_web/live/instance_live/applications.ex
+#, elixir-autogen, elixir-format
+msgid "No application yet"
 msgstr ""
 
 #: lib/apiary_web/components/artifact_components.ex
@@ -17498,6 +17557,11 @@ msgstr ""
 msgid "Paste a JSON Schema: one JSON object of at most 64 KiB that Qory Apiary can build."
 msgstr ""
 
+#: lib/apiary_web/live/instance_live/applications.ex
+#, elixir-autogen, elixir-format
+msgid "Paste a P-256 public key as a JWK."
+msgstr ""
+
 #: lib/apiary_web/live/target_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Path"
@@ -17586,6 +17650,11 @@ msgstr ""
 #: lib/apiary_web/live/organisation_live.ex
 #, elixir-autogen, elixir-format
 msgid "People"
+msgstr ""
+
+#: lib/apiary_web/live/instance_live/applications.ex
+#, elixir-autogen, elixir-format
+msgid "People can no longer sign in to it with their Qory account."
 msgstr ""
 
 #: lib/apiary_web/live/settings_live.ex
@@ -18017,6 +18086,12 @@ msgstr ""
 #: lib/apiary_web/live/harness_live.ex
 #, elixir-autogen, elixir-format
 msgid "Public address"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#: lib/apiary_web/live/instance_live/applications.ex
+#, elixir-autogen, elixir-format
+msgid "Public key"
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/adapter.ex
@@ -18803,6 +18878,7 @@ msgid "Remove %{name}"
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/adapter.ex
+#: lib/apiary_web/live/instance_live/applications.ex
 #: lib/apiary_web/live/integration_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Remove %{name}?"
@@ -18838,6 +18914,11 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/adapter.ex
 #, elixir-autogen, elixir-format
 msgid "Remove adapter…"
+msgstr ""
+
+#: lib/apiary_web/live/instance_live/applications.ex
+#, elixir-autogen, elixir-format
+msgid "Remove application…"
 msgstr ""
 
 #: lib/apiary/adapters/collections.ex
@@ -19046,6 +19127,11 @@ msgstr ""
 msgid "Remove this adapter"
 msgstr ""
 
+#: lib/apiary_web/live/instance_live/applications.ex
+#, elixir-autogen, elixir-format
+msgid "Remove this application"
+msgstr ""
+
 #: lib/apiary_web/live/integration_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Remove this program"
@@ -19129,6 +19215,11 @@ msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
+msgid "Removed an application"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
 msgid "Removed an expired invitation, sending a new one"
 msgstr ""
 
@@ -19162,6 +19253,7 @@ msgid "Remove…"
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/adapter.ex
+#: lib/apiary_web/live/instance_live/applications.ex
 #: lib/apiary_web/live/integration_live/show.ex
 #: lib/apiary_web/live/member_live/index.ex
 #: lib/apiary_web/live/policy_live/show.ex
@@ -19387,6 +19479,12 @@ msgstr ""
 #: lib/apiary_web/live/settings_live.ex
 #, elixir-autogen, elixir-format
 msgid "Retention saved."
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#: lib/apiary_web/live/instance_live/applications.ex
+#, elixir-autogen, elixir-format
+msgid "Return address after sign-in"
 msgstr ""
 
 #: lib/apiary_web/live/stages_live/inspector.ex
@@ -20080,6 +20178,7 @@ msgstr ""
 #: lib/apiary_web/live/artifact_live/types.ex
 #: lib/apiary_web/live/harness_live.ex
 #: lib/apiary_web/live/instance_live/adapter.ex
+#: lib/apiary_web/live/instance_live/applications.ex
 #: lib/apiary_web/live/instance_live/configuration.ex
 #: lib/apiary_web/live/instance_live/features.ex
 #: lib/apiary_web/live/instance_live/general.ex
@@ -20252,6 +20351,7 @@ msgstr ""
 #: lib/apiary_web/live/artifact_live/types.ex
 #: lib/apiary_web/live/harness_live.ex
 #: lib/apiary_web/live/instance_live/adapter.ex
+#: lib/apiary_web/live/instance_live/applications.ex
 #: lib/apiary_web/live/instance_live/configuration.ex
 #: lib/apiary_web/live/instance_live/features.ex
 #: lib/apiary_web/live/instance_live/general.ex
@@ -24595,6 +24695,11 @@ msgstr ""
 msgid "This invitation is no longer valid"
 msgstr ""
 
+#: lib/apiary_web/live/instance_live/applications.ex
+#, elixir-autogen, elixir-format
+msgid "This is the private key. Paste the public key."
+msgstr ""
+
 #: lib/apiary_web/live/node_live/access_key.ex
 #, elixir-autogen, elixir-format
 msgid "This key's record doesn't match its integrity code: it was changed outside the application. It can't be used."
@@ -26853,6 +26958,7 @@ msgstr[1] ""
 msgid "Write a comment and click Send. Approve needs %{outputs}."
 msgstr ""
 
+#: lib/apiary_web/live/instance_live/applications.ex
 #: lib/apiary_web/live/instance_live/machine_types.ex
 #, elixir-autogen, elixir-format
 msgid "Write a name of 1 to 100 characters on one line, with no tabs."
@@ -26889,6 +26995,7 @@ msgid "Write at most %{count} words."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
+#: lib/apiary_web/live/instance_live/applications.ex
 #: lib/apiary_web/live/instance_live/workspace_types.ex
 #, elixir-autogen, elixir-format
 msgid "Write at most %{number} characters."
@@ -27040,6 +27147,7 @@ msgstr ""
 msgid "Yes, on a pseudo-terminal"
 msgstr ""
 
+#: lib/apiary_web/live/instance_live/applications.ex
 #: lib/apiary_web/live/integration_live/show.ex
 #: lib/apiary_web/live/member_live/index.ex
 #: lib/apiary_web/live/policy_live/show.ex
@@ -27477,6 +27585,7 @@ msgstr ""
 #: lib/apiary_web/controllers/instance_mail_controller.ex
 #: lib/apiary_web/controllers/user_session_controller.ex
 #: lib/apiary_web/live/adapter_live/access_key.ex
+#: lib/apiary_web/live/instance_live/applications.ex
 #: lib/apiary_web/live/instance_live/configuration.ex
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #: lib/apiary_web/live/instance_live/machine_types.ex

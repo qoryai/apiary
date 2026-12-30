@@ -475,6 +475,22 @@ defmodule Apiary.OrganisationsTest do
     defp rows(user),
       do: Repo.all(from l in LastWorkspace, where: l.user_id == ^user.id, order_by: l.updated_at)
 
+    test "the row of the organisation used last is the one changed last", ctx do
+      other = sign_up_fixture()
+      %{scope: there} = join_fixture(other.scope, ctx.user)
+      here = workspace_scope(ctx.user, ctx.main)
+
+      for scope <- [here, there, here] do
+        assert :ok = Organisations.remember_workspace(scope)
+        assert List.last(rows(ctx.user)).organisation_id == scope.organisation.id
+      end
+
+      # Used again with no other in between, it does not change.
+      before = rows(ctx.user)
+      assert :ok = Organisations.remember_workspace(here)
+      assert rows(ctx.user) == before
+    end
+
     test "one row per person and organisation, changed only when the workspace differs", ctx do
       assert :ok = Organisations.remember_workspace(workspace_scope(ctx.user, ctx.beta))
       assert [%LastWorkspace{workspace_id: beta_id, updated_at: first}] = rows(ctx.user)

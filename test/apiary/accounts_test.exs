@@ -367,7 +367,7 @@ defmodule Apiary.AccountsTest do
     test "with the caller's session token, sets nothing once that session ended", %{user: user} do
       session = Accounts.generate_user_session_token(user)
       {loaded, _at} = Accounts.get_user_by_session_token(session)
-      :ok = Accounts.delete_user_session_token(session)
+      [_token] = Accounts.end_session(session)
 
       assert {:error, :stale} =
                Accounts.update_user_password(loaded, %{password: "new valid password"},
@@ -571,12 +571,56 @@ defmodule Apiary.AccountsTest do
     end
   end
 
-  describe "delete_user_session_token/1" do
-    test "deletes the token" do
-      user = user_fixture()
+  describe "end_session/1" do
+    setup do
+      %{user: user_fixture()}
+    end
+
+    test "ends every token of the session, from the first or from a later one", %{user: user} do
+      for ended <- [0, 1, 2] do
+        first = Accounts.generate_user_session_token(user)
+        second = Accounts.generate_user_session_token(user, first)
+        tokens = [first, second, Accounts.generate_user_session_token(user, second)]
+
+        assert [%{session_id: id}] = tokens |> Enum.map(&Accounts.get_session/1) |> Enum.uniq()
+        assert id == Accounts.session_token_id(first)
+
+        # A second log-in, in another browser, is another session.
+        elsewhere = Accounts.generate_user_session_token(user)
+
+        deleted = tokens |> Enum.at(ended) |> Accounts.end_session()
+
+        assert deleted |> Enum.map(& &1.token) |> Enum.sort() == Enum.sort(tokens)
+        refute Enum.any?(tokens, &Accounts.get_user_by_session_token/1)
+        assert Accounts.get_user_by_session_token(elsewhere)
+      end
+    end
+
+    test "a token that signs the person in no more, or someone else, starts a session", ctx do
+      ended = Accounts.generate_user_session_token(ctx.user)
+      Accounts.end_session(ended)
+      expired = Accounts.generate_user_session_token(ctx.user)
+      offset_user_token(expired, -15, :day)
+      someone_else_s = Accounts.generate_user_session_token(user_fixture())
+
+      for previous <- [ended, expired, someone_else_s] do
+        token = Accounts.generate_user_session_token(ctx.user, previous)
+        assert Accounts.get_session(token).session_id == Accounts.session_token_id(token)
+      end
+    end
+
+    test "leaves nothing to extend, nor does a token of someone else", %{user: user} do
       token = Accounts.generate_user_session_token(user)
-      assert Accounts.delete_user_session_token(token) == :ok
-      refute Accounts.get_user_by_session_token(token)
+      assert {:ok, next} = Accounts.extend_session(user, token)
+      assert Accounts.get_session(next) == Accounts.get_session(token)
+
+      assert Accounts.extend_session(user_fixture(), token) == {:error, :ended}
+      Accounts.end_session(token)
+      assert Accounts.extend_session(user, next) == {:error, :ended}
+    end
+
+    test "ends nothing for a token that is none" do
+      assert Accounts.end_session("no such token") == []
     end
   end
 

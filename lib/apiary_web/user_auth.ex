@@ -7,6 +7,7 @@ defmodule ApiaryWeb.UserAuth do
 
   alias Apiary.Accounts
   alias Apiary.Accounts.Scope
+  alias Apiary.ConnectedApplications
   alias Apiary.LogMetadata
   alias Apiary.Organisations
 
@@ -57,11 +58,12 @@ defmodule ApiaryWeb.UserAuth do
   @doc """
   Logs the user out.
 
-  It clears all session data for safety. See renew_session.
+  It ends every token of the session, those replaced while the person stayed logged in
+  too, and disconnects the pages opened with each. It clears all session data for safety.
+  See renew_session.
   """
   def log_out_user(conn) do
-    user_token = get_session(conn, :user_token)
-    user_token && Accounts.delete_user_session_token(user_token)
+    end_session(conn)
 
     if live_socket_id = get_session(conn, :live_socket_id) do
       ApiaryWeb.Endpoint.broadcast(live_socket_id, "disconnect", %{})
@@ -107,33 +109,50 @@ defmodule ApiaryWeb.UserAuth do
     end
   end
 
-  # Reissue the session token if it is older than the configured reissue age.
+  # Reissue the session token if it is older than the configured reissue age. Nobody is
+  # signed in when the session ended since the token was read.
   defp maybe_reissue_user_session_token(conn, user, token_inserted_at) do
     token_age = DateTime.diff(DateTime.utc_now(:second), token_inserted_at, :day)
 
     if token_age >= @session_reissue_age_in_days do
-      create_or_extend_session(conn, user, %{})
+      case Accounts.extend_session(user, get_session(conn, :user_token)) do
+        {:ok, token} -> put_session_token(conn, user, token, %{})
+        {:error, :ended} -> assign(conn, :current_scope, Scope.for_user(nil))
+      end
     else
       conn
     end
   end
 
-  # This function is the one responsible for creating session tokens
-  # and storing them safely in the session and cookies. It may be called
-  # either when logging in, during sudo mode, or to renew a session which
-  # will soon expire.
+  # This function is the one responsible for creating session tokens at a log-in, during
+  # sudo mode too, and storing them safely in the session and cookies.
   #
   # When the session is created, rather than extended, the renew_session
   # function will clear the session to avoid fixation attacks. See the
   # renew_session function to customize this behaviour.
+  #
+  # A token that replaces the person's goes on their session. Someone else's session in the
+  # browser ends: its tokens would otherwise stay valid with no one to log them out.
   defp create_or_extend_session(conn, user, params) do
-    token = Accounts.generate_user_session_token(user)
+    with %{current_scope: %Scope{user: %{id: id}}} when id != user.id <- conn.assigns,
+         do: end_session(conn)
+
+    token = Accounts.generate_user_session_token(user, get_session(conn, :user_token))
+    put_session_token(conn, user, token, params)
+  end
+
+  defp put_session_token(conn, user, token, params) do
     remember_me = get_session(conn, :user_remember_me)
 
     conn
     |> renew_session(user)
     |> put_token_in_session(token)
     |> maybe_write_remember_me_cookie(token, params, remember_me)
+  end
+
+  defp end_session(conn) do
+    if token = get_session(conn, :user_token),
+      do: token |> Accounts.end_session() |> disconnect_sessions()
   end
 
   # Do not renew session if the user is already logged in
@@ -357,7 +376,9 @@ defmodule ApiaryWeb.UserAuth do
   person may open (`instance`, `ApiaryWeb.Layouts.instance_sections/1`), for the Qory
   Apiary menu's Instance settings and the Instance's second column, the workspace's
   set-up while it is not finished, for the sidebar's group Set up (`set_up`,
-  `ApiaryWeb.SetUpComponents.workspace_set_up/1`), and the edition's beside its entries
+  `ApiaryWeb.SetUpComponents.workspace_set_up/1`), the connected applications the sidebar's
+  foot links to (`applications`, `Apiary.ConnectedApplications.list_for/2`), and the
+  edition's beside its entries
   (`c:ApiaryWeb.Edition.nav_counts/1`).
   """
   def nav_counts(%Scope{organisation: nil}), do: nil
@@ -367,7 +388,8 @@ defmodule ApiaryWeb.UserAuth do
       Map.merge(
         %{
           members: scope |> Organisations.list_members() |> length(),
-          instance: ApiaryWeb.Layouts.instance_sections(scope)
+          instance: ApiaryWeb.Layouts.instance_sections(scope),
+          applications: ConnectedApplications.list_for(scope.user, scope.organisation)
         },
         ApiaryWeb.Edition.nav_counts(scope)
       )
@@ -378,6 +400,7 @@ defmodule ApiaryWeb.UserAuth do
       alive: Apiary.Runs.count_alive(scope),
       pins: pins(scope),
       instance: ApiaryWeb.Layouts.instance_sections(scope),
+      applications: ConnectedApplications.list_for(scope.user, scope.organisation),
       set_up: ApiaryWeb.SetUpComponents.workspace_set_up(scope)
     }
     |> Map.merge(policy_mode(scope))

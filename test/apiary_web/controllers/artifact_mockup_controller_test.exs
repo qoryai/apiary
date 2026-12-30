@@ -342,7 +342,7 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
     token = token(ctx, session: session_id)
     assert get(build_conn(), frame_path(ctx, token, "home.html")).status == 200
 
-    :ok = Accounts.delete_user_session_token(session_token)
+    [_token] = Accounts.end_session(session_token)
     assert_not_found(get(build_conn(), frame_path(ctx, token, "home.html")))
 
     {_session_token, session_id} = session(ctx.user)

@@ -2,6 +2,7 @@ defmodule ApiaryProWeb.SuspensionNoticesTest do
   use ApiaryWeb.ConnCase, async: true
 
   import Phoenix.LiveViewTest
+  import Apiary.ConnectedApplicationsFixtures
   import Apiary.OrganisationsFixtures
   import ApiaryPro.OperatorsFixtures
 
@@ -50,6 +51,50 @@ defmodule ApiaryProWeb.SuspensionNoticesTest do
     {:ok, lv, _html} = live(conn, ~p"/#{home.organisation}/settings/people")
     refute has_element?(lv, "#organisation-suspended")
     assert has_element?(lv, "#member-#{member.id}-suspend")
+  end
+
+  test "a suspended organisation's sidebar links to no connected application, as the application does not read of it",
+       ctx do
+    application = stored_application_fixture()
+    home = sign_up_fixture()
+    conn = log_in_user(build_conn(), home.user)
+    link = "#nav-application-#{application.id}"
+    paths = [~p"/#{home.organisation}", ~p"/#{home.organisation}/#{home.workspace}/machines"]
+
+    shown = fn ->
+      for path <- paths do
+        {:ok, lv, _html} = live(conn, path)
+        has_element?(lv, link)
+      end
+    end
+
+    assert shown.() == [true, true]
+    {:ok, _} = Suspensions.suspend_organisation(ctx.instance, home.organisation.id)
+    assert shown.() == [false, false]
+    {:ok, _} = Suspensions.activate_organisation(ctx.instance, home.organisation.id)
+    assert shown.() == [true, true]
+  end
+
+  test "an operated workspace links to a connected application for its members, not for its operator's people" do
+    application = stored_application_fixture()
+    operator = operator_fixture()
+    operated = operated_fixture(operator.scope)
+    link = "#nav-application-#{application.id}"
+
+    for {user, organisation, workspace, shown?} <- [
+          {operator.user, operated.organisation, operated.workspace, false},
+          {operated.owner.user, operated.organisation, operated.workspace, true},
+          {operator.user, operator.organisation, nil, true}
+        ] do
+      path =
+        if workspace,
+          do: ~p"/#{organisation}/#{workspace}/machines",
+          else: ~p"/#{organisation}"
+
+      {:ok, lv, _html} = live(log_in_user(build_conn(), user), path)
+      assert has_element?(lv, "#sidebar .q-sidebar-foot")
+      assert has_element?(lv, link) == shown?, path
+    end
   end
 
   test "an organisation whose workspace a suspended operator operates carries no notice",

@@ -259,8 +259,9 @@ defmodule Apiary.Organisations do
   remember_workspace/1 records the scope's workspace as the one its person last used in
   its organisation (`Apiary.Organisations.LastWorkspace`), which the organisation's page
   opens while they reach it (`resolve_scope/4`): one row per person and organisation,
-  changed only when the workspace differs. A scope without a person or a workspace records
-  nothing.
+  changed only when the workspace differs, or when another organisation's was used since,
+  so that the row changed last is of the organisation used last. A scope without a person
+  or a workspace records nothing.
   """
   @spec remember_workspace(Scope.t() | nil) :: :ok
   def remember_workspace(%Scope{
@@ -282,7 +283,14 @@ defmodule Apiary.Organisations do
       ],
       on_conflict:
         from(l in LastWorkspace,
-          where: l.workspace_id != ^workspace_id,
+          as: :last,
+          where:
+            l.workspace_id != ^workspace_id or
+              exists(
+                from(o in LastWorkspace,
+                  where: o.user_id == ^user_id and o.updated_at > parent_as(:last).updated_at
+                )
+              ),
           update: [set: [workspace_id: ^workspace_id, updated_at: ^now]]
         ),
       conflict_target: [:user_id, :organisation_id]
@@ -292,6 +300,22 @@ defmodule Apiary.Organisations do
   end
 
   def remember_workspace(_scope), do: :ok
+
+  @doc """
+  last_used/1 is when the person last changed to each organisation, by its id
+  (`remember_workspace/1`): the latest is of the organisation they used last. One whose
+  workspaces they never opened is not in it.
+  """
+  @spec last_used(%User{}) :: %{Ecto.UUID.t() => DateTime.t()}
+  def last_used(%User{id: user_id}) do
+    Map.new(
+      Repo.all(
+        from l in LastWorkspace,
+          where: l.user_id == ^user_id,
+          select: {l.organisation_id, l.updated_at}
+      )
+    )
+  end
 
   # The one workspace of the query that was created first: where the person has opened
   # none yet, an organisation's pages open its oldest, the one it was made with while it
@@ -613,6 +637,25 @@ defmodule Apiary.Organisations do
   end
 
   @doc """
+  list_active_memberships/1 is the memberships of `list_memberships/1` whose organisation is
+  in use (`c:Apiary.Edition.active_organisations/2`), in one read, without the workspaces.
+  """
+  @spec list_active_memberships(%User{}) :: [%Membership{}]
+  def list_active_memberships(%User{} = user),
+    do: user |> active_membership_query() |> Repo.all()
+
+  @doc """
+  active_member?/2 says whether `list_active_memberships/1` of the user has one in the
+  organisation.
+  """
+  @spec active_member?(%User{}, %Organisation{}) :: boolean
+  def active_member?(%User{} = user, %Organisation{id: id}),
+    do: user |> active_membership_query() |> where(organisation_id: ^id) |> Repo.exists?()
+
+  defp active_membership_query(user),
+    do: user |> membership_query() |> Edition.active_organisations(:organisation)
+
+  @doc """
   list_places/1 is every organisation the user reaches from the switcher and their
   organisations page (`c:Apiary.Edition.places/1`): their memberships, as
   `list_memberships/1` has them, and whatever else the edition lets them reach.
@@ -624,6 +667,7 @@ defmodule Apiary.Organisations do
   defp membership_query(%User{id: user_id}) do
     from(m in Membership,
       join: o in assoc(m, :organisation),
+      as: :organisation,
       join: u in assoc(m, :user),
       as: :account,
       where: m.user_id == ^user_id and is_nil(o.deletion_marked_at),

@@ -13,7 +13,7 @@ defmodule ApiaryWeb.Layouts do
   """
   use ApiaryWeb, :html
 
-  alias Apiary.Access
+  alias Apiary.{Access, ConnectedApplications}
   alias ApiaryWeb.Nav.Entry
 
   # Embed all files in layouts/* within this module.
@@ -398,7 +398,8 @@ defmodule ApiaryWeb.Layouts do
   core's Mail and Configuration last; the core's each for an instance admin who may take
   its page's action, asked in their instance scope (`Apiary.Access.instance_scope/1`):
   General `instance.rename` or `instance.support_save`, Features
-  `instance.features_save`, Workspace types `workspace_type.edit`,
+  `instance.features_save`, Applications `connected_application.create`, Workspace types
+  `workspace_type.edit`,
   Adapters, Pool and gateway, and Machine types `instance.read_factory`, Diagnostics keys
   `instance.read_observability`, Mail `instance.mail_save`, Configuration
   `instance.configure`. It
@@ -516,6 +517,19 @@ defmodule ApiaryWeb.Layouts do
           place: :instance
         }
 
+    # The applications people open with their account here. After the edition's, before
+    # Workspace types.
+    applications =
+      may?.(:"connected_application.create") &&
+        %Entry{
+          section: :instance,
+          key: :applications,
+          label: gettext("Applications"),
+          icon: "hero-window",
+          path: ~p"/instance/applications",
+          place: :instance
+        }
+
     configuration =
       may?.(:"instance.configure") &&
         %Entry{
@@ -530,8 +544,8 @@ defmodule ApiaryWeb.Layouts do
     for %Entry{} = entry <-
           [general, features] ++
             ApiaryWeb.Edition.instance_sections(scope) ++
-            [workspace_types, adapters, nodes, machine_types, diagnostics_keys, mail] ++
-            [configuration],
+            [applications, workspace_types, adapters, nodes, machine_types, diagnostics_keys] ++
+            [mail, configuration],
         do: %{entry | place: :instance, section: entry.section || :instance}
   end
 
@@ -2160,11 +2174,12 @@ defmodule ApiaryWeb.Layouts do
   end
 
   # The sidebar: the pages of the page's scope, in their groups, each a `<nav>` with its
-  # own name; the targets the person pinned, on a workspace's pages. At the foot the
-  # scope's settings, Workspace settings or Organisation settings, the current entry on
-  # every page of them, then the Qory Apiary menu and the control that folds the sidebar to
-  # icons. Its head, in the drawer below 768 px, holds the breadcrumb's menus' places
-  # where there are any menus (`drawer_place/1`), and the close button.
+  # own name; the targets the person pinned, on a workspace's pages. At the foot a link to
+  # each connected application, the scope's settings, Workspace settings or Organisation
+  # settings, the current entry on every page of them, then the Qory Apiary menu and the
+  # control that folds the sidebar to icons. Its head, in the drawer below 768 px, holds the
+  # breadcrumb's menus' places where there are any menus (`drawer_place/1`), and the close
+  # button.
   attr :place, :atom, required: true
   attr :nav, :atom, required: true
   attr :groups, :list, required: true
@@ -2266,6 +2281,24 @@ defmodule ApiaryWeb.Layouts do
       </div>
 
       <div class="q-sidebar-foot">
+        <%!-- The connected applications, each opened in the page's organisation, in the
+             same tab. --%>
+        <.link
+          :for={application <- applications(@place, @counts)}
+          id={"nav-application-#{application.id}"}
+          href={ConnectedApplications.link(application, @organisation)}
+          title={application.name}
+          data-title={application.name}
+          class="q-nav-item"
+          phx-mounted={JS.ignore_attributes(["title"])}
+        >
+          <.icon name="hero-window" class="q-nav-icon size-[18px]" />
+          <span class="q-nav-text">{application.name}</span>
+          <.icon
+            name="hero-arrow-top-right-on-square-micro"
+            class="q-nav-out ml-auto size-3.5 flex-none text-faint"
+          />
+        </.link>
         <%!-- The level's settings are current on every page of them; where their sections
              are the second column, the page is the column's entry and this its parent. --%>
         <.nav_item
@@ -2331,6 +2364,11 @@ defmodule ApiaryWeb.Layouts do
     </nav>
     """
   end
+
+  # The connected applications among the counts, for a workspace's and an organisation's
+  # sidebar: a person's has no organisation to open one in.
+  defp applications(level, %{applications: applications}) when level != :person, do: applications
+  defp applications(_level, _counts), do: []
 
   # The set-up of the sidebar's workspace among the counts, nil once it is finished.
   defp counts_set_up(%{set_up: %{} = set_up}), do: set_up

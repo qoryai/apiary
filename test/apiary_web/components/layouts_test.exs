@@ -1283,6 +1283,43 @@ defmodule ApiaryWeb.LayoutsTest do
     end
   end
 
+  describe "the connected applications" do
+    setup :register_and_log_in_user
+
+    test "are links at the sidebar's foot, above the settings, on a workspace's and an organisation's pages",
+         %{conn: conn, scope: %{organisation: organisation, workspace: workspace}} do
+      application =
+        Apiary.ConnectedApplicationsFixtures.stored_application_fixture(%{name: "Reports"})
+
+      link = "#sidebar .q-sidebar-foot > a#nav-application-#{application.id}"
+      href = Apiary.ConnectedApplications.link(application, organisation)
+
+      for path <- [~p"/#{organisation}/#{workspace}", ~p"/#{organisation}"] do
+        {:ok, view, html} = live(conn, path)
+
+        assert text(html, link) == "Reports"
+        assert attribute(html, link, "href") == href
+        # Whole on hover where a long name is cut.
+        assert attribute(html, link, "data-title") == "Reports"
+        # In the same tab.
+        refute has_element?(view, link <> "[target]")
+        assert has_element?(view, link <> " + a#nav-settings, " <> link <> " ~ a.q-nav-item")
+      end
+    end
+
+    test "are not there without one, nor in a person's sidebar", %{conn: conn, scope: scope} do
+      Apiary.ConnectedApplicationsFixtures.delete_applications()
+      {:ok, view, _html} = live(conn, ~p"/#{scope.organisation}/#{scope.workspace}")
+      refute has_element?(view, "[id^='nav-application-']")
+
+      application = Apiary.ConnectedApplicationsFixtures.stored_application_fixture()
+      counts = %{applications: [application]}
+      person = %{scope | organisation: nil, workspace: nil}
+      assert shell(scope, :runs, counts) =~ "nav-application-"
+      refute shell(person, :user_organisations, counts) =~ "nav-application-"
+    end
+  end
+
   describe "narrowing, carried by the sidebar" do
     @tg_a "tg_0123456789abcdef"
     @tg_b "tg_ghjkmnpqrstvwxyz"
