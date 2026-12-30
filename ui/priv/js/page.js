@@ -142,3 +142,51 @@ export const startLoadingBar = () => {
   })
   window.addEventListener("phx:page-loading-stop", _info => topbar.hide())
 }
+
+// The page's title, where focus goes when the page changed under the reader: a settings
+// section's (`#settings-section-title`), else the page's h1. The notices above it
+// (`#shell-notices`, where the page has them) describe it, so a screen reader says them
+// too: they sit before the title, where reading on from it never comes.
+const focusTitle = () => {
+  const title =
+    document.querySelector("main #settings-section-title[tabindex]") ||
+    document.querySelector("main h1[tabindex]")
+  if (!title) return
+  const notices = document.getElementById("shell-notices")
+  if (notices && notices.textContent.trim() !== "") {
+    const ids = (title.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean)
+    if (!ids.includes(notices.id)) title.setAttribute("aria-describedby", [notices.id, ...ids].join(" "))
+  }
+  title.focus({preventScroll: true})
+}
+const focusFell = () => !document.activeElement || document.activeElement === document.body
+
+export const startTitleFocus = () => {
+  // A live navigation replaces the page under the reader: give focus to its title, so a
+  // screen reader says where they are and the keyboard goes on from there, unless the
+  // new page put focus somewhere itself (a dialog's first field, say).
+  window.addEventListener("phx:page-loading-stop", ({detail}) => {
+    if (detail?.kind !== "redirect") return
+    setTimeout(() => {
+      const now = document.activeElement
+      if (now && now !== document.body && now.isConnected) return
+      focusTitle()
+    }, 0)
+  })
+
+  // An update that removes the control that had focus (Cancel, Save, an inline
+  // confirmation's buttons, a ×, Show all, a page of a list) drops focus to the body: give
+  // it to the title. Only then: a page that moves focus itself (the FocusOn hook,
+  // `phx-mounted` or `JS.focus`) has done so by the time this looks, after the update's
+  // events and the frame they asked for.
+  let lastFocus = null
+  document.addEventListener("focusin", e => (lastFocus = e.target))
+  document.addEventListener("phx:update", () => {
+    const lost = lastFocus
+    if (!lost || lost.isConnected) return
+    setTimeout(() => requestAnimationFrame(() => {
+      if (lastFocus !== lost || lost.isConnected || !focusFell()) return
+      focusTitle()
+    }), 0)
+  })
+}

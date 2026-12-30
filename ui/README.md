@@ -38,16 +38,23 @@ icons; `QoryUI.Page` has the theme's script, the main column and the page's head
 
    ```js
    import {hooks} from "lib/qory_ui/priv/js/hooks.js"
-   import {startToasts, startBusyButtons, startTooltips, startThemeButtons, startLoadingBar} from "lib/qory_ui/priv/js/page.js"
+   import * as page from "lib/qory_ui/priv/js/page.js"
 
    const liveSocket = new LiveSocket("/live", Socket, {hooks, params: {_csrf_token: csrfToken}})
-   startToasts(liveSocket); startBusyButtons(); startTooltips(); startThemeButtons(); startLoadingBar()
+   page.startToasts(liveSocket); page.startBusyButtons(); page.startTooltips()
+   page.startThemeButtons(); page.startLoadingBar(); page.startTitleFocus()
    ```
 5. Serve the fonts, in the endpoint, before the application's `Plug.Static`:
 
    ```elixir
-   plug Plug.Static, at: "/qory_ui", from: {:qory_ui, "priv/static"}, only: ~w(fonts)
+   plug Plug.Static,
+     at: "/qory_ui",
+     from: {:qory_ui, "priv/static"},
+     only: ~w(fonts),
+     cache_control_for_etags: "public, max-age=31536000, immutable"
    ```
+
+   Browsers keep a font for a year, so a changed font gets a new file name.
 6. Put `<QoryUI.Page.theme_script nonce={@csp_nonce} />` in the root layout's `<head>`, and
    `import QoryUI.Core` and `import QoryUI.Page` where the pages' helpers are.
 
@@ -56,5 +63,5 @@ icons; `QoryUI.Page` has the theme's script, the main column and the page's head
 In `ui/`: `mix format`, `mix compile --warnings-as-errors`, `mix test`, `mix gettext.extract` and
 `node --test 'test/js/*.test.mjs'`. It runs on `../mix.lock`: never `mix deps.unlock --unused` here.
 
-The fonts are Geist, under `priv/static/fonts/OFL.txt`. The rest is under the repository's
-[licence](../LICENSE); the mark is a trademark ([TRADEMARKS.md](../TRADEMARKS.md)).
+The fonts are Geist, under [OFL.txt](priv/static/fonts/OFL.txt). The rest is under
+[LICENSE](LICENSE); the mark is a trademark ([NOTICE](NOTICE)).
