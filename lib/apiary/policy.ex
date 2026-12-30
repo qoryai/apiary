@@ -773,29 +773,6 @@ defmodule Apiary.Policy do
     do: Activity.denied_destinations(scope, since)
 
   @doc """
-  What the workspace overview reads of the connections in one bounded read: `denied`, the
-  denied destinations of `denied_destinations/2` since `since`; `uncovered`, what
-  `uncovered/2` answers for the same moment; and `denied_hosts`, how many hosts were
-  denied since `window`, an earlier moment, counted as Network access counts them, for
-  the strip's "to 3 hosts". One read of `connections` since `window`, capped as
-  `uncovered/2` is; `:unavailable` beyond the cap, for all three at once.
-  """
-  @spec overview_activity(Scope.t(), DateTime.t(), DateTime.t()) ::
-          {:ok,
-           %{
-             denied: [denied_destination],
-             uncovered: [uncovered],
-             denied_hosts: non_neg_integer
-           }}
-          | :unavailable
-  def overview_activity(
-        %Scope{workspace: %Workspace{}} = scope,
-        %DateTime{} = since,
-        %DateTime{} = window
-      ),
-      do: Activity.overview(scope, since, window)
-
-  @doc """
   Per rule id, the attempts allowed and denied since `since`: `%{rule_id => %{allowed: n,
   denied: n}}`, a rule nothing reached being absent. For the baseline (`nil`) every
   connection of the workspace is read, for a target those of its runs; each is held to the
@@ -842,25 +819,6 @@ defmodule Apiary.Policy do
   @spec suggestions(Scope.t(), Target.t(), DateTime.t() | nil) :: [suggestion]
   def suggestions(%Scope{} = scope, %Target{} = target, since \\ nil),
     do: declared_hosts(scope, target, since).suggested
-
-  @doc """
-  How many declared hosts across the workspace's targets no rule covers or denies, counted
-  and not listed, for a card that says "3 to review in 2 repositories":
-  `%{hosts: n, targets: n}`. Read from the policy applied events of the newest runs
-  since `since` (the last fourteen days by default), bounded at every step
-  (`Apiary.Policy.Suggestions`): the 100 most recent runs with a target and
-  300 of their events, then each target's effective policy resolved once from the
-  workspace's rules, read once. Two bounded reads and the workspace's mode, however many
-  targets the workspace has; no attempts are counted, so nothing here can be unavailable.
-  """
-  @spec suggestion_counts(Scope.t(), DateTime.t() | nil) :: %{
-          hosts: non_neg_integer,
-          targets: non_neg_integer
-        }
-  def suggestion_counts(%Scope{workspace: %Workspace{} = workspace} = scope, since \\ nil) do
-    since = since || DateTime.add(DateTime.utc_now(), -14, :day)
-    Suggestions.counts(scope, since, above(workspace))
-  end
 
   @doc """
   The declared hosts shown against the rules: `%{suggested: [suggestion], covered:

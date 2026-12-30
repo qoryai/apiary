@@ -9,8 +9,10 @@ defmodule Apiary.Kinds.RegexFormat do
   So, for each value, the first time it is checked, it charges the process reductions in
   proportion to the value's bytes (with `:erlang.bump_reductions/1`) and compiles it with
   `Regex.compile/1`; the result is kept in the process dictionary by value, so each
-  distinct value is compiled once in the process. The verdict is the one JSV's default
-  gives: a value is valid exactly when `Regex.compile/1` takes it.
+  distinct value is compiled once in the process. A value is valid exactly when
+  `Regex.compile/1` takes it, whatever its length. JSV's default rewrites a value first,
+  and refuses some that `Regex.compile/1` takes, such as `a]` or one over 8192 bytes: a
+  setting saved before JSV did so stays valid.
 
   A compiled value is memory outside the heap, which neither the reductions nor a
   `max_heap_size` count. After `pattern_bytes/2`, each value, the first time it is

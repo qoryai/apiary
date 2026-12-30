@@ -23,6 +23,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   shows in Integrations and in none of the lists of work.
 - The connect pass has the organisation's name, so an adapter's page can say who connects.
   `GET /v1/grants` has the organisation's id of each grant.
+- A new guide for instance admins, Connect GitHub (`guides/github.md`), shows how to set up
+  the GitHub adapter and choose the repositories of a workspace.
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - **Model** has "Claude Opus (latest)" and the same for every model family of a provider: a
@@ -2856,6 +2858,28 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   through collections, in place of "An integration installed here".
 - Instance settings › Adapters says that adapters connect Qory Apiary to other systems.
 <!-- /feature -->
+- `DATABASE_URL` takes `channel_binding=require`, `prefer` or `disable`, as libpq does.
+  Before, it had no effect.
+<!-- feature: observability -->
+- The workspace **Overview** is new. **Waiting on you**, **In progress**, **Stopped** and
+  **Done** show the work items, each with the one thing to do or its result. Under them, the
+  last 14 days: cost, runs, work items done and the time to done, and **Where the work was**
+  by stage and workflow, by time, runs or cost. A column or a segment opens its runs or work
+  items. **As a table** shows the figures as text. The tiles, To review, Active targets and
+  Guard are gone.
+- The Runs list has a filter by workflow.
+<!-- /feature -->
+<!-- feature: factory -->
+- The number beside Work items, and the view of those that wait for you, count everything
+  that waits for you: an approval at any stage, answers, a decision on a stage that
+  stopped, and a missing input or workflow.
+<!-- /feature -->
+<!-- feature: security -->
+- The Policy page lists the running runs that still follow an older policy than the one in
+  force, with what changed. The list was on the Overview.
+<!-- /feature -->
+- A machine's **Access key** tab marks a key unused for 30 days. The reminder was on the
+  Overview.
 <!-- feature: workflow_model -->
 - A run of a process that an event or feedback starts, such as Resolve conflicts, pushes no
   unfinished work when it stops halfway, also where a member started it. This needs a qory
@@ -5444,6 +5468,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - Bandit 1.14.1, Ecto 3.14.3, Phoenix.HTML 4.4.0, and JSV 0.26.2 close published
   advisories, among them a WebSocket message that made the server hold about 150 times the
   message size limit in memory.
+- Phoenix 1.8.19, Phoenix LiveView 1.2.18, Plug 1.21.0, DBConnection 2.10.3, HPAX 1.1.1,
+  Postgrex 0.23.1, Mint 1.12.2, MDEx 0.15.4, idna 8.0.0 and Swoosh 1.32.0 close published
+  advisories.
 - The log filter replaces an invitation link's token before it looks for `qak_` and an
   enrolment code's prefix. Before, a token that contained one of them could leave up to
   39 of its 43 characters in the log line.
@@ -5508,8 +5535,24 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   integrations down, back up, and empty the tables `workspace_connections`,
   `connection_targets`, `integration_releases` and `service_definitions`. Add the
   integrations again after it.
+- A `DATABASE_URL` with `channel_binding=require` and no `sslmode` no longer connects: add
+  `sslmode=require`, or remove `channel_binding`. An empty or unknown `channel_binding`
+  stops the start: remove it.
 - Replace `compose.yaml` with the release's. With the old file, Qory Apiary does not start:
   it cannot read its keys.
+<!-- feature: secrets -->
+- A `pattern` in the `settings` of an integration's description is now read as ECMA-262
+  reads it. One with a bare `]` outside a class, such as `^\[[A-Z]+]$`, with `(?x)` or
+  `(?#…)`, or over 8192 bytes is refused: write `\]`, and write the pattern without the
+  option or the comment. For `[[:alpha:]]` write `[A-Za-z]`, and for `[^]]+` write
+  `[^\]]+`. `\d`, `\w` and `\b` match ASCII only, so write `\p{L}` or `\p{Nd}` for
+  other letters and digits, and `.` no longer matches a carriage return, U+2028 or U+2029.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- The same goes for a `pattern` in the JSON Schema of an artifact type, except the limit
+  of 8192 bytes. Change a stored type with such a pattern: until then, a run's push of
+  that type is refused.
+<!-- /feature -->
 <!-- feature: factory -->
 - To turn on the GitHub adapter, set `QORY_GITHUB_PUBLIC_URL` in `.env` to
   `https://github.<host of PUBLIC_URL>`, with no slash at the end: Qory Apiary calls the

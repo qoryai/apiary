@@ -103,22 +103,26 @@ defmodule ApiaryWeb.OauthController do
   def token(conn, params) do
     conn = put_resp_header(conn, "cache-control", "no-store")
 
-    with :ok <- AttemptLimits.application_token_wait(client(conn)),
-         {:ok, application} <- proven(params),
+    with {:ok, application} <- proven(params),
          {:ok, answer} <- answer(application, params) do
       json(conn, body(answer))
     else
-      {:error, seconds} when is_integer(seconds) ->
+      {:error, "invalid_client"} -> not_proven(conn)
+      {:error, error} -> conn |> put_status(400) |> json(%{error: error})
+    end
+  end
+
+  # Only a request whose proof failed counts towards the limit.
+  defp not_proven(conn) do
+    case AttemptLimits.application_token_wait(client(conn)) do
+      :ok ->
+        conn |> put_status(401) |> json(%{error: "invalid_client"})
+
+      {:error, seconds} ->
         conn
         |> put_resp_header("retry-after", "#{seconds}")
         |> put_status(429)
         |> json(%{error: "temporarily_unavailable"})
-
-      {:error, "invalid_client"} ->
-        conn |> put_status(401) |> json(%{error: "invalid_client"})
-
-      {:error, error} ->
-        conn |> put_status(400) |> json(%{error: error})
     end
   end
 

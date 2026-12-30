@@ -62,10 +62,11 @@ defmodule ApiaryWeb.NodeLive.AccessKey do
   - **Keys**, those in use first, then the revoked, newest first: each its label and state,
     Active or Revoked (read from `revoked_at` alone: a key is active from the moment it
     arrives), its key id with Copy, how and by whom it was added, where its secret is, its
-    use where the record holds any, its fingerprint, and who revoked it and when. A key
-    whose row does not match its integrity code says so: it can't be used. Owners and
-    admins revoke an active key, confirmed in place, at a separate path
-    (`…/access-key/keys/:key_id/revoke`).
+    use where the record holds any, its fingerprint, and who revoked it and when. For one
+    who may revoke it, a workspace's key unused for 30 days says so beside its state
+    (`Apiary.AccessKeys.idle_days/2`). A key whose row does not match its integrity code
+    says so: it can't be used. Owners and admins revoke an active key, confirmed in place,
+    at a separate path (`…/access-key/keys/:key_id/revoke`).
   - **Add a key**, once the node holds an active key: the same two ways as rows, in the
     same order, for moving to a new key; at the limit, only the line that says to revoke
     one first, and a command still waiting, which can still be cancelled.
@@ -968,6 +969,13 @@ defmodule ApiaryWeb.NodeLive.AccessKey do
 
   defp state_words(:active), do: gettext("Active")
   defp state_words(:revoked), do: gettext("Revoked")
+
+  defp idle_words(%AccessKey{last_used_at: nil}, days),
+    do: gettext("Never used in %{days}", days: days(days))
+
+  defp idle_words(%AccessKey{}, days), do: gettext("Not seen for %{days}", days: days(days))
+
+  defp days(n), do: ngettext("%{number} day", "%{number} days", n, number: Format.number(n))
 
   defp when_words(person, at, reader) do
     if person,
@@ -2010,6 +2018,7 @@ defmodule ApiaryWeb.NodeLive.AccessKey do
               intact={@intact[key.id]}
               last_run={@last_runs[key.id]}
               hosts={@hosts[key.id]}
+              idle={if @place == :workspace and @may.revoke, do: AccessKeys.idle_days(key, @now)}
               confirming={@key && @key.id == key.id && @live_action}
             />
           </ul>
@@ -2460,6 +2469,7 @@ defmodule ApiaryWeb.NodeLive.AccessKey do
   attr :last_run, :any, required: true
   attr :hosts, :any, required: true
   attr :confirming, :any, required: true, doc: "the act asked of this key, or false"
+  attr :idle, :integer, default: nil, doc: "how many days it has gone unused, where that is said"
 
   attr :adapter, :boolean,
     default: false,
@@ -2508,6 +2518,9 @@ defmodule ApiaryWeb.NodeLive.AccessKey do
         <span id={"#{@dom}-label"} class="font-medium">{@key.label}</span>
         <.state_word id={"#{@dom}-state"}>
           {state_words(@state)}
+        </.state_word>
+        <.state_word :if={@idle} id={"#{@dom}-idle"} hot>
+          {idle_words(@key, @idle)}
         </.state_word>
       </h3>
 

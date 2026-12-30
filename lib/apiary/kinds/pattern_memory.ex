@@ -7,15 +7,20 @@ defmodule Apiary.Kinds.PatternMemory do
   once for each count of a quantifier that repeats it, so `(?:a){8000}` compiles to
   about 64 KB.
 
-  `estimate/2` is an upper bound, in bytes, for one source compiled with the given
-  options. `schema/1` is an upper bound for every pattern JSV compiles while it builds a
-  JSON Schema: each `pattern` and each key of a `patternProperties`, once for the build
-  from the root and once more for each distinct reference whose target holds it. Both
-  read the source and compile nothing. What they do not read exactly, they count high:
-  an unknown construct at the most a pattern can take, an unresolved reference as the
-  whole schema.
+  `estimate/2` estimates, in bytes, one source compiled with the given options, and
+  `estimate/1` one JSV compiles. `schema/1` adds up the estimates of every pattern JSV
+  compiles while it builds a JSON Schema: each `pattern` and each key of a
+  `patternProperties`, once for the build from the root and once more for each distinct
+  reference whose target holds it. All read the source and compile nothing. What they do
+  not read exactly, they count high: an unknown construct at the most a pattern can take,
+  an unresolved reference as the whole schema.
+
+  An estimate is meant to be an upper bound, and is one for the patterns measured, except
+  some case-insensitive classes of letters outside ASCII, such as `(?i)[À-ɏ]`: a pattern
+  of 600 of them holds about 1.35 times its estimate.
   """
 
+  alias JSV.Helpers.RegexExt
   alias JSV.Resolver.Embedded
 
   # The bytes each item may take in PCRE's compiled code, at least what PCRE2 writes for
@@ -38,14 +43,15 @@ defmodule Apiary.Kinds.PatternMemory do
   # refuses a pattern whose code passes 64 KiB ("regular expression is too large"), so a
   # pattern's code is counted at most at the cap. Each named group adds an entry, as long
   # as the longest name and 16 bytes more, to a name table outside that limit.
-  # Measured on OTP 29 (PCRE2 10.47), compiled as JSV compiles a "pattern", the sources'
-  # binaries left out: the smallest patterns hold 217 to 423 bytes, the largest code 63626
-  # bytes, and one pattern of 1501 named groups, the longest name 128 bytes, 209461 bytes.
-  # Over 84 families of patterns, each estimate is at least 1.04 times the greater of what
-  # the compiled pattern holds read with the sources' binaries and without: 1.04 for 1000
-  # escapes `\x{10FFFF}`, 1.3 at the cap. Compiled with no options, as
-  # `Apiary.Kinds.RegexFormat` compiles a value, over 61 families, at least 1.19, for 1000
-  # escapes `\x{ff}`.
+  # Measured on OTP 29 (PCRE2 10.47), compiled as JSV 0.29.1 compiles a "pattern", its
+  # rewritten source included: the smallest patterns hold 320 to 525 bytes, and the largest
+  # code 63626 bytes. Of 79 families of patterns, 77 are estimated at 1.02 times what they
+  # hold or more, 1.3 at the cap. The other two are case-insensitive classes of letters
+  # outside ASCII, for which PCRE adds each letter's other case: 600 of `(?i)[À-ɏ]` are
+  # estimated at 0.74 of what they hold, and 500 of `(?i)[α-ω]` at 0.92. Compiled with no
+  # options, as `Apiary.Kinds.RegexFormat` compiles a value, 61 families are each
+  # estimated at 1.19 times what they hold or more. One pattern of 1501 named groups, the
+  # longest name 128 bytes, holds 209461 bytes with `"u"`.
   @fixed 1024
   @cap 81_920
   @name 16
@@ -55,16 +61,32 @@ defmodule Apiary.Kinds.PatternMemory do
   @most_count 65_536
 
   @doc """
-  estimate/2 is an upper bound on the bytes `source` holds once compiled with `options`
-  (see the module's documentation). The weights are measured for the options JSV
-  compiles a pattern with, `:unicode` and `:ucp` (Regex's `"u"`), and for none, as
-  `Apiary.Kinds.RegexFormat` compiles a value; under any other option the code is
-  counted at the cap. A pattern that may turn on extended mode, `(?x)`, or holds a
+  estimate/1 estimates the bytes `source` holds once JSV has compiled it: the compiled
+  pattern and the source JSV keeps with it. JSV rewrites a pattern before it compiles it,
+  and what it writes can be longer: `\\s` becomes a class that names each blank. So the
+  rewritten source is what is read and counted. A pattern JSV refuses to rewrite is
+  counted at the cap. Some case-insensitive classes hold more than their estimate (see the
+  module's documentation).
+  """
+  @spec estimate(String.t()) :: pos_integer
+  def estimate(source) when is_binary(source) do
+    rewritten = RegexExt.translate_ecma_regex(source)
+
+    estimate(rewritten, [:unicode, :ucp]) + byte_size(rewritten)
+  rescue
+    ArgumentError -> @fixed + @cap
+  end
+
+  @doc """
+  estimate/2 estimates the bytes `source` holds once compiled as it is with
+  `options`. The weights are measured for `:unicode` and `:ucp` (Regex's `"u"`), and for
+  none, as `Apiary.Kinds.RegexFormat` compiles a value; under any other option the code
+  is counted at the cap. A pattern that may turn on extended mode, `(?x)`, or holds a
   callout, `(?C`, a verb, `(*`, or a group construct not read here, is counted at the cap
   as well.
   """
   @spec estimate(String.t(), [atom]) :: pos_integer
-  def estimate(source, options \\ [:unicode, :ucp]) when is_binary(source) and is_list(options) do
+  def estimate(source, options) when is_binary(source) and is_list(options) do
     {code, acc} = code(source, :unicode in options)
     known? = Enum.all?(options, &(&1 in [:unicode, :ucp]))
     code = if acc.unknown or not known?, do: @cap, else: min(code, @cap)
@@ -366,12 +388,12 @@ defmodule Apiary.Kinds.PatternMemory do
                   end).()
 
   @doc """
-  schema/1 is an upper bound on the bytes the patterns of `schema`, a decoded JSON
-  Schema, hold once JSV has built it (see the module's documentation).
+  schema/1 estimates the bytes the patterns of `schema`, a decoded JSON Schema, hold once
+  JSV has built it (see the module's documentation).
 
   JSV builds the schema from its root, and once more the target of each distinct
   reference: two spellings of one pointer, an anchor and a pointer to one place, or a
-  pointer to a place inside another target each build it again. So the bound counts each
+  pointer to a place inside another target each build it again. So the estimate counts each
   `pattern` and each key of a `patternProperties`, anywhere in the schema, once, then
   adds, for each distinct `$ref` and `$dynamicRef`, the patterns of what it points at:
 
@@ -421,9 +443,9 @@ defmodule Apiary.Kinds.PatternMemory do
   # Reads the schema once: the patterns' bytes under each object and list, by its path
   # reversed (so the paths share their tails), each anchor's, the distinct references, and
   # whether an `$id` is below the root. Its work grows with the schema's bytes, and each
-  # reference adds a lookup: measured on OTP 29, 4000 patterns of about 55 bytes, 270941
-  # bytes of JSON, take 923843 reductions, and 1000 settings, each against a pattern,
-  # 138772.
+  # reference adds a lookup: measured on OTP 29, 4000 patterns of about 55 bytes, 282941
+  # bytes of JSON, take 1535983 reductions, and 1000 settings, each against a pattern,
+  # 183118.
   defp walk(%{} = map, path, root?, state) do
     {sum, state} =
       Enum.reduce(map, {0, state}, fn {key, value}, {sum, state} ->

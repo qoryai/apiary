@@ -320,12 +320,24 @@ defmodule ApiaryWeb.OauthControllerTest do
       end
     end
 
-    test "is limited per client", ctx do
+    @tag :capture_log
+    test "limits the requests whose proof fails per client, and no other", ctx do
       limit(:application_token_client)
-      _first = token(ctx, %{})
-      conn = token(ctx, %{})
+      false_proof = proof(ctx, %{"aud" => "https://other.example.com"})
+
+      conn = post(build_conn(), ~p"/oauth/token", false_proof)
+      assert json_response(conn, 401) == %{"error" => "invalid_client"}
+
+      conn = post(build_conn(), ~p"/oauth/token", false_proof)
       assert json_response(conn, 429) == %{"error" => "temporarily_unavailable"}
       assert [_seconds] = get_resp_header(conn, "retry-after")
+
+      # The client's bucket is empty now: a code and a refresh are answered all the same.
+      assert %{"refresh_token" => token} =
+               ctx |> token(code(ctx, ctx.conn)) |> json_response(200)
+
+      refresh = %{"grant_type" => "refresh_token", "refresh_token" => token}
+      assert %{"id_token" => _id_token} = ctx |> token(refresh) |> json_response(200)
     end
   end
 

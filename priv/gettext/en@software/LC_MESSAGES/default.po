@@ -11,6 +11,11 @@ msgstr ""
 "Language: en@software\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid " and "
+msgstr ""
+
 #: lib/apiary_web/live/policy_live/views.ex
 #, elixir-autogen, elixir-format
 msgid "\"As served\" is the exact byte, %{number} of it, that the %{digest} is taken over."
@@ -422,6 +427,16 @@ msgstr ""
 msgid "%{contact_support}: some machines of this pool were not recorded."
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{cost} a day"
+msgstr ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{cost} per work item done"
+msgstr ""
+
 #: lib/apiary_web/components/work_item_list_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{count} exploring"
@@ -459,16 +474,6 @@ msgstr[1] ""
 msgid "%{count} workspaces match."
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{date} pruned %{runs}."
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{date} pruned %{runs}; not finished, the next daily job goes on."
-msgstr ""
-
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{date}, by %{name}"
@@ -479,39 +484,9 @@ msgstr ""
 msgid "%{date}, by you"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{days} of events"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{days} of log output"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{day}: %{runs} (%{well} ended well, %{cancelled} cancelled, %{paused} stopped, %{bad} ended badly), %{denied}, open that day's runs"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{day}: %{runs} (%{well} ended well, %{cancelled} cancelled, %{paused} stopped, %{other} alive or ended badly), %{denied}, open that day's runs"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{day}: no runs, %{denied}, open that day's runs"
-msgstr ""
-
 #: lib/apiary_web/live/connection_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "%{destinations} across %{runs}"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{destination}, a host the tool %{tool} serves"
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -610,13 +585,6 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "%{first}–%{last} of %{total}"
 msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{following} of %{targets} follows it."
-msgid_plural "%{following} of %{targets} follow it."
-msgstr[0] ""
-msgstr[1] ""
 
 #: lib/apiary/runs/filters.ex
 #: lib/apiary_web/components/run_page_components.ex
@@ -1759,11 +1727,6 @@ msgstr[1] ""
 msgid "%{name}'s policy denies %{host}"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{name}'s policy denies %{rule}; nothing in this workspace allows it."
-msgstr ""
-
 #: lib/apiary/policy.ex
 #, elixir-autogen, elixir-format
 msgid "%{name}'s rule for %{host} decides it here, so its paths are not changed in this workspace. It is changed in %{name}'s policy."
@@ -1896,6 +1859,13 @@ msgstr[1] ""
 #, elixir-autogen, elixir-format
 msgid "%{number} %{item} matches"
 msgid_plural "%{number} %{items} match"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} %{program} run"
+msgid_plural "%{number} %{program} runs"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -2056,6 +2026,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/components/backlog_components.ex
+#: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} d"
 msgid_plural "%{number} d"
@@ -2066,21 +2037,13 @@ msgstr[1] ""
 #: lib/apiary_web/activity/describer/core.ex
 #: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/components/model_key_components.ex
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/settings_components.ex
 #: lib/apiary_web/live/instance_live/configuration.ex
+#: lib/apiary_web/live/node_live/access_key.ex
 #: lib/apiary_web/live/settings_live.ex
-#: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} day"
 msgid_plural "%{number} days"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{number} declared host to review in %{targets}."
-msgid_plural "%{number} declared hosts to review in %{targets}."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -2091,7 +2054,6 @@ msgid_plural "%{number} demo videos"
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/live/organisation_live.ex
 #: lib/apiary_web/live/run_live/show.ex
@@ -2101,7 +2063,6 @@ msgid_plural "%{number} denied"
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/target_components.ex
 #: lib/apiary_web/live/target_live/show.ex
 #, elixir-autogen, elixir-format
@@ -2154,13 +2115,6 @@ msgid_plural "%{number} earlier versions"
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{number} ended well"
-msgid_plural "%{number} ended well"
-msgstr[0] ""
-msgstr[1] ""
-
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} enforces"
@@ -2196,6 +2150,11 @@ msgid_plural "%{number} events."
 msgstr[0] ""
 msgstr[1] ""
 
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} failed"
+msgstr ""
+
 #: lib/apiary_web/components/artifact_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} file"
@@ -2210,14 +2169,8 @@ msgid_plural "%{number} files in %{organisation}'s harness"
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{number} gone quiet"
-msgid_plural "%{number} gone quiet"
-msgstr[0] ""
-msgstr[1] ""
-
 #: lib/apiary_web/components/backlog_components.ex
+#: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} h"
 msgid_plural "%{number} h"
@@ -2261,13 +2214,6 @@ msgstr[1] ""
 #, elixir-autogen, elixir-format
 msgid "%{number} invitation pending"
 msgid_plural "%{number} invitations pending"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{number} item to review"
-msgid_plural "%{number} items to review"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -2350,6 +2296,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/components/backlog_components.ex
+#: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} min"
 msgid_plural "%{number} min"
@@ -2382,41 +2329,6 @@ msgstr[1] ""
 #, elixir-autogen, elixir-format
 msgid "%{number} more is counted on the Network access tab."
 msgid_plural "%{number} more are counted on the Network access tab."
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "%{number} more item to review."
-msgid_plural "%{number} more items to review."
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "%{number} more item, on the Machines page"
-msgid_plural "%{number} more items, on the Machines page"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "%{number} more item, on the Network access page"
-msgid_plural "%{number} more items, on the Network access page"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "%{number} more item, on the Policy page"
-msgid_plural "%{number} more items, on the Policy page"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "%{number} more item, on the runs list"
-msgid_plural "%{number} more items, on the runs list"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -2614,13 +2526,6 @@ msgid_plural "%{number} runs alive now"
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{number} run alive now: open them"
-msgid_plural "%{number} runs alive now: open them"
-msgstr[0] ""
-msgstr[1] ""
-
 #: lib/apiary_web/live/node_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} run did not start at the machine limit; the last"
@@ -2670,6 +2575,11 @@ msgid_plural "%{number} runs since %{date}"
 msgstr[0] ""
 msgstr[1] ""
 
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} s"
+msgstr ""
+
 #: lib/apiary_web/live/secret_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} secret matches"
@@ -2714,7 +2624,6 @@ msgid_plural "%{number} suspended"
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/set_up_components.ex
 #: lib/apiary_web/live/organisation_live.ex
 #: lib/apiary_web/live/target_live/index.ex
@@ -2928,6 +2837,13 @@ msgid_plural "%{number} work items match"
 msgstr[0] ""
 msgstr[1] ""
 
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} work item waits"
+msgid_plural "%{number} work items wait"
+msgstr[0] ""
+msgstr[1] ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/instance_live/machine_types.ex
 #, elixir-autogen, elixir-format
@@ -2970,11 +2886,6 @@ msgstr[1] ""
 msgid "%{number}, projected through %{time}"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{observe} is the workspace's default"
-msgstr ""
-
 #: lib/apiary_web/components/integration_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{organisation} can have one installation of %{integration}."
@@ -3010,6 +2921,11 @@ msgstr ""
 msgid "%{organisation} › %{workspace}"
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{output}, version %{number}"
+msgstr ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{owner} · %{ref}"
@@ -3018,11 +2934,6 @@ msgstr ""
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{own} is not in force."
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{own} override the mode: %{observe} observe, %{enforce} enforce."
 msgstr ""
 
 #: lib/apiary_web/live/policy_live/show.ex
@@ -3089,11 +3000,6 @@ msgstr ""
 #: lib/apiary_web/live/target_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "%{percent}% ended well"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{percent}% of the runs"
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -3302,15 +3208,8 @@ msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{runs} and %{denied} in 14 days; most runs on %{peak}, %{max}."
+msgid "%{runs} a day"
 msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{runs}, %{number} stopped"
-msgid_plural "%{runs}, %{number} stopped"
-msgstr[0] ""
-msgstr[1] ""
 
 #: lib/apiary_web/live/settings_live.ex
 #, elixir-autogen, elixir-format
@@ -4008,11 +3907,6 @@ msgstr ""
 msgid "%{target} did not allow the run's work."
 msgstr "%{target} did not allow the push."
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{target} enforces; the rest follow the workspace."
-msgstr ""
-
 #: lib/apiary_web/live/policy_live/target.ex
 #, elixir-autogen, elixir-format
 msgid "%{target} follows the workspace: %{mode}."
@@ -4055,11 +3949,6 @@ msgstr ""
 #: lib/apiary_web/live/policy_live/target.ex
 #, elixir-autogen, elixir-format
 msgid "%{target} now overrides the mode: observe. Nothing changes today: the workspace's default is %{mode} too."
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{target} observes; the rest follow the workspace."
 msgstr ""
 
 #: lib/apiary_web/live/policy_live/target.ex
@@ -4886,11 +4775,6 @@ msgstr ""
 msgid "A host with both allowed and denied attempts counts in each."
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "A key nobody uses is a key to revoke."
-msgstr ""
-
 #: lib/apiary_web/live/artifact_live/types.ex
 #, elixir-autogen, elixir-format
 msgid "A letter first, then lowercase letters, digits and single hyphens, such as demo-findings. It cannot change later."
@@ -4927,15 +4811,9 @@ msgstr ""
 msgid "A locked workspace rule denies %{host}. Only an owner can change it, on the workspace's policy page."
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "A locked workspace rule denies %{rule}."
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "A locked workspace rule denies %{rule}. Only an owner can change it."
 msgstr ""
 
 #: lib/apiary_web/live/node_live/access_key.ex
@@ -5111,11 +4989,6 @@ msgstr ""
 msgid "A run reloads at its next heartbeat; until it does, it decides by what it holds."
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "A run reloads the policy at its next heartbeat."
-msgstr ""
-
 #: lib/apiary_web/live/secret_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "A secret holds at most %{number} values."
@@ -5214,7 +5087,6 @@ msgid "A target whose harness.yaml or qory.yaml at its root sets a harness runs 
 msgstr "A repository whose harness.yaml or qory.yaml at its root sets a harness runs with that file. Every other repository runs with the stack set for it under Repositories, else with the harness you choose here, else with the Qory harness."
 
 #: lib/apiary_web/live/connection_live/index.ex
-#: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "A target's allow rule still holds there."
 msgstr "A repository's allow rule still holds there."
@@ -5424,7 +5296,6 @@ msgstr ""
 
 #: lib/apiary_web/components/adapter_components.ex
 #: lib/apiary_web/components/node_components.ex
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/live/adapter_live/access_key.ex
 #: lib/apiary_web/live/instance_live/node.ex
@@ -5547,18 +5418,12 @@ msgstr ""
 msgid "Active"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Active targets"
-msgstr "Active repositories"
-
 #: lib/apiary_web/live/target_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Active this week"
 msgstr ""
 
 #: lib/apiary_web/live/target_live/index.ex
-#: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "Activity"
 msgstr ""
@@ -5921,6 +5786,16 @@ msgstr ""
 msgid "Add value…"
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "Add what %{stage} needs"
+msgstr ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "Add what is missing"
+msgstr ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/work_item_live/add_work_item.ex
 #, elixir-autogen, elixir-format
@@ -6130,6 +6005,16 @@ msgstr ""
 msgid "Agent"
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "Agents"
+msgstr ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "Agents %{time}"
+msgstr ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Agents' working documents (%{count})"
@@ -6141,11 +6026,6 @@ msgstr ""
 #: lib/apiary_web/live/run_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Alive"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Alive now"
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -6186,13 +6066,6 @@ msgid_plural "All %{number} runs"
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "All %{number} target"
-msgid_plural "All %{number} targets"
-msgstr[0] "All %{number} repository"
-msgstr[1] "All %{number} repositories"
-
 #: lib/apiary_web/live/organisation_live.ex
 #, elixir-autogen, elixir-format
 msgid "All %{number} workspace"
@@ -6230,11 +6103,6 @@ msgstr ""
 msgid "All people"
 msgstr ""
 
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "All runs"
-msgstr ""
-
 #: lib/apiary_web/components/set_up_components.ex
 #, elixir-autogen, elixir-format
 msgid "All steps"
@@ -6245,7 +6113,6 @@ msgstr ""
 msgid "All targets"
 msgstr "All repositories"
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
 msgid "Allow"
@@ -6257,17 +6124,6 @@ msgstr ""
 msgid "Allow %{host}"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Allow %{host} for %{target}"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Allow %{host} for the workspace"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Allow %{host} in %{name}'s policy"
@@ -6288,11 +6144,6 @@ msgstr ""
 #: lib/apiary_web/live/policy_live/common.ex
 #, elixir-autogen, elixir-format
 msgid "Allow %{host}, %{paths}, locked"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Allow %{host}, choose a scope"
 msgstr ""
 
 #: lib/apiary_web/components/policy_components.ex
@@ -6341,16 +6192,10 @@ msgstr "Allow for this repository"
 msgid "Allow for …"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/live/policy_live/target.ex
 #, elixir-autogen, elixir-format
 msgid "Allow here"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Allow in %{name}'s policy"
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -6373,7 +6218,6 @@ msgstr ""
 msgid "Allow with paths…"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/live/connection_live/index.ex
@@ -6398,7 +6242,6 @@ msgid "Allowed / denied"
 msgstr ""
 
 #: lib/apiary_web/components/host_components.ex
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Allowed for every run"
@@ -6406,7 +6249,6 @@ msgstr ""
 
 #: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/components/run_components.ex
-#: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "Allowed for the workspace"
 msgstr ""
@@ -6427,7 +6269,6 @@ msgid "Allowed for this target in %{version}"
 msgstr "Allowed for this repository in %{version}"
 
 #: lib/apiary_web/components/policy_components.ex
-#: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "Allowed here"
 msgstr ""
@@ -6435,11 +6276,6 @@ msgstr ""
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Allowed hosts"
-msgstr ""
-
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "Allowed since."
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -6647,6 +6483,13 @@ msgstr ""
 msgid "Answer %{criterion}: %{option}"
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "Answer %{number} question"
+msgid_plural "Answer %{number} questions"
+msgstr[0] ""
+msgstr[1] ""
+
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #: lib/apiary_web/live/work_item_live/verify_tab.ex
 #, elixir-autogen, elixir-format
@@ -6656,6 +6499,11 @@ msgstr ""
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Answer question %{n}, then click Send: %{stage} runs again on both."
+msgstr ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "Answer questions"
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/stage_components.ex
@@ -6789,12 +6637,18 @@ msgstr ""
 msgid "Approvals after %{gate} no longer count."
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/work_item_live/decision.ex
 #: lib/apiary_web/live/work_item_live/show.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Approve"
+msgstr ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "Approve %{stage}"
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
@@ -6898,11 +6752,6 @@ msgstr ""
 msgid "Artifacts"
 msgstr ""
 
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "As a chart"
-msgstr ""
-
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "As a member"
@@ -6921,6 +6770,11 @@ msgstr ""
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "As an owner"
+msgstr ""
+
+#: lib/apiary_web/live/workspace_live/overview.ex
+#, elixir-autogen, elixir-format
+msgid "As graphs"
 msgstr ""
 
 #: lib/apiary_web/live/policy_live/views.ex
@@ -7190,6 +7044,16 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Assigning a %{collection} here adds its target to the workspace's Targets, which list what its runs change. Unassigning or moving it leaves the target there."
 msgstr "Assigning a %{collection} here adds its repository to the workspace's Repositories, which list what its runs change. Unassigning or moving it leaves the repository there."
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "At API prices, without %{runs}."
+msgstr ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "At API prices."
+msgstr ""
 
 #: lib/apiary_web/components/harness_update_components.ex
 #, elixir-autogen, elixir-format
@@ -7470,7 +7334,7 @@ msgctxt "change request state"
 msgid "Behind its base"
 msgstr "Behind its base branch"
 
-#: lib/apiary_web/components/overview_components.ex
+#: lib/apiary_web/live/policy_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Behind the policy in force"
 msgstr ""
@@ -7629,7 +7493,6 @@ msgid "Cancel the deletion of %{name}"
 msgstr ""
 
 #: lib/apiary/runs/filters.ex
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/preparation_components.ex
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/components/work_item_components.ex
@@ -7732,12 +7595,6 @@ msgstr ""
 msgid "Cancelled, as its starter said; the runtime's exit was not recorded"
 msgstr ""
 
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "Cancelled."
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/preparation_components.ex
 #: lib/apiary_web/components/run_cancel_components.ex
 #: lib/apiary_web/components/run_components.ex
@@ -7763,7 +7620,6 @@ msgstr ""
 msgid "Cause"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/activity_live.ex
 #: lib/apiary_web/live/harness_live.ex
 #: lib/apiary_web/live/instance_live/adapter.ex
@@ -9035,11 +8891,6 @@ msgstr ""
 msgid "Completed %{duration} after it started"
 msgstr ""
 
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "Completed."
-msgstr ""
-
 #: lib/apiary_web/live/user_live/computers_part.ex
 #, elixir-autogen, elixir-format
 msgid "Computers"
@@ -9534,17 +9385,11 @@ msgstr ""
 msgid "Correct the process.yaml of the harness, then press Update from harness again: %{reasons}."
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Cost"
 msgstr ""
-
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "Cost reported: %{cost}, by %{costed} of the %{number} run."
-msgid_plural "Cost reported: %{cost}, by %{costed} of the %{number} runs."
-msgstr[0] ""
-msgstr[1] ""
 
 #: lib/apiary_web/live/policy_live/show.ex
 #, elixir-autogen, elixir-format
@@ -9702,7 +9547,12 @@ msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
-msgid "Decided by %{name}'s policy"
+msgid "Decide"
+msgstr ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "Decide on %{stage}"
 msgstr ""
 
 #: lib/apiary_web/live/run_live/show.ex
@@ -10092,41 +9942,9 @@ msgstr ""
 msgid "Denied %{host}"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Denied %{times} in %{runs}"
-msgstr ""
-
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
 msgid "Denied %{times}."
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Denied attempts"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Denied attempts per day"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Denied attempts, %{number} day"
-msgid_plural "Denied attempts, %{number} days"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Denied by %{name}'s policy"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Denied by a locked rule"
 msgstr ""
 
 #: lib/apiary_web/live/connection_live/index.ex
@@ -10164,22 +9982,10 @@ msgstr ""
 msgid "Denied hosts"
 msgstr ""
 
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "Denied hosts were not counted: this workspace recorded more than %{cap} connections in 14 days. The Network access page counts them by host."
-msgstr ""
-
 #: lib/apiary_web/live/integration_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Denied variables"
 msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Denied, %{number} day"
-msgid_plural "Denied, %{number} days"
-msgstr[0] ""
-msgstr[1] ""
 
 #: lib/apiary_web/live/target_live/index.ex
 #: lib/apiary_web/live/target_live/show.ex
@@ -10361,7 +10167,6 @@ msgid "Disables the workspace's allow rule here. Other targets keep it."
 msgstr "Disables the workspace's allow rule here. Other repositories keep it."
 
 #: lib/apiary_web/live/connection_live/index.ex
-#: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "Disables the workspace's allow rule there. Other targets keep it."
 msgstr "Disables the workspace's allow rule there. Other repositories keep it."
@@ -10427,6 +10232,7 @@ msgstr ""
 msgid "Don't cancel"
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/adapter_live/access_key.ex
 #: lib/apiary_web/live/artifact_live/markdown.ex
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
@@ -10716,13 +10522,6 @@ msgstr ""
 msgid "Ended badly"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Ended badly, %{number} day"
-msgid_plural "Ended badly, %{number} days"
-msgstr[0] ""
-msgstr[1] ""
-
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Ended before it started: its environment image was missing from the registry. The work is queued again and waits for a new build of the image."
@@ -10734,7 +10533,6 @@ msgid "Ended the membership of a deleted account"
 msgstr ""
 
 #: lib/apiary/runs/filters.ex
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/target_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Ended well"
@@ -10753,11 +10551,6 @@ msgstr ""
 #: lib/apiary/policy.ex
 #, elixir-autogen, elixir-format
 msgid "Enforce is required by %{name}: the mode is not set here."
-msgstr ""
-
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "Enforce is the workspace's default."
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -10780,24 +10573,11 @@ msgstr "Enforce this repository"
 msgid "Enforce will deny these."
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Enforce would deny %{number} destination"
-msgid_plural "Enforce would deny %{number} destinations"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Enforce would deny nothing today"
-msgstr ""
-
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
 msgid "Enforce would deny them."
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Enforce: a connection no rule allows is denied. Observe: it is let through and recorded. A deny rule holds in either mode."
@@ -11058,11 +10838,6 @@ msgstr ""
 msgid "Every target follows it."
 msgstr "Every repository follows it."
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Every target follows the workspace's mode."
-msgstr "Every repository follows the workspace's mode."
-
 #: lib/apiary_web/live/target_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Every target has run"
@@ -11112,11 +10887,6 @@ msgstr ""
 #: lib/apiary_web/live/node_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Everything here is running now."
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Everything is kept"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -11212,6 +10982,7 @@ msgstr ""
 msgid "Extra usage"
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/preparation_components.ex
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/components/run_page_components.ex
@@ -11257,11 +11028,6 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Failed, as its starter said; the runtime's exit was not recorded"
-msgstr ""
-
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "Failed."
 msgstr ""
 
 #: lib/apiary_web/live/integration_live/index.ex
@@ -12175,7 +11941,6 @@ msgid "Grace period saved."
 msgstr ""
 
 #: lib/apiary_web/components/layouts.ex
-#: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "Guard"
 msgstr ""
@@ -12303,18 +12068,12 @@ msgstr ""
 msgid "Heartbeats are due every %{interval}. After %{silence} of silence the run is marked lost."
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Heartbeats are due every %{interval}; after %{silence} of silence it is marked lost."
-msgstr ""
-
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Heartbeats have stopped. After three missed intervals the run is marked lost."
 msgstr ""
 
 #: lib/apiary_web/live/run_live/show.ex
-#: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "Heartbeats resumed."
 msgstr ""
@@ -12703,10 +12462,8 @@ msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
-msgid "In force since %{date}; %{following} of %{targets} follows it."
-msgid_plural "In force since %{date}; %{following} of %{targets} follow it."
-msgstr[0] ""
-msgstr[1] ""
+msgid "In progress"
+msgstr ""
 
 #: lib/apiary_web/live/node_live/access_key.ex
 #, elixir-autogen, elixir-format
@@ -13198,11 +12955,6 @@ msgstr ""
 msgid "It must match %{patterns}."
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "It never started, and now it can't."
-msgstr ""
-
 #: lib/apiary_web/live/policy_live/common.ex
 #, elixir-autogen, elixir-format
 msgid "It overrides the mode from now on. It followed the workspace's default."
@@ -13211,11 +12963,6 @@ msgstr ""
 #: lib/apiary_web/live/policy_live/common.ex
 #, elixir-autogen, elixir-format
 msgid "It overrides the mode from now on. The workspace's default is the same, so the document did not change."
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "It passed its time limit, and its end is unknown. It may still be running."
 msgstr ""
 
 #: lib/apiary_web/live/node_live/access_key.ex
@@ -13700,7 +13447,9 @@ msgid "Largest environment image saved."
 msgstr ""
 
 #: lib/apiary/runs/filters.ex
+#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/policy_components.ex
+#: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "Last 14 days"
 msgstr ""
@@ -13781,6 +13530,11 @@ msgstr ""
 #: lib/apiary_web/live/node_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Last seen"
+msgstr ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "Last seen %{time} ago"
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
@@ -14040,7 +13794,6 @@ msgstr ""
 msgid "Lock the deny rule %{host}?"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/live/secret_live/index.ex
 #, elixir-autogen, elixir-format
@@ -14260,22 +14013,11 @@ msgstr ""
 msgid "Loop: rounds at most"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Lost"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Lost, end unknown"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Lost, machine stopped responding"
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -14654,11 +14396,6 @@ msgstr ""
 #: lib/apiary_web/live/artifact_live/types.ex
 #, elixir-autogen, elixir-format
 msgid "Markdown, with Mermaid diagrams."
-msgstr ""
-
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "Marked lost."
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -15120,11 +14857,13 @@ msgid "Needs %{features}."
 msgstr ""
 
 #: lib/apiary_web/components/model_key_components.ex
+#: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "Needs a new key"
 msgstr ""
 
 #: lib/apiary_web/components/model_key_components.ex
+#: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "Needs a new sign-in"
 msgstr ""
@@ -15209,7 +14948,7 @@ msgstr ""
 msgid "Never seen"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
+#: lib/apiary_web/live/node_live/access_key.ex
 #, elixir-autogen, elixir-format
 msgid "Never used in %{days}"
 msgstr ""
@@ -15590,11 +15329,6 @@ msgstr ""
 msgid "No heartbeat for %{seconds} s."
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "No heartbeat for %{since}"
-msgstr ""
-
 #: lib/apiary_web/live/connection_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "No host matches them in this range."
@@ -15656,6 +15390,16 @@ msgstr ""
 #: lib/apiary_web/components/source_components.ex
 #, elixir-autogen, elixir-format
 msgid "No longer taking %{items} into the Backlog from %{collection} %{name}."
+msgstr ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "No machine"
+msgstr ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "No machine can start %{stage}"
 msgstr ""
 
 #: lib/apiary_web/live/run_live/index.ex
@@ -15797,11 +15541,6 @@ msgstr ""
 msgid "No pool serves the workspace of this target."
 msgstr "No pool serves the workspace of this repository."
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "No prune has run yet. The job runs every day."
-msgstr ""
-
 #: lib/apiary_web/components/run_cancel_components.ex
 #, elixir-autogen, elixir-format
 msgid "No push to this run's targets was recorded."
@@ -15883,18 +15622,10 @@ msgstr ""
 msgid "No run in progress"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/target_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "No run in the last 14 days."
 msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "No run named a target in the last %{number} day."
-msgid_plural "No run named a target in the last %{number} days."
-msgstr[0] "No run named a repository in the last %{number} day."
-msgstr[1] "No run named a repository in the last %{number} days."
 
 #: lib/apiary_web/live/node_live/show.ex
 #, elixir-autogen, elixir-format
@@ -15991,6 +15722,7 @@ msgstr ""
 msgid "No runs stopped."
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/run_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "No runs yet"
@@ -16103,6 +15835,7 @@ msgid "No work item"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_list_components.ex
+#: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "No work items yet"
 msgstr ""
@@ -16202,6 +15935,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/activity/describer/core.ex
+#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/artifact_live/show.ex
 #: lib/apiary_web/live/instance_live/configuration.ex
 #: lib/apiary_web/live/instance_live/machine_types.ex
@@ -16244,7 +15978,6 @@ msgstr ""
 msgid "Not a version made in this workspace"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/live/instance_live/configuration.ex
 #, elixir-autogen, elixir-format
@@ -16534,7 +16267,7 @@ msgstr ""
 msgid "Not seen"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
+#: lib/apiary_web/live/node_live/access_key.ex
 #, elixir-autogen, elixir-format
 msgid "Not seen for %{days}"
 msgstr ""
@@ -16631,6 +16364,11 @@ msgstr ""
 msgid "Nothing changes today: %{workspace} observes too."
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "Nothing done yet"
+msgstr ""
+
 #: lib/apiary_web/live/settings_live.ex
 #, elixir-autogen, elixir-format
 msgid "Nothing has been pruned yet. The pruning job runs every day."
@@ -16658,20 +16396,19 @@ msgstr ""
 
 #: lib/apiary/runs/preparation.ex
 #: lib/apiary/stages/stop_cause.ex
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Nothing in %{target} needs to change."
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "Nothing in progress"
+msgstr ""
+
 #: lib/apiary_web/components/work_item_list_components.ex
 #, elixir-autogen, elixir-format
 msgid "Nothing is exploring"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Nothing is pruned: runs, events and log output stay."
 msgstr ""
 
 #: lib/apiary_web/live/settings_live.ex
@@ -16711,11 +16448,6 @@ msgstr ""
 msgid "Nothing runs for this comment until a member clicks Run %{stage} again. Then %{workflow} reads the comment."
 msgstr ""
 
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "Nothing to enforce yet."
-msgstr ""
-
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Nothing to filter by yet"
@@ -16731,6 +16463,7 @@ msgstr ""
 msgid "Nothing to save: the stages are the same as in the version you started from."
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/work_item_list_components.ex
 #, elixir-autogen, elixir-format
 msgid "Nothing waits"
@@ -16761,11 +16494,6 @@ msgstr ""
 #: lib/apiary_web/live/workspace_setup_live.ex
 #, elixir-autogen, elixir-format
 msgid "Nothing was changed. Try again."
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Nothing was old enough to prune on %{date}."
 msgstr ""
 
 #: lib/apiary_web/live/settings_live.ex
@@ -16804,7 +16532,6 @@ msgstr ""
 msgid "Number, such as 7"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
 msgid "Observe"
@@ -16879,6 +16606,11 @@ msgstr ""
 msgid "Oldest"
 msgstr ""
 
+#: lib/apiary_web/components/work_item_list_components.ex
+#, elixir-autogen, elixir-format
+msgid "Oldest first."
+msgstr ""
+
 #: lib/apiary_web/live/artifact_live/types.ex
 #: lib/apiary_web/live/instance_live/configuration.ex
 #, elixir-autogen, elixir-format
@@ -16920,7 +16652,7 @@ msgstr ""
 msgid "On %{name}, saved there by the command"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
+#: lib/apiary_web/live/policy_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "On %{reported}; %{in_force} in force"
 msgstr ""
@@ -17086,7 +16818,6 @@ msgstr ""
 msgid "Only"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Only %{name}'s policy allows a host here"
@@ -17143,7 +16874,6 @@ msgstr ""
 msgid "Only an owner or an admin changes the mode: it decides what runs are denied."
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/live/policy_live/show.ex
 #: lib/apiary_web/live/policy_live/target.ex
@@ -17359,7 +17089,6 @@ msgstr ""
 msgid "Only these workspaces"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
@@ -17402,11 +17131,6 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Open %{ref} on %{integration}"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Open %{run}"
 msgstr ""
 
 #: lib/apiary_web/live/run_live/show.ex
@@ -17467,11 +17191,6 @@ msgstr ""
 msgid "Open on %{system}"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Open policy"
-msgstr ""
-
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Open questions"
@@ -17483,6 +17202,7 @@ msgid "Open run"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_list_components.ex
+#: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "Open the Backlog"
 msgstr ""
@@ -17490,11 +17210,6 @@ msgstr ""
 #: lib/apiary_web/components/backlog_components.ex
 #, elixir-autogen, elixir-format
 msgid "Open the full %{item}"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Open the rule"
 msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
@@ -17952,6 +17667,11 @@ msgstr ""
 msgid "Paused"
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "Paused: a problem in Qory"
+msgstr ""
+
 #: lib/apiary_web/live/work_item_live/decision.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
@@ -18123,7 +17843,6 @@ msgid "Point the pool at Qory Apiary."
 msgstr ""
 
 #: lib/apiary_web/components/layouts.ex
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/policy_live/show.ex
 #: lib/apiary_web/live/run_live/show.ex
 #: lib/apiary_web/live/target_live/index.ex
@@ -18827,6 +18546,7 @@ msgstr ""
 msgid "Queue run"
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/preparation_components.ex
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/components/work_item_components.ex
@@ -18839,11 +18559,6 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Queued again after a missing image"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Quiet"
 msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
@@ -19044,7 +18759,6 @@ msgid "Reconnecting"
 msgstr ""
 
 #: lib/apiary_web/components/layouts.ex
-#: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "Reconnecting."
 msgstr ""
@@ -19155,11 +18869,6 @@ msgstr ""
 #: lib/apiary_web/controllers/artifact_mockup_controller.ex
 #, elixir-autogen, elixir-format
 msgid "Reload the whole page to try again. This screen cannot be shown."
-msgstr ""
-
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "Reloaded."
 msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
@@ -19699,14 +19408,12 @@ msgid "Replaced a stored secret's value"
 msgstr ""
 
 #: lib/apiary_web/live/connection_live/index.ex
-#: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "Replaces the target's rule for the host."
 msgstr "Replaces the repository's rule for the host."
 
 #: lib/apiary_web/live/connection_live/index.ex
 #: lib/apiary_web/live/run_live/show.ex
-#: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "Replaces the workspace's allow rule."
 msgstr ""
@@ -19787,11 +19494,6 @@ msgstr ""
 msgid "Resolve the conflicts with the base."
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Resolved"
-msgstr ""
-
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Restart %{stage}"
@@ -19813,7 +19515,6 @@ msgstr ""
 msgid "Results"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/instance_live/configuration.ex
 #, elixir-autogen, elixir-format
 msgid "Retention"
@@ -19855,25 +19556,14 @@ msgid_plural "Returns to this stage, from the start, at most %{count} times"
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Review"
-msgstr ""
-
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Review round %{round} of %{rounds}"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/member_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Revoke"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Revoke %{key}"
 msgstr ""
 
 #: lib/apiary_web/live/node_live/access_key.ex
@@ -19937,11 +19627,6 @@ msgstr ""
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Revoked an invitation"
-msgstr ""
-
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "Revoked."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
@@ -20038,6 +19723,7 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/components/target_components.ex
 #: lib/apiary_web/live/node_live/show.ex
+#: lib/apiary_web/live/policy_live/show.ex
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Run"
@@ -20066,7 +19752,6 @@ msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #: lib/apiary_web/components/artifact_components.ex
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/controllers/jump_controller.ex
@@ -20359,11 +20044,6 @@ msgstr ""
 msgid "Runs a page"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Runs and denied attempts per day"
-msgstr ""
-
 #: lib/apiary_web/live/organisation_live.ex
 #, elixir-autogen, elixir-format
 msgid "Runs and denied network connections in the last 14 days"
@@ -20475,11 +20155,6 @@ msgstr ""
 msgid "Runs on this type can start virtual machines inside the machine (KVM)."
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Runs per day"
-msgstr ""
-
 #: lib/apiary_web/live/organisation_live.ex
 #, elixir-autogen, elixir-format
 msgid "Runs per day in the last 14 days"
@@ -20510,13 +20185,6 @@ msgstr ""
 msgid "Runs wait until this target's environment image is built."
 msgstr "Runs wait until this repository's environment image is built."
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Runs, %{number} day"
-msgid_plural "Runs, %{number} days"
-msgstr[0] ""
-msgstr[1] ""
-
 #: lib/apiary_web/live/target_live/index.ex
 #: lib/apiary_web/live/target_live/show.ex
 #, elixir-autogen, elixir-format
@@ -20528,11 +20196,6 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Runs, narrowed to %{name}"
 msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Runs, targets and the policy fill in once the first run lands; until then there is nothing to glance at."
-msgstr "Runs, repositories and the policy fill in once the first run lands; until then there is nothing to glance at."
 
 #: lib/apiary_web/live/instance_live/configuration.ex
 #, elixir-autogen, elixir-format
@@ -21293,11 +20956,6 @@ msgstr ""
 msgid "Set the workspace's default to observe?"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Set to enforce"
-msgstr ""
-
 #: lib/apiary_web/live/policy_live/common.ex
 #, elixir-autogen, elixir-format
 msgid "Set to follow the workspace"
@@ -21516,6 +21174,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/components/backlog_components.ex
+#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/preparation_components.ex
 #: lib/apiary_web/live/policy_live/show.ex
 #, elixir-autogen, elixir-format
@@ -21527,6 +21186,7 @@ msgstr ""
 msgid "Show all %{count} in %{stage}"
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
 msgid "Show all %{size}"
@@ -21889,6 +21549,7 @@ msgstr ""
 msgid "Stack"
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/artifact_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Stage"
@@ -22263,7 +21924,6 @@ msgstr ""
 msgid "Suggestions"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/instance_live/workspace_types.ex
 #, elixir-autogen, elixir-format
 msgid "Summary"
@@ -22598,7 +22258,6 @@ msgstr "Repository overrides of %{name} apply again."
 msgid "Target policy"
 msgstr "Repository policy"
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/policy_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Target rules"
@@ -22680,6 +22339,7 @@ msgstr ""
 msgid "Terminal, live"
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/components/work_item_list_components.ex
 #, elixir-autogen, elixir-format
@@ -24093,11 +23753,6 @@ msgstr ""
 msgid "The plan and its acceptance criteria"
 msgstr ""
 
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "The policy changed under you; the rows were read again. Nothing was written."
-msgstr ""
-
 #: lib/apiary_web/live/connection_live/index.ex
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
@@ -24331,26 +23986,6 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "The run uses a harness built into Qory Apiary, qory's hello example at a fixed version, in place of the harness of %{workspace}. The test work item has no ticket and no target. The run changes no target, and Qory Apiary sends nothing to a work source or destination."
 msgstr "The run uses a harness built into Qory Apiary, qory's hello example at a fixed version, in place of the harness of %{workspace}. The test work item has no ticket and no repository. The run changes no repository, and Qory Apiary sends nothing to a work source or destination."
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "The run's end was not recorded; how it went is not known."
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "The run's machine sent nothing for 10 minutes, so the run was marked lost."
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "The run's machine stopped responding during the run."
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "The run's machine stopped responding. If it responds again, the run goes on."
-msgstr ""
 
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
@@ -25074,7 +24709,6 @@ msgstr ""
 msgid "This connection is no longer in this run."
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "This could not be loaded. Reload the page; if it keeps happening, Qory Apiary's log has the reason."
@@ -25107,7 +24741,6 @@ msgid "This host cannot be named in a policy: a rule takes a host name, not an a
 msgstr ""
 
 #: lib/apiary_web/live/connection_live/index.ex
-#: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "This host is no longer among the connections shown."
 msgstr ""
@@ -25463,6 +25096,7 @@ msgid "Thread"
 msgstr ""
 
 #: lib/apiary_web/components/model_key_components.ex
+#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/preparation_components.ex
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
@@ -25497,6 +25131,11 @@ msgstr ""
 #: lib/apiary_web/live/stages_live/inspector.ex
 #, elixir-autogen, elixir-format
 msgid "Time limit: %{minutes} minutes (default)"
+msgstr ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "Time to done"
 msgstr ""
 
 #: lib/apiary_web/components/model_key_components.ex
@@ -25569,11 +25208,6 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "To read and change the target"
 msgstr "To clone and push the repository"
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "To review"
-msgstr ""
 
 #: lib/apiary_web/live/integration_live/common.ex
 #, elixir-autogen, elixir-format
@@ -26129,11 +25763,6 @@ msgstr "Merge the base"
 msgid "Updated"
 msgstr ""
 
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "Updated as batches land."
-msgstr ""
-
 #: lib/apiary_web/live/stages_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Updated from %{branch} at %{commit}, %{date}"
@@ -26198,11 +25827,6 @@ msgstr ""
 #: lib/apiary_web/live/stages_live/inspector.ex
 #, elixir-autogen, elixir-format
 msgid "Use workspace default"
-msgstr ""
-
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "Used again."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/machine_types.ex
@@ -26517,6 +26141,16 @@ msgstr ""
 msgid "Wait until the test run in progress ends, then press %{run} again."
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "Waiting"
+msgstr ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "Waiting %{time}"
+msgstr ""
+
 #: lib/apiary_web/live/adapter_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Waiting for %{integration} to send its %{collections}…"
@@ -26607,6 +26241,7 @@ msgstr ""
 msgid "Waiting for you to approve the sign-in on %{vendor}'s page."
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/work_item_list_components.ex
 #, elixir-autogen, elixir-format
 msgid "Waiting on you"
@@ -26761,7 +26396,7 @@ msgstr ""
 msgid "What a person is shown depends on who they are, not only on the organisation they are in."
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
+#: lib/apiary_web/live/policy_live/show.ex
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "What changed"
@@ -26772,14 +26407,9 @@ msgstr ""
 msgid "What changed between v%{from} and v%{to} of the %{label}"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
+#: lib/apiary_web/live/policy_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "What changed for %{run}"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "What enforce would deny is not counted"
 msgstr ""
 
 #: lib/apiary_web/live/secret_live/index.ex
@@ -26946,6 +26576,11 @@ msgstr ""
 #: lib/apiary_web/live/connection_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Where the runs of this workspace reached out to."
+msgstr ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "Where the work was"
 msgstr ""
 
 #: lib/apiary_web/components/layouts.ex
@@ -27191,11 +26826,6 @@ msgstr ""
 msgid "Work items stays on while adapters are set in the server's environment. Remove them there to turn it off."
 msgstr ""
 
-#: lib/apiary_web/components/work_item_list_components.ex
-#, elixir-autogen, elixir-format
-msgid "Work items that wait for you to approve the proposal. Oldest first."
-msgstr ""
-
 #: lib/apiary_web/components/layouts.ex
 #, elixir-autogen, elixir-format
 msgid "Work items: %{number} waits for you"
@@ -27221,8 +26851,10 @@ msgstr ""
 msgid "Work sources is set to All for this account. Change it there first."
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/live/harness_live.ex
+#: lib/apiary_web/live/run_live/index.ex
 #: lib/apiary_web/live/run_live/show.ex
 #: lib/apiary_web/live/stages_live/inspector.ex
 #, elixir-autogen, elixir-format
@@ -28506,7 +28138,6 @@ msgstr ""
 #: lib/apiary/model_choices.ex
 #: lib/apiary_web/components/backlog_components.ex
 #: lib/apiary_web/components/node_components.ex
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/components/run_page_components.ex
 #: lib/apiary_web/live/node_live/index.ex
@@ -28516,13 +28147,6 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "and %{number} more"
 msgid_plural "and %{number} more"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "and %{number} more destination still denied"
-msgid_plural "and %{number} more destinations still denied"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -28540,8 +28164,8 @@ msgid_plural "and %{number} more workspaces"
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/run_components.ex
+#: lib/apiary_web/live/policy_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "another configuration"
 msgstr ""
@@ -28844,7 +28468,6 @@ msgstr ""
 msgid "ended well"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/policy_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "enforce"
@@ -29385,11 +29008,6 @@ msgstr ""
 msgid "mailbox"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "max %{max}"
-msgstr ""
-
 #: lib/apiary_web/live/policy_live/target.ex
 #, elixir-autogen, elixir-format
 msgid "mcp.acme.example"
@@ -29428,7 +29046,6 @@ msgstr ""
 #: lib/apiary/runs/preparation.ex
 #: lib/apiary/runs/record/timeline.ex
 #: lib/apiary_web/activity/describer/core.ex
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/components/run_page_components.ex
 #: lib/apiary_web/components/work_item_components.ex
@@ -29460,11 +29077,6 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "no access to the image"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "no day"
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -29515,7 +29127,7 @@ msgstr ""
 msgid "no reset time given; paused for %{duration}"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
+#: lib/apiary_web/live/policy_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "no target"
 msgstr "no repository"
@@ -29525,7 +29137,6 @@ msgstr "no repository"
 msgid "no version yet"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/run_page_components.ex
 #: lib/apiary_web/live/policy_live/show.ex
 #: lib/apiary_web/live/run_live/show.ex
@@ -29592,7 +29203,6 @@ msgstr ""
 msgid "now"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/policy_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "observe"
@@ -29640,7 +29250,6 @@ msgstr ""
 msgid "on the machine"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
 msgid "once"
@@ -29827,6 +29436,11 @@ msgstr ""
 msgid "reloaded"
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "removed"
+msgstr ""
+
 #: lib/apiary_web/live/policy_live/views.ex
 #, elixir-autogen, elixir-format
 msgid "required by %{name}"
@@ -29953,12 +29567,6 @@ msgstr ""
 msgid "started %{when}"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "starting or running"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/run_live/index.ex
@@ -30226,13 +29834,6 @@ msgstr ""
 msgid "the model key %{name}"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "the most runs in %{number} day"
-msgid_plural "the most runs in %{number} days"
-msgstr[0] ""
-msgstr[1] ""
-
 #: lib/apiary/model_choices.ex
 #, elixir-autogen, elixir-format
 msgid "the organisation's default"
@@ -30356,7 +29957,6 @@ msgid "the version"
 msgstr ""
 
 #: lib/apiary_web/live/connection_live/index.ex
-#: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "the workspace"
 msgstr ""
@@ -30438,13 +30038,6 @@ msgstr ""
 msgid "to %{date}"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "to %{number} host"
-msgid_plural "to %{number} hosts"
-msgstr[0] ""
-msgstr[1] ""
-
 #: lib/apiary_web/components/layouts.ex
 #, elixir-autogen, elixir-format
 msgid "to move"
@@ -30455,7 +30048,6 @@ msgstr ""
 msgid "to open"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
 msgid "today"
@@ -30564,6 +30156,11 @@ msgid "while %{number} call was open"
 msgid_plural "while %{number} calls were open"
 msgstr[0] ""
 msgstr[1] ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "with %{name}"
+msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format

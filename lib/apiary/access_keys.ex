@@ -64,6 +64,9 @@ defmodule Apiary.AccessKeys do
 
   @code_ttl_minutes 15
   @key_limit 2
+
+  # A key unused for this many days is one to revoke.
+  @idle_days 30
   # The kinds of node that get their codes from the instance: an adapter installed with Qory
   # Apiary, and the instance's pool and gateway.
   @installed_kinds [:adapter, :pool, :gateway]
@@ -369,6 +372,18 @@ defmodule Apiary.AccessKeys do
         preload: [node: n]
     )
   end
+
+  @doc """
+  idle_days/2 is how many whole days `key`, not revoked, has gone unused at `now`, once
+  that is #{@idle_days} or more; nil otherwise. A key never used counts from its arrival.
+  """
+  @spec idle_days(AccessKey.t(), DateTime.t()) :: pos_integer | nil
+  def idle_days(%AccessKey{revoked_at: nil} = key, %DateTime{} = now) do
+    days = DateTime.diff(now, key.last_used_at || key.received_at || key.inserted_at, :day)
+    if days >= @idle_days, do: days
+  end
+
+  def idle_days(%AccessKey{}, _now), do: nil
 
   @doc """
   list_enrolment_codes/2 is `node`'s outstanding enrolment codes, neither used, nor

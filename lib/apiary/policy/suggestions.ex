@@ -19,8 +19,8 @@ defmodule Apiary.Policy.Suggestions do
   alias Apiary.Repo
   alias Apiary.Accounts.Scope
   alias Apiary.Organisations.Workspace
-  alias Apiary.Policy.{Effective, Grammar, Resolution, Rule}
-  alias Apiary.Runs.{Connection, Event, Target, Run}
+  alias Apiary.Policy.{Effective, Grammar}
+  alias Apiary.Runs.{Connection, Event, Run}
 
   @policy_applied "dev.qory.run.policy_applied"
   @runs 20
@@ -29,8 +29,6 @@ defmodule Apiary.Policy.Suggestions do
   @limit 50
   @covered 20
   @attempts_cap 20_000
-  @count_runs 100
-  @count_events 300
 
   @doc false
   def list(%Scope{} = scope, target_id, %Effective{} = effective, since),
@@ -88,79 +86,6 @@ defmodule Apiary.Policy.Suggestions do
       |> Enum.take(@covered)
 
     %{suggested: suggested, covered: covered}
-  end
-
-  @doc false
-  # See `Apiary.Policy.suggestion_counts/2`. One read of the events joined to their runs
-  # and targets (the hosts declared, and each target's own mode), one read of the
-  # workspace's rules, and the workspace's mode; each target's effective policy is
-  # resolved once, under `above`, the level above the workspace or nil.
-  def counts(%Scope{workspace: %Workspace{id: workspace_id}}, since, above \\ nil) do
-    runs =
-      from r in Run,
-        where: r.workspace_id == ^workspace_id and not is_nil(r.target_id),
-        where: coalesce(r.started_at, r.inserted_at) >= ^since,
-        order_by: [desc: coalesce(r.started_at, r.inserted_at), desc: r.id],
-        limit: @count_runs,
-        select: r.id
-
-    declared =
-      Repo.all(
-        from([e, r] in events(),
-          join: p in Target,
-          on: p.id == r.target_id,
-          where:
-            e.workspace_id == ^workspace_id and e.run_id in subquery(runs) and
-              e.type == @policy_applied,
-          order_by: [desc: e.received_at],
-          limit: @count_events,
-          select: {r.target_id, p.egress_mode, e.data}
-        ),
-        log: false
-      )
-
-    if declared == [] do
-      %{hosts: 0, targets: 0}
-    else
-      mode = Repo.one!(from h in Workspace, where: h.id == ^workspace_id, select: h.egress_mode)
-      rules = Repo.all(from r in Rule, where: r.workspace_id == ^workspace_id)
-      {workspace_rules, own} = Enum.split_with(rules, &is_nil(&1.target_id))
-      own = Enum.group_by(own, & &1.target_id)
-
-      per_target =
-        declared
-        |> Enum.group_by(fn {target_id, own_mode, _data} -> {target_id, own_mode} end)
-        |> Enum.map(fn {{target_id, own_mode}, rows} ->
-          hosts = rows |> Enum.flat_map(fn {_id, _mode, data} -> hosts(data) end) |> Enum.uniq()
-
-          effective =
-            case Resolution.resolve_for(
-                   mode,
-                   own_mode,
-                   workspace_rules,
-                   Map.get(own, target_id, []),
-                   target_id,
-                   above
-                 ) do
-              {:ok, effective} -> effective
-              {:error, _error} -> %Effective{above: above}
-            end
-
-          hosts |> open_hosts(effective) |> length()
-        end)
-        |> Enum.filter(&(&1 > 0))
-
-      %{hosts: Enum.sum(per_target), targets: length(per_target)}
-    end
-  end
-
-  # The declared hosts the policy neither covers nor denies, as `report/4` picks them.
-  defp open_hosts(hosts, %Effective{allow: allow, entries: entries}) do
-    denied = for %{kind: :host, action: :deny, in_force: true, host: host} <- entries, do: host
-
-    hosts
-    |> Enum.reject(&Grammar.covers_any?(denied, &1))
-    |> Enum.reject(&Grammar.covers_any?(allow, &1))
   end
 
   # host => [{run id, received at}], from the newest runs' policy applied events.

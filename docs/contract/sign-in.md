@@ -116,7 +116,7 @@ An error is `{"error": "…"}`:
 | 400 | `invalid_grant` | the code or the refresh token is not taken: the person signs in again |
 | 400 | `invalid_request`, `unsupported_grant_type` | the request is not as above |
 | 401 | `invalid_client` | the application did not prove itself; the server's log says why |
-| 429 | `temporarily_unavailable` | too many requests; `Retry-After` has the seconds to wait |
+| 429 | `temporarily_unavailable` | too many requests whose proof failed; `Retry-After` has the seconds to wait |
 
 ## The ID token
 

@@ -1870,11 +1870,6 @@ msgstr ""
 msgid "Overrides"
 msgstr ""
 
-#: lib/apiary_pro_web/live/policy_live/organisation.ex
-#, elixir-autogen, elixir-format
-msgid "Overview"
-msgstr ""
-
 #: lib/apiary_pro_web/live/instance_live/organisations.ex
 #, elixir-autogen, elixir-format
 msgid "Owner suspended"

@@ -16,8 +16,10 @@ defmodule ApiaryWeb.AttemptLimits do
 
     * **Signing in to a connected application** (`ApiaryWeb.OauthController`): the page a
       person comes to (`application_page/1`), 20 per client address, then 1 a second; and
-      the application's requests for tokens (`application_token_wait/1`), 100 per client
-      address, then 10 a second.
+      the requests for tokens whose proof failed (`application_token_wait/1`), 100 per
+      client address, then 10 a second. A request with a valid proof never counts: a whole
+      application is one client address, and a stranger's false codes, which it sends on,
+      would stop the refreshes of everyone it has signed in.
 
   The log-in from the terminal (`ApiaryWeb.Contract.LoginController`) spends the same
   buckets: `password_log_in_wait/2` and `link_request_wait/2`.
@@ -113,8 +115,8 @@ defmodule ApiaryWeb.AttemptLimits do
     do: limited(spend(:application_page_client, client_key(client)))
 
   @doc """
-  application_token_wait/1 is a connected application's request for a token from `client`:
-  `:ok`, or the seconds until it may ask again.
+  application_token_wait/1 is a request for a token from `client` whose proof failed:
+  `:ok`, or the seconds until the bucket has its next token.
   """
   @spec application_token_wait(String.t() | nil) :: :ok | {:error, pos_integer}
   def application_token_wait(client),

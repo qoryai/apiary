@@ -666,10 +666,8 @@ else is retried with backoff until the run ends.
 - **What a run is about.** `about` of `dev.qory.run.started`, its kind, title, subjects
   and details, is read within its bounds and shown in the console: its title is the run's
   title, shown under the run page's heading, which says "Run" and the run's number, as
-  its breadcrumb and the lists do. The Overview shows the title, else the run's command
-  line, else "Run" and its number. A kind, title or
-  details past its bound is dropped, never cut, and a subject past its bound is dropped
-  alone.
+  its breadcrumb and the lists do. A kind, title or details past its bound is dropped,
+  never cut, and a subject past its bound is dropped alone.
 - **The rate** is per access key and per server node: 50 batches a second, 100 at once.
   Every request that passed the `413`, the `415` and the `401` spends one, whatever it is
   answered after that. A run's registration and its reloads spend a separate bucket,

@@ -19,8 +19,8 @@ defmodule Apiary.Retention do
       set. The job counts no steps.
 
   A `lost` run is not due in either phase until #{Apiary.Runs.Run.lost_days()} days after it
-  was lost (`Apiary.Runs.Run.lost_days/0`, the days the Overview lists it): a gateway
-  that kept the run's record through a shorter outage still finds it whole. The loss is
+  was lost (`Apiary.Runs.Run.lost_days/0`): a gateway that kept the run's record through a
+  shorter outage still finds it whole. The loss is
   `runs.lost_at`; a lost run without one, which no code writes, counts as lost from its
   `last_event_at` (or `inserted_at`).
 
