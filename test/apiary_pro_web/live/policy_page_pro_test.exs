@@ -116,10 +116,6 @@ defmodule ApiaryProWeb.PolicyPageProTest do
 
     assert words.run_panel == "#{@vault_on_the_target} Only an owner can change or unlock it."
     assert words.network_panel == words.run_panel
-
-    assert words.overview == [
-             "A locked workspace rule denies vault.example. Only an owner can change it."
-           ]
   end
 
   # The lock's tips with the date a rule was locked on as ‹date›.
@@ -243,14 +239,6 @@ defmodule ApiaryProWeb.PolicyPageProTest do
     network = open(conn, "#{places.workspace}/network")
     network |> element("##{dst("vault.example")}-lock") |> render_click()
 
-    overview =
-      conn
-      |> open(places.workspace)
-      |> render()
-      |> LazyHTML.from_document()
-      |> LazyHTML.query("#attention-list li[data-kind=denied] .q-ar-why")
-      |> LazyHTML.attribute("title")
-
     %{
       tips: tips,
       form: text(form, "#policy-rule-refusal"),
@@ -260,8 +248,7 @@ defmodule ApiaryProWeb.PolicyPageProTest do
       remove: remove,
       destination: destination,
       run_panel: text(run, "#rule-panel-refusal"),
-      network_panel: text(network, "#rule-panel-refusal"),
-      overview: overview
+      network_panel: text(network, "#rule-panel-refusal")
     }
   end
 

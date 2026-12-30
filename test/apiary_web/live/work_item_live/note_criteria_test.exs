@@ -1675,71 +1675,6 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       refute has_element?(view, "#{row} .q-st-w", "Failed")
     end
 
-    test "on Qory's harness: the Overview reads Stopped when the run's end arrives",
-         %{conn: conn, scope: scope} do
-      work_item = harness_stopped!(scope, :qory)
-      dispatch_run = newest_run(work_item)
-
-      run =
-        Repo.one!(
-          from r in Apiary.Runs.Run, where: r.dispatch_run_id == ^dispatch_run.id, select: r
-        )
-
-      # The workspace's set-up is finished, so the page shows its runs. The page keeps what
-      # the message patched: its next read is an hour away.
-      Apiary.Edition.put_test_stub(Apiary.EditionStubs.SetUpFinished)
-      previous = Application.get_env(:apiary, ApiaryWeb.WorkspaceLive.Overview)
-      Application.put_env(:apiary, ApiaryWeb.WorkspaceLive.Overview, coalesce: 3_600_000)
-
-      on_exit(fn ->
-        if previous,
-          do: Application.put_env(:apiary, ApiaryWeb.WorkspaceLive.Overview, previous),
-          else: Application.delete_env(:apiary, ApiaryWeb.WorkspaceLive.Overview)
-      end)
-
-      # The page reads the run while it runs, quiet for an hour: the newest run of a target.
-      now = DateTime.utc_now()
-      shop = Apiary.RunListFixtures.shop()
-      %{target_id: target_id} = Apiary.RunListFixtures.started_run(scope, shop, ago: 600)
-
-      {1, _runs} =
-        Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^run.id),
-          set: [
-            state: "running",
-            target_id: target_id,
-            started_at: now,
-            last_heartbeat_at: DateTime.add(now, -3600, :second)
-          ]
-        )
-
-      {:ok, view, _html} = live(conn, ~p"/#{scope.organisation}/#{scope.workspace}")
-      render_async(view, 5_000)
-      chip = "#active-#{target_id}"
-      row = "#att-run-#{run.public_id}"
-      assert has_element?(view, "#{chip} .q-rs-w", "Running")
-      assert has_element?(view, "#{row}[data-kind=quiet]")
-
-      {1, _runs} =
-        Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^run.id),
-          set: [state: "failed"]
-        )
-
-      send(view.pid, {:run_changed, Repo.get!(Apiary.Runs.Run, run.id)})
-
-      assert has_element?(view, "#{chip} .q-rs-failed .q-rs-w", "Stopped")
-      refute has_element?(view, chip, "Failed")
-      assert has_element?(view, "#{row}.q-resolved", "Stopped.")
-      refute has_element?(view, row, "Failed.")
-
-      # The page's next read of its runs keeps both.
-      send(view.pid, :run_flush)
-      render_async(view, 5_000)
-      assert has_element?(view, "#{chip} .q-rs-failed .q-rs-w", "Stopped")
-      refute has_element?(view, chip, "Failed")
-      assert has_element?(view, "#{row}.q-resolved", "Stopped.")
-      refute has_element?(view, row, "Failed.")
-    end
-
     test "on Qory's harness: a target's page reads Stopped",
          %{conn: conn, scope: scope} do
       work_item = harness_stopped!(scope, :qory)
@@ -1781,7 +1716,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       refute has_element?(view, row, "Failed")
     end
 
-    test "on Qory's harness: the Targets index, the Overview, Search or jump to, and the runs list with its preview read Stopped",
+    test "on Qory's harness: the Targets index, Search or jump to, and the runs list with its preview read Stopped",
          %{conn: conn, scope: scope} do
       work_item = harness_stopped!(scope, :qory)
       dispatch_run = newest_run(work_item)
@@ -1810,14 +1745,6 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       row = "#target-#{target.id}"
       assert has_element?(view, row, "Stopped")
       refute has_element?(view, row, "Failed")
-
-      # The target's last run among the Overview's Active targets, once set-up is finished.
-      Apiary.Edition.put_test_stub(Apiary.EditionStubs.SetUpFinished)
-      {:ok, view, _html} = live(conn, ~p"/#{scope.organisation}/#{scope.workspace}")
-      render_async(view, 5_000)
-      chip = "#active-#{target.id}"
-      assert has_element?(view, "#{chip} .q-rs-failed .q-rs-w", "Stopped")
-      refute has_element?(view, chip, "Failed")
 
       # The run's state in Search or jump to.
       answer =
@@ -2214,12 +2141,13 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert texts(view, row.(stopped)) == ["Waits for a person"]
       assert texts(view, row.(explored)) == ["Paused"]
 
-      # With no group above it, a row keeps its stage's name.
+      # With no group above it, a row keeps its stage's name. A paused work item waits for no
+      # person.
       {:ok, view, _html} = live(conn, list <> "?view=you")
       row = &"#work-items-rows #work-item-#{&1.public_id} .q-wl-nx"
-      assert texts(view, row.(paused)) == ["Build · Paused"]
       assert texts(view, row.(stopped)) == ["Build · Waits for a person"]
-      assert texts(view, row.(explored)) == ["Explore · Paused"]
+      assert texts(view, row.(paused)) == []
+      assert texts(view, row.(explored)) == []
     end
 
     # A Build run of one shared run of plan-the-build then verify-a-ticket: plan-the-build

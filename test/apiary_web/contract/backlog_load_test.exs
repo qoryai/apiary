@@ -279,10 +279,14 @@ defmodule ApiaryWeb.Contract.BacklogLoadTest do
       assert DateTime.compare(exited, DateTime.truncate(exit.first, :millisecond)) == :eq
     end
 
-    # One more than expected, so a run lost that should not be shows.
-    week = DateTime.add(now, -7 * 86_400, :second)
-    listed = Runs.lost_since(ctx.scope, week, length(exits) + 1)
-    assert MapSet.new(listed, & &1.id) == MapSet.new(exits, fn {run, _} -> run.id end)
+    lost =
+      Repo.all(
+        from r in Run,
+          where: r.workspace_id == ^ctx.scope.workspace.id and r.state == "lost",
+          select: r.id
+      )
+
+    assert MapSet.new(lost) == MapSet.new(exits, fn {run, _} -> run.id end)
   end
 
   ## Before the outage

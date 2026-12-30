@@ -6,7 +6,8 @@ defmodule ApiaryWeb.RunLive.Index do
   `ApiaryWeb.RunComponents.runs_table/1`). It is narrowed as every list is (docs/ui.md,
   Lists): the views as tabs (every run, alive, ended badly, with denials, each counted
   under the other filters), one query field whose filters show as tokens, one Filter menu
-  (target, state, runtime, host, machine or pool, work item, when it started, denials),
+  (target, state, runtime, host, machine or pool, workflow, work item, when it started,
+  denials),
   and Sort (newest, oldest, longest, most denials). From 1280 px a rail beside the list
   holds the targets with their runs, pinned first, where a run under the other filters has
   a target; choosing one is the target filter. The Target column too shows only where a
@@ -848,7 +849,7 @@ defmodule ApiaryWeb.RunLive.Index do
   # What the reader types in a section narrows that section's options on the server, over
   # every value there is; Show more asks for more of them.
   def handle_event("narrow", %{"_filter" => name, "q" => q}, socket)
-      when name in ~w(target state runtime host node item) and is_binary(q) do
+      when name in ~w(target state runtime host node workflow item) and is_binary(q) do
     narrow = Map.put(socket.assigns.narrow, name, String.slice(q, 0, 256))
     {:noreply, socket |> assign(:narrow, narrow) |> load_facets()}
   end
@@ -856,7 +857,7 @@ defmodule ApiaryWeb.RunLive.Index do
   def handle_event("narrow", _params, socket), do: {:noreply, socket}
 
   def handle_event("more_options", %{"name" => name}, socket)
-      when name in ~w(target runtime host node item) do
+      when name in ~w(target runtime host node workflow item) do
     limit = Map.get(socket.assigns.limits, name, Runs.facet_size()) + Runs.facet_size()
 
     {:noreply,
@@ -1683,6 +1684,7 @@ defmodule ApiaryWeb.RunLive.Index do
       {"runtime", gettext("Runtime"), "hero-cpu-chip"},
       {"host", gettext("Host"), "hero-server-stack"},
       {"node", gettext("Machine or pool"), "hero-server"},
+      {"workflow", gettext("Workflow"), "hero-queue-list"},
       {"item", gettext("Work item"), "hero-rectangle-stack"}
     ]
   end
@@ -1691,6 +1693,7 @@ defmodule ApiaryWeb.RunLive.Index do
   defp text_param(filters, "runtime"), do: filters.runtime
   defp text_param(filters, "host"), do: filters.host
   defp text_param(filters, "node"), do: filters.node
+  defp text_param(filters, "workflow"), do: filters.workflow
 
   defp sort_label("newest"), do: gettext("Newest")
   defp sort_label("oldest"), do: gettext("Oldest")

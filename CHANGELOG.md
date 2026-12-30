@@ -2832,6 +2832,26 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+<!-- feature: observability -->
+- The workspace **Overview** is new. **Waiting on you**, **In progress**, **Stopped** and
+  **Done** show the work items, each with the one thing to do or its result. Under them, the
+  last 14 days: cost, runs, work items done and the time to done, and **Where the work was**
+  by stage and workflow, by time, runs or cost. A column or a segment opens its runs or work
+  items. **As a table** shows the figures as text. The tiles, To review, Active targets and
+  Guard are gone.
+- The Runs list has a filter by workflow.
+<!-- /feature -->
+<!-- feature: factory -->
+- The number beside Work items, and the view of those that wait for you, count everything
+  that waits for you: an approval at any stage, answers, a decision on a stage that
+  stopped, and a missing input or workflow.
+<!-- /feature -->
+<!-- feature: security -->
+- The Policy page lists the running runs that still follow an older policy than the one in
+  force, with what changed. The list was on the Overview.
+<!-- /feature -->
+- A machine's **Access key** tab marks a key unused for 30 days. The reminder was on the
+  Overview.
 <!-- feature: workflow_model -->
 - A run of a process that an event or feedback starts, such as Resolve conflicts, pushes no
   unfinished work when it stops halfway, also where a member started it. This needs a qory
