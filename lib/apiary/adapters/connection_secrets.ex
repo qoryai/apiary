@@ -272,13 +272,10 @@ defmodule Apiary.Adapters.ConnectionSecrets do
         )
       )
 
-    for connection <- connections, connection.id in with_sets do
-      connection
-      |> Repo.preload([:organisation, :adapter])
-      |> delete_with_entry(reason)
-    end
-
-    :ok
+    connections
+    |> Enum.filter(&(&1.id in with_sets))
+    |> Repo.preload([:organisation, :adapter])
+    |> Enum.each(&delete_with_entry(&1, reason))
   end
 
   defp delete_with_entry(%Connection{} = connection, reason) do
