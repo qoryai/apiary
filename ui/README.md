@@ -66,7 +66,8 @@ the frame of a page: the top bar with its menus, and the side menu.
    </QoryUI.Frame.shell>
    ```
 
-   The documentation of `QoryUI.Frame` has it whole, with a page under an entry.
+   An entry with `external: true` leads to another application: it has an arrow and opens in the
+   same tab. The documentation of `QoryUI.Frame` has the whole, with a page under an entry.
 
 ## Change it
 

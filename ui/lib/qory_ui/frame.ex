@@ -564,8 +564,8 @@ defmodule QoryUI.Frame do
   label. `foot` is a list of entries. An entry is a map:
 
     * `key`, `label` and `icon`. The link's id is `nav-` and the key;
-    * `navigate` or `href`, where it leads. With `external: true` it opens in a new tab and is
-      marked so;
+    * `navigate` or `href`, where it leads. `external: true` marks a link to another
+      application, which opens in the same tab;
     * `current`: `true` for the page itself, `:parent` for an entry that the page is under;
     * `pages`: the pages of the entry, `%{key:, label:, navigate:}` with `current: true` on the
       page itself. They show while the entry is `:parent`, so its link leads to the first of them;
@@ -662,8 +662,6 @@ defmodule QoryUI.Frame do
       id={"nav-#{@entry.key}"}
       navigate={@entry[:navigate]}
       href={@entry[:href]}
-      target={@entry[:external] && "_blank"}
-      rel={@entry[:external] && "noopener"}
       aria-current={@entry[:current] && if(@parent, do: "true", else: "page")}
       aria-label={@entry[:title]}
       title={@entry[:title]}
@@ -682,9 +680,11 @@ defmodule QoryUI.Frame do
         <span :if={at_end[:dot]} class="q-dot q-ripple !size-1.5" aria-hidden="true"></span>
         {at_end.text}
       </span>
-      <span :if={@entry[:external]} class="q-nav-count">
-        <.icon name="hero-arrow-top-right-on-square-micro" class="size-3.5" />
-      </span>
+      <.icon
+        :if={@entry[:external]}
+        name="hero-arrow-top-right-on-square-micro"
+        class="q-nav-out ml-auto size-3.5 flex-none text-faint"
+      />
     </.link>
     <div :if={@pages != []} id={"nav-#{@entry.key}-pages"} class="q-nav-pages">
       <.link

@@ -234,14 +234,14 @@ defmodule QoryUI.FrameTest do
       end
     end
 
-    test "an external entry opens in a new tab, and says so" do
+    test "an external entry has an arrow, and opens in the same tab" do
       site = %{key: "site", label: "Site", icon: "hero-globe-alt", href: "/site", external: true}
       html = menu_html([%{key: "main", items: [@home]}], [site])
 
-      assert entry(html, "site") =~ ~s(target="_blank")
-      assert entry(html, "site") =~ ~s(rel="noopener")
+      assert entry(html, "site") =~ ~s(href="/site")
+      refute entry(html, "site") =~ "target"
       assert entry(html, "site") =~ "hero-arrow-top-right-on-square-micro"
-      refute entry(html, "home") =~ "target"
+      refute entry(html, "home") =~ "hero-arrow"
     end
 
     test "an entry's longer name and its end" do
