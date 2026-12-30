@@ -207,15 +207,14 @@ a Software factory they are repository, forge and pull request.
 
 A machine posts its runs with an access key, once it is added as a **machine** of the
 workspace: a machine is one computer that stays registered; a **pool** is one or more
-machines that use the pool's access key. These are the overview's first two steps, **Add a machine** and **Connect it**.
+machines that use the pool's access key.
 Here you connect the machine with a command: `qory` makes the key on the machine, and Qory
 Apiary keeps only its public half.
 
 1. Select **Machines** in the sidebar, then **New machine**. Name it after the machine,
    `build-01` say, and select **Add machine**. The machine's **Access key** tab opens and asks
    "How do you want to connect build-01?", with two ways: **Connect with a command**
-   first, and **Generate a key in the browser**. (Back on the overview, step 2 asks the
-   same, and **Get the command** there shows the command in place.)
+   first, and **Generate a key in the browser**.
 2. Under **Connect with a command**, select **Get the command**. The page **Connect
    build-01 with a command** shows the command to run on the machine, with Qory Apiary's
    address and a one-time code in it. Select **Copy command**. Since `PUBLIC_URL` is a
