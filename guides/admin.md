@@ -108,7 +108,7 @@ asks for a log-in link on the log-in page.
 
 On **Applications**, `/instance/applications`, an instance admin connects the applications
 that people sign in to with their Qory Apiary account, each by its name, its two addresses
-and its public key. The sidebar of every organisation then links to each.
+and its public key. The sidebar then links to each one.
 
 On **Mail**, `/instance/mail`, an instance admin sets the instance's mail; with
 `SMTP_RELAY` set, the environment wins, and the page shows it read only
