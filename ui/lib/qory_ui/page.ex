@@ -1,9 +1,12 @@
 defmodule QoryUI.Page do
   @moduledoc """
   What every page is built from: the theme's script in the root layout's `<head>`, the main
-  column, the page's header and a form on a separate page.
+  column, the page's header and tabs, a form with its context beside it, and a form on a
+  separate page.
   """
   use Phoenix.Component
+
+  import QoryUI.Core, only: [icon: 1]
 
   @doc """
   The script of the root layout's `<head>`: it sets the theme, the folded sidebar and the
@@ -126,6 +129,103 @@ defmodule QoryUI.Page do
         {render_slot(@actions)}
       </div>
     </header>
+    """
+  end
+
+  @doc """
+  A thing's tabs, under its header. Links,
+  not an ARIA tablist: each tab is an address, a `patch` within the page's LiveView or a
+  `navigate` to another's. The tab whose `key` is `current` is the page's. Settings, where
+  the thing has settings, is the last tab (`settings`), set apart at the bar's right end;
+  its few sections are listed in the page, never as a second column. Each tab's id is the
+  bar's, then its key: `member-tabs-settings`.
+
+      <.page_tabs id="member-tabs" label="Member" current={:overview}>
+        <:tab key={:overview} patch={overview}>Overview</:tab>
+        <:tab key={:settings} patch={settings} settings>Settings</:tab>
+      </.page_tabs>
+
+  A thing's bar sticks under the top bar and scrolls sideways. The tabs of a settings
+  section (`place="section"`, named by the section's title) stay in
+  the page's flow under its `<h1>`, and wrap instead of scrolling.
+  """
+  attr :id, :string, required: true
+  attr :label, :string, required: true, doc: "the bar's name: the kind of thing, as Member"
+  attr :current, :any, required: true, doc: "the key of the page's tab, an atom or a string"
+
+  attr :place, :string,
+    default: "thing",
+    values: ~w(thing section),
+    doc:
+      "a thing's tabs (sticky, scrolling sideways), or a settings section's (in the flow, wrapping)"
+
+  slot :tab, required: true do
+    attr :key, :any, required: true
+    attr :patch, :string
+    attr :navigate, :string
+    attr :icon, :string
+
+    attr :count, :any,
+      doc: "a number beside the words, already formatted, or its words (\"3 denied\")"
+
+    attr :tone, :string, doc: "error: the number in red, as denials are"
+    attr :settings, :boolean, doc: "the thing's Settings, the last tab"
+  end
+
+  def page_tabs(assigns) do
+    ~H"""
+    <nav id={@id} class={["q-tabs", @place == "section" && "q-tabs-section"]} aria-label={@label}>
+      <.link
+        :for={tab <- @tab}
+        id={"#{@id}-#{tab.key}"}
+        patch={tab[:patch]}
+        navigate={tab[:navigate]}
+        aria-current={tab.key == @current && "page"}
+        class={tab[:settings] && "q-tabs-end"}
+      >
+        <.icon :if={tab[:icon]} name={tab[:icon]} class="size-4" />
+        {render_slot(tab)}
+        <span :if={tab[:count]} class={["q-tabs-n", tab[:tone] == "error" && "q-tabs-bad"]}>
+          {tab[:count]}
+        </span>
+      </.link>
+    </nav>
+    """
+  end
+
+  @doc """
+  A form with its context: why the page exists and what it changes, and the steps the
+  reader takes outside it, never a field, an option or a button the form shows. The
+  context is an `<aside>` headed by the context's `about`, after the form in reading
+  order. It stands beside the form where there are 840 px for both, and under it below
+  that: an element around it sets `container-type: inline-size` (Tailwind's `@container`),
+  whose width counts.
+
+      <div class="@container">
+        <.context_column>
+          <.form ... novalidate>...</.form>
+          <:context about="About models"><p>...</p></:context>
+        </.context_column>
+      </div>
+  """
+  attr :id, :string, default: "page-context"
+  slot :inner_block, required: true, doc: "the form, and what the page shows with it"
+
+  slot :context, required: true, doc: "the column's paragraphs and lists" do
+    attr :about, :string,
+      required: true,
+      doc: "the column's heading: About and the page's topic, such as \"About models\""
+  end
+
+  def context_column(assigns) do
+    ~H"""
+    <div class="q-context-grid">
+      <div class="q-context-main">{render_slot(@inner_block)}</div>
+      <aside id={@id} class="q-context" aria-labelledby={"#{@id}-h"}>
+        <h2 id={"#{@id}-h"} class="q-context-h">{hd(@context).about}</h2>
+        {render_slot(@context)}
+      </aside>
+    </div>
     """
   end
 

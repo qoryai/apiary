@@ -2,10 +2,9 @@
 
 Qory's look as a package for Phoenix LiveView: colours, fonts, light and dark, and the shared
 components. It has no scope, route, right or product name: the application gives them as
-attributes and slots. `QoryUI.Core` has the mark, messages, buttons, the theme choice and
-icons; `QoryUI.Form` the fields and a form's foot; `QoryUI.Page` the theme's script, the main
-column, the page's header and a form on a page; `QoryUI.Frame` the top bar, the breadcrumb's
-switchers, the account menu and the product's menu.
+attributes and slots. `QoryUI.Core` has the mark, messages, buttons, badges and icons;
+`QoryUI.Form` the fields; `QoryUI.Lists` a table, its menus and its search; `QoryUI.Page` a
+header, tabs and form page; `QoryUI.Frame` the top bar; `QoryUI.RichText` marked-up sentences.
 
 ## Use it in an application
 
@@ -50,8 +49,7 @@ switchers, the account menu and the product's menu.
 
    Browsers keep a font for a year, so a changed font gets a new file name.
 6. Put `<QoryUI.Page.theme_script nonce={@csp_nonce} />` in the root layout's `<head>`, and
-   `import QoryUI.Core`, `QoryUI.Form` and `QoryUI.Page` in the pages' helpers. `QoryUI.Frame`
-   has an example, and `QoryUI.Form` says how an application translates a field's errors.
+   import `QoryUI.Core`, `QoryUI.Form`, `QoryUI.Lists` and `QoryUI.Page` in the pages' helpers.
 
 ## Change it
 
