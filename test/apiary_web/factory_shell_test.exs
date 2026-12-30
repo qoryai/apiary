@@ -480,7 +480,7 @@ defmodule ApiaryWeb.FactoryShellTest do
       assert {"adapter.app_values_set", "Adapter secrets stored"} in options
       assert {"adapter.app_values_seal", "Adapter secrets sent"} in options
       assert {"adapter.connection_secrets_set", "Integration keys stored"} in options
-      assert {"adapter.connection_secrets_seal", "Integration keys sent"} in options
+      assert {"adapter.connection_secrets_seal", "Integration keys read"} in options
       assert {"adapter.connection_secrets_delete", "Integration keys deleted"} in options
       assert {"adapter.uninstall", "Integration uninstalled"} in options
       assert {"adapter.end_grant", "Ended a grant"} in options

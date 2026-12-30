@@ -102,7 +102,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   def label(:"adapter.app_values_set"), do: gettext("Adapter secrets stored")
   def label(:"adapter.app_values_seal"), do: gettext("Adapter secrets sent")
   def label(:"adapter.connection_secrets_set"), do: gettext("Integration keys stored")
-  def label(:"adapter.connection_secrets_seal"), do: gettext("Integration keys sent")
+  def label(:"adapter.connection_secrets_seal"), do: gettext("Integration keys read")
   def label(:"adapter.connection_secrets_delete"), do: gettext("Integration keys deleted")
   def label(:"adapter.uninstall"), do: gettext("Integration uninstalled")
   def label(:"adapter.end_grant"), do: gettext("Ended a grant")
@@ -152,7 +152,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   # run, the choosing of what a target's runs also read, the setting of a model choice or
   # a time limit of a workspace or a target, a build of a target's environment asked for,
   # the installing of an adapter, the start of its set-up, the storing and sending of
-  # its secrets, the storing, sending and deleting of the keys of a connection, the
+  # its secrets, the storing, reading and deleting of the keys of a connection, the
   # uninstalling of an integration, the end of a grant, a run's access sent or refused and
   # a change request handed over for review or no longer have labels yet, so the filter
   # offers those alone, where the reader is shown the feature (the page asks it); the
@@ -854,7 +854,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
     do: gettext("Stored the keys of %{integration}", integration: integration)
 
   defp said(:"adapter.connection_secrets_seal", _details, _actor),
-    do: gettext("Sent an adapter the keys of an organisation, sealed to its access key")
+    do: gettext("Read the keys of an organisation")
 
   defp said(:"adapter.connection_secrets_delete", %{"integration" => integration}, _actor),
     do: gettext("Deleted the keys of %{integration}", integration: integration)

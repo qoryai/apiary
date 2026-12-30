@@ -1,5 +1,5 @@
 defmodule ApiaryWeb.ActivityConnectionSecretsTest do
-  # The Activity lines of the keys of a connection, stored, sent and deleted, and of an
+  # The Activity lines of the keys of a connection, stored, read and deleted, and of an
   # integration uninstalled: their labels, offered in the filter, and their sentences,
   # which name the integration and no value.
   use Apiary.DataCase, async: true
@@ -20,8 +20,8 @@ defmodule ApiaryWeb.ActivityConnectionSecretsTest do
   for {action, label, sentence} <- [
         {:"adapter.connection_secrets_set", "Integration keys stored",
          "Stored the keys of Webshop"},
-        {:"adapter.connection_secrets_seal", "Integration keys sent",
-         "Sent an adapter the keys of an organisation, sealed to its access key"},
+        {:"adapter.connection_secrets_seal", "Integration keys read",
+         "Read the keys of an organisation"},
         {:"adapter.connection_secrets_delete", "Integration keys deleted",
          "Deleted the keys of Webshop"},
         {:"adapter.uninstall", "Integration uninstalled", "Uninstalled Webshop"}

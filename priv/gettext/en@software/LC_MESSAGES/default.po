@@ -12629,7 +12629,7 @@ msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
-msgid "Integration keys sent"
+msgid "Integration keys read"
 msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
@@ -18602,6 +18602,11 @@ msgstr ""
 msgid "Read the cause in the log of %{pool} on its host."
 msgstr ""
 
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Read the keys of an organisation"
+msgstr ""
+
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
 msgid "Read the log as text"
@@ -20743,11 +20748,6 @@ msgstr[1] ""
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Sent an adapter its secrets, sealed to its access key, revision %{revision}"
-msgstr ""
-
-#: lib/apiary_web/activity/describer/core.ex
-#, elixir-autogen, elixir-format
-msgid "Sent an adapter the keys of an organisation, sealed to its access key"
 msgstr ""
 
 #: lib/apiary_web/live/run_live/show.ex
