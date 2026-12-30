@@ -1,7 +1,7 @@
 defmodule Apiary.DiagnosticsSchema do
   @moduledoc """
   The run diagnostics contract's schemas (`priv/contract/diagnostics/v1/`): the document,
-  the run list and its refusal, the variable list, a variable's set and unset and their
+  the page of a run's earlier events, the run list and its refusal, the variable list, a variable's set and unset and their
   refusal, each built for validation, with the integration and provisioner definitions it
   refers to, vendored under `test/fixtures/contract/`. The document refers to Forager's
   definitions too, through the member contract, from Forager's contract directory
@@ -23,10 +23,16 @@ defmodule Apiary.DiagnosticsSchema do
   @doc "The validator of a document."
   def root, do: build("diagnostics.schema.json")
 
+  @doc """
+  The validator of a page of a run's events, the `200` answer to
+  `GET /v1/runs/<run id>/diagnostics?events_before=<sequence>`.
+  """
+  def events, do: build("events.schema.json")
+
   @doc "The validator of the run list, the `200` answer to `GET /v1/runs`."
   def runs, do: build("runs.schema.json")
 
-  @doc "The validator of a refusal of `GET /v1/runs`."
+  @doc "The validator of a refusal of `GET /v1/runs`, and of an `events_before`."
   def runs_refusal, do: build("runs-refusal.schema.json")
 
   @doc "The validator of the variable list, the `200` answer to `GET /v1/variables`."

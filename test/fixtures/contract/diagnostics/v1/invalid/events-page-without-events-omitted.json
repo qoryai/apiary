@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "events": [
+    {
+      "sequence": 2,
+      "type": "dev.qory.session.started",
+      "time": "2026-10-30T10:02:10Z",
+      "data": {}
+    },
+    {
+      "sequence": 3,
+      "type": "dev.qory.run.exited",
+      "time": "2026-10-30T10:15:42Z",
+      "data": {
+        "state": "succeeded",
+        "exit_code": 0
+      }
+    }
+  ]
+}
