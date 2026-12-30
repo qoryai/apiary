@@ -79,10 +79,11 @@ defmodule Apiary.Adapters.ConnectionsTest do
       assert {:ok, url, {public_id, nonce}} = Adapters.connect(scope, adapter)
       assert "https://tracker.example.com/connect?state=" <> pass = url
 
-      assert {:ok, %{adapter_id: adapter_id, connection_id: ^public_id, nonce: bytes}} =
+      assert {:ok, %{adapter_id: adapter_id, connection_id: ^public_id, nonce: bytes} = read} =
                ConnectPass.verify(pass, Apiary.SigningKey.public_key())
 
       assert adapter_id == adapter.public_id
+      assert read.organisation_name == scope.organisation.name
       assert Ed25519.encode(bytes) == nonce
       assert Connection.public_id?(public_id)
 

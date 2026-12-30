@@ -86,6 +86,44 @@ defmodule Apiary.Adapters.ContractFixturesTest do
     SigningKey.new(seed)
   end
 
+  test "the connect pass with the organisation's name is the fixture's payload, and the invalid names are refused" do
+    key = server_key()
+    public_key = SigningKey.public_key(key)
+    now = ~U[2026-10-15 12:00:00Z]
+
+    sign = fn payload ->
+      Ed25519.encode(payload) <>
+        "." <> Ed25519.encode(SigningKey.sign(key, SignedMessage.connect_pass(payload)))
+    end
+
+    signed = sign.(compact("adapter/connect-pass/with-organisation-name.json"))
+    payload = read("adapter/connect-pass/with-organisation-name.json")
+    {:ok, nonce} = Ed25519.decode(payload["nonce"], 16)
+
+    assert ConnectPass.issue(payload["adapter_id"], payload["connection_id"],
+             organisation_name: payload["organisation_name"],
+             key: key,
+             nonce: nonce,
+             now: now
+           ) == {:ok, signed}
+
+    assert {:ok, %{organisation_name: "Acme Café & Söhne"}} =
+             ConnectPass.verify(signed, public_key, now: now)
+
+    for name <- ["121-characters", "empty", "line-feed"] do
+      invalid = compact("adapter/invalid/connect-pass-organisation-name-#{name}.json")
+      assert ConnectPass.verify(sign.(invalid), public_key, now: now) == :error, name
+    end
+
+    schema =
+      Path.expand("../../fixtures/contract/integration/v1/connect-pass.schema.json", __DIR__)
+      |> File.read!()
+      |> Jason.decode!()
+
+    assert schema["properties"]["organisation_name"]["maxLength"] == ConnectPass.name_length()
+    refute "organisation_name" in schema["required"]
+  end
+
   test "the setup pass without the organisation's slug under the server key is the fixture's, byte for byte" do
     fixture = read("adapter/signed/setup-pass.json")
     key = server_key()

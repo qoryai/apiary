@@ -214,16 +214,18 @@ defmodule Apiary.Adapters.Connections do
           {:ok, Connection.t(), String.t(), Connection.t() | nil}
           | {:error, :too_soon | :invalid | :too_long}
   def start(
-        %Scope{user: %User{id: user_id}, organisation: %Organisation{id: organisation_id}},
+        %Scope{user: %User{id: user_id}, organisation: %Organisation{} = organisation},
         %Node{kind: :adapter} = adapter,
         <<_::128>> = nonce,
         opts \\ []
       ) do
     now = Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
-    take_live(organisation_id, adapter, user_id, nonce, now)
+    take_live(organisation, adapter, user_id, nonce, now)
   end
 
-  defp take_live(organisation_id, %Node{id: adapter_id} = adapter, user_id, nonce, now) do
+  defp take_live(organisation, %Node{id: adapter_id} = adapter, user_id, nonce, now) do
+    %Organisation{id: organisation_id} = organisation
+
     # A public id that collides makes the insert run again with a new one.
     {_count, _rows} =
       PublicId.Insert.run(Connection, fn _try ->
@@ -238,7 +240,7 @@ defmodule Apiary.Adapters.Connections do
     case lock_live(organisation_id, adapter_id) do
       # The live row it waited on ended meanwhile.
       nil ->
-        take_live(organisation_id, adapter, user_id, nonce, now)
+        take_live(organisation, adapter, user_id, nonce, now)
 
       # Its pass is made here, under the row's lock: the previous pass's expiry is read and
       # the new one written in the same update. Should the new pass have to expire more
@@ -250,10 +252,10 @@ defmodule Apiary.Adapters.Connections do
 
         cond do
           not ConnectPass.beyond_validity?(now, not_before) ->
-            new_pass(live, adapter, user_id, nonce, now, not_before)
+            new_pass(live, organisation, adapter, user_id, nonce, now, not_before)
 
           live.state == :pending ->
-            replace(live, organisation_id, adapter, user_id, nonce, now)
+            replace(live, organisation, adapter, user_id, nonce, now)
 
           true ->
             {:error, :too_soon}
@@ -264,7 +266,7 @@ defmodule Apiary.Adapters.Connections do
   # Gives `live`, held `FOR UPDATE`, a new pass with `nonce`, unused, started by
   # `user_id`, who is also the one who started a pending connection. `{:ok, connection,
   # pass, nil}`.
-  defp new_pass(%Connection{} = live, adapter, user_id, nonce, now, not_before) do
+  defp new_pass(%Connection{} = live, organisation, adapter, user_id, nonce, now, not_before) do
     started =
       [
         pass_nonce: nonce,
@@ -273,7 +275,8 @@ defmodule Apiary.Adapters.Connections do
         updated_at: now
       ] ++ if(live.state == :pending, do: [created_by_id: user_id], else: [])
 
-    with {:ok, pass, expires_at} <- issue(adapter, live.public_id, nonce, now, not_before),
+    with {:ok, pass, expires_at} <-
+           issue(organisation, adapter, live.public_id, nonce, now, not_before),
          {:ok, connection} <-
            live
            |> Ecto.Changeset.change([pass_expires_at: expires_at] ++ started)
@@ -287,10 +290,10 @@ defmodule Apiary.Adapters.Connections do
   # connection in its place, with a new public id, started by the person who pressed,
   # whose pass, with `nonce`, is its first and expires `validity/0` seconds after now.
   # `{:ok, connection, pass, ended}`.
-  defp replace(live, organisation_id, %Node{} = adapter, user_id, nonce, now) do
+  defp replace(live, organisation, %Node{} = adapter, user_id, nonce, now) do
     with {:ok, ended} <- end_live(live, :replaced, now),
          {:ok, connection, pass} <-
-           insert_replacement(organisation_id, adapter, user_id, nonce, now) do
+           insert_replacement(organisation, adapter, user_id, nonce, now) do
       {:ok, connection, pass, ended}
     end
   end
@@ -299,11 +302,12 @@ defmodule Apiary.Adapters.Connections do
   # collides makes the pass and the row again with a new one. Made after `end_live/3`, as
   # the live index needs the ended row; a pass that cannot be made rolls the transaction
   # back, as it does made before.
-  defp insert_replacement(organisation_id, %Node{id: adapter_id} = adapter, user_id, nonce, now) do
+  defp insert_replacement(organisation, %Node{id: adapter_id} = adapter, user_id, nonce, now) do
     PublicId.Insert.run(Connection, fn _try ->
-      fields = new_pending(organisation_id, adapter_id, user_id, nonce, now)
+      fields = new_pending(organisation.id, adapter_id, user_id, nonce, now)
 
-      with {:ok, pass, expires_at} <- issue(adapter, fields.public_id, nonce, now, nil),
+      with {:ok, pass, expires_at} <-
+             issue(organisation, adapter, fields.public_id, nonce, now, nil),
            {:ok, connection} <-
              Connection
              |> struct!(%{fields | pass_expires_at: expires_at})
@@ -318,12 +322,14 @@ defmodule Apiary.Adapters.Connections do
   defp after_previous(nil), do: nil
   defp after_previous(%DateTime{} = previous), do: DateTime.add(previous, 1, :second)
 
-  # The connect pass of `adapter` for the connection `public_id`, made at `now`, and when
-  # it expires (`Apiary.Adapters.ConnectPass.expires_at/2` of now and `not_before`), the
-  # same time the pass says.
-  defp issue(%Node{public_id: adapter_public_id}, public_id, nonce, now, not_before) do
+  # The connect pass of `adapter` for the connection `public_id` of `organisation`, whose
+  # name it has, made at `now`, and when it expires
+  # (`Apiary.Adapters.ConnectPass.expires_at/2` of now and `not_before`), the same time
+  # the pass says.
+  defp issue(organisation, %Node{} = adapter, public_id, nonce, now, not_before) do
     with {:ok, pass} <-
-           ConnectPass.issue(adapter_public_id, public_id,
+           ConnectPass.issue(adapter.public_id, public_id,
+             organisation_name: organisation.name,
              nonce: nonce,
              now: now,
              not_before: not_before

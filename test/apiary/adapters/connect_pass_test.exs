@@ -130,6 +130,41 @@ defmodule Apiary.Adapters.ConnectPassTest do
                ConnectPass.verify(pass, SigningKey.public_key())
     end
 
+    test "has the organisation's name last, in UTF-8 without escapes, and reads it back" do
+      pass = pass!(organisation_name: "Acme Café & Söhne")
+
+      assert payload!(pass) =~
+               ~s(,"expires_at":"2026-10-15T12:15:00Z","organisation_name":"Acme Café & Söhne"})
+
+      assert {:ok, %{organisation_name: "Acme Café & Söhne"}} =
+               ConnectPass.verify(pass, public_key(), now: @now)
+    end
+
+    test "has the name without the characters that the contract refuses, cut to 120" do
+      named = fn name -> Jason.decode!(payload!(pass!(organisation_name: name))) end
+
+      assert named.("Ac\u202Eme\n\u2028 \u200D\u00AD\uFEFFLtd")["organisation_name"] ==
+               "Acme \u200DLtd"
+
+      assert named.(String.duplicate("a", 121))["organisation_name"] ==
+               String.duplicate("a", 120)
+
+      # Nothing left, and no name: no member.
+      for name <- [nil, "", "\u200B\n"],
+          do: refute(Map.has_key?(named.(name), "organisation_name"))
+    end
+
+    test "is within its bound with the longest name, of the widest and of escaped characters" do
+      for character <- ["😀", ~s("), "\\"] do
+        name = String.duplicate(character, 120)
+        pass = pass!(organisation_name: name)
+        assert String.length(pass) <= ConnectPass.max_length()
+
+        assert {:ok, %{organisation_name: ^name}} =
+                 ConnectPass.verify(pass, public_key(), now: @now)
+      end
+    end
+
     test "refuses anything but an adapter's and a connection's public ids, and a nonce that is not 16 bytes" do
       for id <- [
             nil,
