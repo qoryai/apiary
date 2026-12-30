@@ -1,0 +1,17 @@
+/* Qory's look on Tailwind v4 and daisyUI 5. An application imports this file after
+   `tailwindcss`; both plugins and the icons are found through NODE_PATH (README.md). */
+@import "./theme.css";
+@import "./base.css";
+@import "./daisy.css";
+@import "./parts.css";
+
+@source "../../lib";
+@source "../js";
+
+/* A Tailwind plugin that makes "hero-#{ICON}" classes available. */
+@plugin "./heroicons";
+
+/* daisyUI Tailwind Plugin. */
+@plugin "daisyui/packages/bundle/daisyui" {
+  themes: false;
+}
