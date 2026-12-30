@@ -241,7 +241,8 @@ Each organisation's data is kept apart by the schema, not by the pages:
 - Every table except the account tables (`users`, `users_tokens`) and the instance's tables
   (`purged_organisations`, `instance_settings`, the ledger of access keys' public keys
   `access_key_public_keys`, the model lists `model_lists`, the connected applications
-  `connected_applications` with their `application_signing_keys`, Oban's) carries
+  `connected_applications` with their `application_assertions`, `application_sign_ins` and
+  `application_signing_keys`, Oban's) carries
   `organisation_id`, and
   every table that belongs to a workspace carries `workspace_id` beside it with the
   composite foreign key `(organisation_id, workspace_id)` against `workspaces`, so no row

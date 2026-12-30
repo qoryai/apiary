@@ -33,7 +33,8 @@ defmodule Apiary.Deletion.Tables do
   (the workspace types' default processes, `Apiary.Processes.TypeTemplate`),
   `qory_harness_files` and `qory_harness_heads` (the files of the Qory harness by commit,
   Apiary.Harnesses.Qory), `model_lists` (the model lists of models.dev,
-  Apiary.ModelChoices.ModelList), `connected_applications` and `application_signing_keys`
+  Apiary.ModelChoices.ModelList), `connected_applications`, its `application_assertions` and
+  `application_sign_ins`, `application_signing_keys`
   (`Apiary.ConnectedApplications`) and Oban's.
   """
 
