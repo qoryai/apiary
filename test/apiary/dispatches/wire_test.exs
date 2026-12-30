@@ -348,10 +348,10 @@ defmodule Apiary.Dispatches.WireTest do
   #   no from, and diagnostics.schema.json with the member who has the run.
   # At 73ff7606 (#177), no copy changes: the refusal run_active of the member contract, which
   # is not copied, has workspace.
-  # At 1aa48339, for the integration contract only:
+  # At 36090439 (#178), for the integration contract only:
   # - work-item-events.schema.json: the kind change.checks_passed with checks, every check of
   #   a version of a change request.
-  @integrations_ref "1aa48339bea7b7ecdfd4a3c299bcd61a242f8f69"
+  @integrations_ref "36090439fca129601487e1babb3fa3321def56d5"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},
