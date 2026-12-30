@@ -284,6 +284,11 @@ defmodule Apiary.SecretLogFilterTest do
     end
   end
 
+  test "a code and a refresh token of a sign-in to a connected application are replaced" do
+    {token, _hash} = Apiary.ConnectedApplications.SignIn.new_token(Ecto.UUID.generate())
+    assert filtered_text("got #{token}. Done") == "got [FILTERED]. Done"
+  end
+
   describe "a run key" do
     # A run key's form: `qrk_`, the payload in base64url, `.`, the signature in base64url.
     defp run_key do

@@ -131,11 +131,6 @@
     min-width: 0;
     border-left: 1px solid var(--q-border-subtle);
   }
-  /* A phone's way back from the second panel to the first (below). */
-  .q-switcher-back {
-    display: none;
-    width: 100%;
-  }
   .q-switcher-search {
     display: flex;
     height: 2.75rem;
@@ -214,6 +209,11 @@
   }
   .q-switcher-place[aria-current] {
     font-weight: 500;
+  }
+  /* A phone's way back from the second panel to the first (below). */
+  .q-switcher-back {
+    display: none;
+    width: 100%;
   }
   .q-switcher-none {
     color: var(--q-muted);

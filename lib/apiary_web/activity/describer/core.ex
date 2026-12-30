@@ -48,6 +48,9 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   def label(:"instance.configure"), do: gettext("Configuration changed")
   def label(:"instance.support_save"), do: gettext("Support address saved")
   def label(:"instance.features_save"), do: gettext("Features saved")
+  def label(:"connected_application.create"), do: gettext("Application added")
+  def label(:"connected_application.edit"), do: gettext("Application changed")
+  def label(:"connected_application.delete"), do: gettext("Application removed")
   def label(:"member.suspend"), do: gettext("Member suspended")
   def label(:"member.activate"), do: gettext("Member activated")
   def label(:"audit.prune"), do: gettext("Activity pruned")
@@ -777,6 +780,15 @@ defmodule ApiaryWeb.Activity.Describer.Core do
 
   defp said(:"instance.features_save", _details, _actor), do: gettext("Saved the features")
 
+  defp said(:"connected_application.create", _details, _actor),
+    do: gettext("Added an application")
+
+  defp said(:"connected_application.edit", _details, _actor),
+    do: gettext("Changed an application")
+
+  defp said(:"connected_application.delete", _details, _actor),
+    do: gettext("Removed an application")
+
   defp said(:"member.suspend", _details, _actor), do: gettext("Suspended a member")
   defp said(:"member.activate", _details, _actor), do: gettext("Activated a member")
 
@@ -1305,6 +1317,15 @@ defmodule ApiaryWeb.Activity.Describer.Core do
     id = entry.subject_id
 
     case entry.subject_kind do
+      # The entry is about the instance's organisation: the application is in its details.
+      "organisation"
+      when action in [
+             :"connected_application.create",
+             :"connected_application.edit",
+             :"connected_application.delete"
+           ] ->
+        text(entry.details["application_name"])
+
       "organisation" ->
         text(scope.organisation.name)
 
@@ -1574,6 +1595,26 @@ defmodule ApiaryWeb.Activity.Describer.Core do
         from: days(before[field]),
         to: days(after_[field])
       )
+    end
+  end
+
+  # What an application's page changed, a line for each field: the key by its name alone.
+  def change(:"connected_application.edit", before, after_, _details) do
+    for {field, label} <- [
+          {"name", gettext("Name")},
+          {"address", gettext("Address")},
+          {"return_address", gettext("Return address after sign-in")},
+          {"public_key", gettext("Public key")}
+        ],
+        Map.has_key?(after_, field) do
+      if field == "public_key",
+        do: label,
+        else:
+          rich_gettext("%{what}: %{from} → %{to}",
+            what: label,
+            from: before[field],
+            to: after_[field]
+          )
     end
   end
 
