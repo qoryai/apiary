@@ -252,7 +252,7 @@ defmodule ApiaryWeb.Routes do
 
       # Signing in to a connected application (`ApiaryWeb.OauthController`,
       # docs/contract/sign-in.md): the page a person comes to with their session, and the
-      # three addresses that the application itself asks.
+      # four addresses that the application itself asks.
       scope "/oauth", ApiaryWeb do
         pipe_through :browser
 
@@ -263,6 +263,7 @@ defmodule ApiaryWeb.Routes do
         get "/.well-known/openid-configuration", OauthController, :configuration
         get "/oauth/keys", OauthController, :keys
         post "/oauth/token", OauthController, :token
+        post "/oauth/revoke", OauthController, :revoke
       end
 
       # The private image registry's token route, with the feature `registry`: a

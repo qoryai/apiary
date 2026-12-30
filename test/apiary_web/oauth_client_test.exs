@@ -2,8 +2,8 @@ defmodule ApiaryWeb.OauthClientTest do
   @moduledoc """
   A whole sign-in to a connected application by a client library of OpenID Connect
   (`Oidcc`), which reads the discovery document and the keys, proves the application, checks
-  the token's signature and claims, and refreshes it, as docs/contract/sign-in.md says an
-  application does.
+  the token's signature and claims, refreshes it and logs the person out, as
+  docs/contract/sign-in.md says an application does.
   """
   # Not async: connecting an application writes in the instance's organisation, which every
   # test shares.
@@ -108,6 +108,34 @@ defmodule ApiaryWeb.OauthClientTest do
     })
   end
 
+  # The library has no call for it: the request is made of what the library read of the
+  # discovery document and of its proof.
+  defp log_out(ctx, token) do
+    configuration = ctx.client.provider_configuration
+
+    {:ok, {form, headers}, :private_key_jwt} =
+      :oidcc_auth_util.add_client_authentication(
+        [{"token", token.refresh.token}, {"token_type_hint", "refresh_token"}],
+        [],
+        configuration.revocation_endpoint_auth_methods_supported,
+        configuration.revocation_endpoint_auth_signing_alg_values_supported,
+        %{},
+        Oidcc.ClientContext.struct_to_record(ctx.client)
+      )
+
+    {:ok, {{_version, status, _reason}, _headers, body}} =
+      InProcess.request(
+        :post,
+        {configuration.revocation_endpoint, headers, ~c"application/x-www-form-urlencoded",
+         :uri_string.compose_query(form)},
+        [],
+        [],
+        %{}
+      )
+
+    {status, body}
+  end
+
   # A person signed in here, and in the application: the browser and the token.
   defp signed_in(ctx) do
     browser = ctx.conn |> log_in_user(ctx.user) |> get(start(ctx))
@@ -172,6 +200,21 @@ defmodule ApiaryWeb.OauthClientTest do
 
     delete(browser, ~p"/users/log-out")
     refused(fn -> refresh(ctx, token) end)
+  end
+
+  test "logging out in an application ends it in every application", ctx do
+    %{browser: browser, token: token} = signed_in(ctx)
+    {application, key} = application_with_key_fixture()
+    other = %{ctx | application: application, client: client(application, key)}
+    {:ok, other_token} = retrieve(other, code(get(browser, start(other)), application))
+    assert {:ok, other_token} = refresh(other, other_token)
+
+    assert log_out(ctx, token) == {200, ""}
+    refused(fn -> refresh(ctx, token) end)
+    refused(fn -> refresh(other, other_token) end)
+
+    # The person's next page is the log-in page.
+    assert browser |> get(~p"/users/settings") |> redirected_to() == ~p"/users/log-in"
   end
 
   test "a changed password ends it", ctx do

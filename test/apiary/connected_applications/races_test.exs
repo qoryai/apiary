@@ -2,8 +2,8 @@ defmodule Apiary.ConnectedApplications.RacesTest do
   @moduledoc """
   What happens at the same moment around a sign-in to a connected application, each side on
   a connection of its own (`Apiary.Races`): two refreshes, a log-out and a page that
-  extends the session, and two first uses of the signing key. The second waits for the
-  first.
+  extends the session, a log-out in the application and a refresh, and two first uses of
+  the signing key.
   """
   use ExUnit.Case, async: false
 
@@ -80,6 +80,30 @@ defmodule Apiary.ConnectedApplications.RacesTest do
     assert Plug.Conn.get_session(conn, :user_token) == session.token
     assert Accounts.get_session_user(session.session_id) == nil
     assert ConnectedApplications.refresh(application, token) == {:error, :refused}
+  end
+
+  test "a log-out in the application during a refresh leaves no live session" do
+    {application, session, token} = signed_in()
+
+    {refresh, _pid} = hold(fn -> ConnectedApplications.refresh(application, token) end)
+    assert {:ok, %{refresh_token: next}} = refresh.result
+    assert [_token] = ConnectedApplications.log_out(application, token)
+    commit(refresh)
+
+    assert Accounts.get_session_user(session.session_id) == nil
+    assert ConnectedApplications.refresh(application, next) == {:error, :refused}
+  end
+
+  test "a refresh during a log-out in the application leaves no live session" do
+    {application, session, token} = signed_in()
+
+    {log_out, _pid} = hold(fn -> ConnectedApplications.log_out(application, token) end)
+    assert [_token] = log_out.result
+    assert {:ok, %{refresh_token: next}} = ConnectedApplications.refresh(application, token)
+    commit(log_out)
+
+    assert Accounts.get_session_user(session.session_id) == nil
+    assert ConnectedApplications.refresh(application, next) == {:error, :refused}
   end
 
   test "two first uses make one signing key" do

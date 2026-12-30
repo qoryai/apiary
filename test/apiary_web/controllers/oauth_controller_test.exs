@@ -1,6 +1,6 @@
 defmodule ApiaryWeb.OauthControllerTest do
   @moduledoc """
-  The four addresses that sign a person in to a connected application
+  The addresses that sign a person in to a connected application, and out
   (`ApiaryWeb.OauthController`), request by request. A whole sign-in by a client library of
   the standard is `ApiaryWeb.OauthClientTest`.
   """
@@ -59,8 +59,10 @@ defmodule ApiaryWeb.OauthControllerTest do
 
   defp token(ctx, params), do: post(build_conn(), ~p"/oauth/token", Map.merge(proof(ctx), params))
 
-  defp code(ctx, conn) do
-    conn = conn |> log_in_user(ctx.user) |> get(~p"/oauth/authorize", request(ctx.application))
+  defp code(ctx, conn), do: signed_in_code(ctx, log_in_user(conn, ctx.user))
+
+  defp signed_in_code(ctx, browser) do
+    conn = get(browser, ~p"/oauth/authorize", request(ctx.application))
     {_address, %{"code" => code}} = sent_to(conn)
 
     %{
@@ -77,6 +79,7 @@ defmodule ApiaryWeb.OauthControllerTest do
 
     assert_error_sent 404, fn -> get(conn, "/oauth/authorize") end
     assert_error_sent 404, fn -> post(conn, "/oauth/token") end
+    assert_error_sent 404, fn -> post(conn, "/oauth/revoke") end
   end
 
   describe "the discovery document and the keys" do
@@ -91,6 +94,7 @@ defmodule ApiaryWeb.OauthControllerTest do
                "issuer" => issuer,
                "authorization_endpoint" => issuer <> "/oauth/authorize",
                "token_endpoint" => issuer <> "/oauth/token",
+               "revocation_endpoint" => issuer <> "/oauth/revoke",
                "jwks_uri" => issuer <> "/oauth/keys",
                "response_types_supported" => ["code"],
                "response_modes_supported" => ["query"],
@@ -102,6 +106,8 @@ defmodule ApiaryWeb.OauthControllerTest do
                  ~w(iss sub aud exp iat nonce email email_verified organisations),
                "token_endpoint_auth_methods_supported" => ["private_key_jwt"],
                "token_endpoint_auth_signing_alg_values_supported" => ["ES256"],
+               "revocation_endpoint_auth_methods_supported" => ["private_key_jwt"],
+               "revocation_endpoint_auth_signing_alg_values_supported" => ["ES256"],
                "code_challenge_methods_supported" => ["S256"],
                "request_uri_parameter_supported" => false
              }
@@ -338,6 +344,84 @@ defmodule ApiaryWeb.OauthControllerTest do
 
       refresh = %{"grant_type" => "refresh_token", "refresh_token" => token}
       assert %{"id_token" => _id_token} = ctx |> token(refresh) |> json_response(200)
+    end
+  end
+
+  describe "revoke" do
+    setup :connected
+
+    defp revoke(ctx, params),
+      do: post(build_conn(), ~p"/oauth/revoke", Map.merge(proof(ctx), params))
+
+    # A person signed in here and in the application: their browser, its session's topic and
+    # the refresh token.
+    defp signed_in(ctx) do
+      browser = log_in_user(ctx.conn, ctx.user)
+
+      %{"refresh_token" => token} =
+        ctx |> token(signed_in_code(ctx, browser)) |> json_response(200)
+
+      topic = "users_sessions:" <> Base.url_encode64(get_session(browser, :user_token))
+      ApiaryWeb.Endpoint.subscribe(topic)
+      %{browser: browser, token: token, topic: topic}
+    end
+
+    defp signed_in?(browser), do: get(browser, ~p"/users/settings").status == 200
+
+    test "logs the person out and closes their open pages, in this browser alone", ctx do
+      %{browser: browser, token: token, topic: topic} = signed_in(ctx)
+      elsewhere = log_in_user(build_conn(), ctx.user)
+      assert signed_in?(browser)
+
+      conn = revoke(ctx, %{"token" => token, "token_type_hint" => "access_token"})
+      assert response(conn, 200) == ""
+      assert get_resp_header(conn, "cache-control") == ["no-store"]
+
+      assert_receive %Phoenix.Socket.Broadcast{event: "disconnect", topic: ^topic}
+      refute signed_in?(browser)
+      assert signed_in?(elsewhere)
+    end
+
+    test "answers a token that ends nothing the same", ctx do
+      %{browser: browser, token: token, topic: topic} = signed_in(ctx)
+      {other, key} = application_with_key_fixture()
+
+      for {ctx, token} <- [{%{ctx | application: other, key: key}, token}, {ctx, "another"}],
+          do: assert(ctx |> revoke(%{"token" => token}) |> response(200) == "")
+
+      refute_received %Phoenix.Socket.Broadcast{topic: ^topic}
+      assert signed_in?(browser)
+    end
+
+    test "refuses a request without a token that is text", ctx do
+      for params <- [%{}, %{"token" => ["a"]}, %{"token" => %{"a" => "b"}}] do
+        conn = revoke(ctx, params)
+        assert json_response(conn, 400) == %{"error" => "invalid_request"}
+        assert get_resp_header(conn, "cache-control") == ["no-store"]
+      end
+    end
+
+    @tag :capture_log
+    test "refuses a false proof, which ends nothing, and limits it with the token's", ctx do
+      %{browser: browser, token: token} = signed_in(ctx)
+      limit(:application_token_client)
+
+      false_proof =
+        ctx |> proof(%{"aud" => "https://other.example.com"}) |> Map.put("token", token)
+
+      conn = post(build_conn(), ~p"/oauth/revoke", false_proof)
+      assert json_response(conn, 401) == %{"error" => "invalid_client"}
+
+      for path <- [~p"/oauth/revoke", ~p"/oauth/token"] do
+        conn = post(build_conn(), path, false_proof)
+        assert json_response(conn, 429) == %{"error" => "temporarily_unavailable"}
+        assert [_seconds] = get_resp_header(conn, "retry-after")
+      end
+
+      assert signed_in?(browser)
+      # The client's bucket is empty now: a proven request is answered all the same.
+      assert ctx |> revoke(%{"token" => token}) |> response(200) == ""
+      refute signed_in?(browser)
     end
   end
 
