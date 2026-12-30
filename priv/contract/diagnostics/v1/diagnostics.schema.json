@@ -132,7 +132,7 @@
           "pattern": "^[a-z][a-z_]{0,39}$"
         },
         "workflow": {
-          "description": "The workflow of the harness that the run starts, such as hello: a lower-case letter, then lower-case letters, digits and hyphens, 1 to 55 characters in all; absent when the run starts no workflow.",
+          "description": "The workflow of the harness that the run starts, such as hello: a lower-case letter, then lower-case letters, digits and hyphens, 1 to 55 characters in all; absent when the run starts no workflow. A later session of the run can have another workflow.",
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]{0,54}$"
         },

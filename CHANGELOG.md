@@ -1653,7 +1653,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   below that sequence, at most 5,000 and 8 MiB, and `events_omitted`, the number of earlier
   ones. A value that is not a whole number from 1 to 9223372036854775807, and the parameter
   given twice, get `400` `invalid_request`. The diagnostics contract is vendored at
-  integrations `21da4e24`.
+  integrations `e1182f55`.
 <!-- feature: secrets -->
 - A diagnostics key lists the variables and secrets of an organisation, a workspace or a
   target at `GET /v1/variables?scope=example-org/example`, in a request signed with the
