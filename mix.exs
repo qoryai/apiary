@@ -50,7 +50,7 @@ defmodule Apiary.MixProject do
   defp deps do
     [
       {:bcrypt_elixir, "~> 3.0"},
-      {:phoenix, "~> 1.8.14"},
+      {:phoenix, "~> 1.8.18"},
       {:phoenix_ecto, "~> 4.5"},
       {:ecto_sql, "~> 3.13"},
       {:postgrex, ">= 0.0.0"},
@@ -59,7 +59,7 @@ defmodule Apiary.MixProject do
       {:oban, "~> 2.24"},
       {:phoenix_html, "~> 4.1"},
       {:phoenix_live_reload, "~> 1.2", only: :dev},
-      {:phoenix_live_view, "~> 1.2.0"},
+      {:phoenix_live_view, "~> 1.2.17"},
       # HTML parsed by the HTML5 algorithm (lexbor, a precompiled NIF): the pages of a
       # mockup version are checked as a browser reads them (Apiary.Artifacts.Mockup).
       {:lazy_html, ">= 0.1.0"},
@@ -70,7 +70,7 @@ defmodule Apiary.MixProject do
       # The component storybook at /dev/storybook (docs/ui.md), in development; in test
       # too, where every story is rendered. Never in a release.
       {:phoenix_storybook, "~> 1.5", only: [:dev, :test]},
-      {:jsv, "~> 0.23"},
+      {:jsv, "~> 0.29"},
       # YAML, read for harness documents only (Apiary.Harnesses.Reader): yamerl, the parser
       # under yaml_elixir, called directly, so that the reader refuses anchors and aliases
       # from the parser's tokens before any node is built, and refuses a repeated key.
@@ -78,7 +78,7 @@ defmodule Apiary.MixProject do
       # A ticket's Markdown, parsed, rendered and sanitised (Apiary.Sources.Body): GitHub
       # Flavored Markdown, and an allowlist sanitiser. A precompiled NIF, so no build
       # needs Rust.
-      {:mdex, "~> 0.14.1"},
+      {:mdex, "~> 0.15.0"},
       {:phoenix_live_dashboard, "~> 0.9.1"},
       {:esbuild, "~> 0.10", runtime: Mix.env() == :dev},
       {:tailwind, "~> 0.5", runtime: Mix.env() == :dev},

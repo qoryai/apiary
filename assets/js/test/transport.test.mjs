@@ -30,7 +30,7 @@ const load = async storage => {
   const socket = new Socket("/live", {longPollFallbackMs: 5, sessionStorage: storage})
   socket.transportConnect = () => {
     if (socket.transport === LongPoll) { opened.push("LongPoll"); socket.onConnOpen() }
-    else socket.conn = new WebSocket()
+    else new WebSocket()
   }
   socket.resetHeartbeat = () => {}
   socket.connect()

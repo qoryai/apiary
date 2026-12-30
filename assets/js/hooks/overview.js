@@ -1,135 +1,145 @@
-// The fourteen-day chart of the workspace overview. The server renders the SVG; this hook
-// owns what only the browser knows: the chart's width, which the server draws for; the one
-// tooltip for both plots, placed over the hovered or focused slot; the reading preference
-// of the table twin, kept in localStorage; Home and End between the slots; and, on a
-// coarse pointer, the first tap that opens the tooltip before the second follows the link.
+// The graphs of the workspace overview. The server draws them; this hook owns what only the
+// browser knows: the one tooltip, over the hovered or focused day or workflow; the arrow
+// keys, Home and End between the days of a graph; on a coarse pointer, the first tap that
+// opens the tooltip before the second follows the link; which workflows' names fit inside
+// their segments, and which fit behind the bar; and the choice of the table, which
+// localStorage keeps.
 //
-// The tooltip element is the hook's (`phx-update="ignore"`); everything else is patched
-// by LiveView and read here from data attributes.
+// The tooltip element is the hook's (`phx-update="ignore"`). A name's `hidden` is set again
+// after each patch, which brings back the server's.
 
 const KEY = "qory:overview:table"
+const MARK = "[data-tip]"
 const coarse = () => window.matchMedia("(pointer: coarse)").matches
 
-export const DaysChart = {
-  mounted() {
-    this.tip = this.el.querySelector(".q-chart-tt")
-    this.expanded = null
-    this.onOver = e => this.show(e.target.closest("a[data-day]"))
-    this.onOut = e => {
-      const slot = e.target.closest("a[data-day]")
-      if (slot && !slot.contains(e.relatedTarget)) this.hide(slot)
-    }
-    this.onFocus = e => this.show(e.target.closest("a[data-day]"))
-    this.onBlur = e => this.hide(e.target.closest("a[data-day]"))
-    this.onKey = e => {
-      if (e.key !== "Home" && e.key !== "End") return
-      const slots = [...this.el.querySelectorAll("a[data-day]")]
-      if (!slots.includes(document.activeElement)) return
-      e.preventDefault()
-      slots[e.key === "Home" ? 0 : slots.length - 1].focus()
-    }
-    this.onClick = e => {
-      const slot = e.target.closest("a[data-day]")
-      if (!slot || !coarse()) return
-      // The first tap reads the numbers; the second follows.
-      if (this.expanded !== slot) {
-        e.preventDefault()
-        e.stopPropagation()
-        this.show(slot)
-      }
-    }
-    this.el.addEventListener("mouseover", this.onOver)
-    this.el.addEventListener("mouseout", this.onOut)
-    this.el.addEventListener("focusin", this.onFocus)
-    this.el.addEventListener("focusout", this.onBlur)
-    this.el.addEventListener("keydown", this.onKey)
-    this.el.addEventListener("click", this.onClick, true)
+// The index a key leads to from day `at` of `count`, or null for a key that leads nowhere.
+export const dayFor = (key, at, count) => {
+  const to = {ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: count - 1}[key]
+  return to === undefined ? null : Math.min(Math.max(to, 0), count - 1)
+}
 
-    // The reading preference wins over the server's default, once, at mount.
+// How many of the names, of these widths with a gap between them, fit into `room` px.
+export const fitting = (widths, room, gap) => {
+  let used = 0, count = 0
+  for (const width of widths) {
+    used += width + (count ? gap : 0)
+    if (used > room) break
+    count++
+  }
+  return count
+}
+
+export const OverviewGraphs = {
+  mounted() {
+    this.tip = this.el.querySelector("#overview-tip")
+    this.on = null
+    const mark = e => e.target.closest(MARK)
+    const leave = e => {
+      const at = mark(e)
+      if (at && !at.contains(e.relatedTarget)) this.hide()
+    }
+    this.el.addEventListener("mouseover", e => this.show(mark(e)))
+    this.el.addEventListener("focusin", e => this.show(mark(e)))
+    this.el.addEventListener("mouseout", leave)
+    this.el.addEventListener("focusout", leave)
+    this.el.addEventListener("keydown", e => {
+      if (e.key === "Escape") return this.hide()
+      const day = e.target.closest(".q-vit-day")
+      if (!day) return
+      const days = [...day.parentElement.children]
+      const to = dayFor(e.key, days.indexOf(day), days.length)
+      if (to === null) return
+      e.preventDefault()
+      days[to].focus()
+    })
+    // A tap focuses what it hits before it clicks, so the click asks what was open when the
+    // finger came down.
+    this.el.addEventListener("pointerdown", () => { this.before = this.on }, true)
+    this.el.addEventListener("click", e => {
+      const at = mark(e)
+      if (!at || !coarse() || e.detail === 0 || this.before === at) return
+      e.preventDefault()
+      e.stopPropagation()
+      this.show(at)
+    }, true)
+
+    // The choice wins over the server's default, once, at mount.
     let stored = null
     try { stored = localStorage.getItem(KEY) } catch (_e) {}
-    if (stored !== null && stored !== this.el.dataset.table) {
-      this.pushEvent("chart_table", {on: stored === "1"})
-    }
+    if (stored === "true" && this.el.dataset.table !== "true") this.pushEvent("table", {on: true})
 
-    // The server draws for the width the chart has, so its words are never scaled; it is
-    // told again when the width moves by 10 px or more.
-    this.measure = () => {
-      const width = Math.floor(this.el.clientWidth)
-      if (width > 0 && Math.abs(width - Number(this.el.dataset.width || 0)) >= 10) {
-        this.pushEvent("chart_size", {width})
-      }
-    }
-    this.onResize = () => {
-      clearTimeout(this.resizeTimer)
-      this.resizeTimer = setTimeout(this.measure, 150)
-    }
-    window.addEventListener("resize", this.onResize)
-    this.measure()
+    this.sized = new ResizeObserver(() => this.fit())
+    this.sized.observe(this.el)
+    document.fonts.ready.then(() => this.fit())
   },
 
   updated() {
     try { localStorage.setItem(KEY, this.el.dataset.table) } catch (_e) {}
-    this.measure()
-    // The slot that held the tooltip may have been drawn anew.
-    if (this.expanded && !this.expanded.isConnected) this.hide(this.expanded)
+    if (this.on?.isConnected) this.on.setAttribute("data-on", "")
+    else this.hide()
+    this.fit()
   },
 
-  destroyed() {
-    clearTimeout(this.resizeTimer)
-    window.removeEventListener("resize", this.onResize)
-    this.el.removeEventListener("mouseover", this.onOver)
-    this.el.removeEventListener("mouseout", this.onOut)
-    this.el.removeEventListener("focusin", this.onFocus)
-    this.el.removeEventListener("focusout", this.onBlur)
-    this.el.removeEventListener("keydown", this.onKey)
-    this.el.removeEventListener("click", this.onClick, true)
-  },
+  destroyed() { this.sized.disconnect() },
 
-  show(slot) {
-    if (!slot || !this.tip) return
-    if (this.expanded && this.expanded !== slot) this.hide(this.expanded)
-    this.expanded = slot
-    slot.setAttribute("data-on", "")
-    const {label, runs, den} = slot.dataset
-    this.tip.replaceChildren()
-    const b = document.createElement("b")
-    b.textContent = label
-    const line = (text, cls) => {
-      const s = document.createElement("span")
-      const i = document.createElement("i")
-      if (cls) i.className = cls
-      s.append(i, document.createTextNode(text))
-      return s
+  // Each workflow's name once: inside its segment where it fits, else behind the bar, or
+  // under a bar that leaves no room behind it, as many as fit.
+  fit() {
+    const phone = this.el.clientWidth <= 560
+    for (const line of this.el.querySelectorAll(".q-wk-line")) {
+      const tail = line.querySelector(".q-wk-tail")
+      if (!tail) continue
+      const names = [...tail.children]
+      const left = [...line.querySelectorAll(".q-wk-seg")].map((seg, i) => {
+        const words = seg.firstElementChild
+        words.hidden = false
+        words.hidden = words.offsetWidth + 15 > seg.offsetWidth
+        names[i].hidden = !words.hidden
+        return words.hidden ? names[i] : null
+      }).filter(Boolean)
+      line.removeAttribute("data-below")
+      const widths = left.map(name => name.offsetWidth)
+      const bar = line.querySelector(".q-wk-bar"), sum = line.querySelector(".q-wk-sum")
+      const behind = line.clientWidth - (bar ? bar.offsetWidth + 10 : 0) - sum.offsetWidth - 18
+      const below = !phone && left.length > 0 && behind < widths[0]
+      line.toggleAttribute("data-below", below)
+      // On a phone the names have two lines of their own.
+      const room = phone ? line.clientWidth * 2 - 40 : below ? line.clientWidth : behind
+      const shown = fitting(widths, room, 14)
+      left.forEach((name, i) => { name.hidden = i >= shown })
     }
-    this.tip.append(b, line(runs), line(den, "q-den"))
+  },
+
+  show(at) {
+    if (!at || at === this.on) return
+    this.hide()
+    this.on = at
+    at.setAttribute("data-on", "")
+    const [name, lines] = JSON.parse(at.dataset.tip)
+    const head = document.createElement("b")
+    head.textContent = name
+    this.tip.replaceChildren(head, ...lines.map(([text, colour]) => {
+      const line = document.createElement("span")
+      if (colour) {
+        const key = document.createElement("i")
+        key.className = `q-fill-${colour}`
+        line.append(key)
+      }
+      line.append(text)
+      return line
+    }))
     this.tip.classList.add("q-on")
-    const at = slot.getBoundingClientRect()
     const box = this.el.getBoundingClientRect()
+    const mark = (at.querySelector(".q-vit-col") || at).getBoundingClientRect()
     const width = this.tip.offsetWidth
-    const left = Math.min(Math.max(0, at.left - box.left + at.width / 2 - width / 2), box.width - width)
+    const left = Math.min(Math.max(0, mark.left - box.left + mark.width / 2 - width / 2), box.width - width)
     this.tip.style.left = `${Math.round(left)}px`
-    // The card clips what crosses its edge, so the tooltip starts 4 px inside its top at
-    // most: over the card's band, above the tallest column.
-    const card = this.el.closest(".q-blk")?.getBoundingClientRect()
-    const min = card ? card.top - box.top + 4 : 0
-    const top = Math.max(min, at.top - box.top - this.tip.offsetHeight - 6)
-    this.tip.style.top = `${Math.round(top)}px`
+    this.tip.style.top = `${Math.round(mark.top - box.top - this.tip.offsetHeight - 6)}px`
   },
 
-  hide(slot) {
-    if (slot) slot.removeAttribute("data-on")
-    if (this.expanded === slot || !slot) this.expanded = null
-    if (this.tip && !this.expanded) this.tip.classList.remove("q-on")
-  },
-}
-
-// The page: after an act removed the control that had focus (an allow), focus
-// moves where the server says ("overview:focus" with the element's id), never to the body.
-export const OverviewPage = {
-  mounted() {
-    this.handleEvent("overview:focus", ({id}) => {
-      requestAnimationFrame(() => document.getElementById(id)?.focus({preventScroll: false}))
-    })
+  hide() {
+    if (this.on) this.on.removeAttribute("data-on")
+    this.on = null
+    this.tip.classList.remove("q-on")
   },
 }

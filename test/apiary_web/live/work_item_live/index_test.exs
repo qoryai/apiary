@@ -209,7 +209,7 @@ defmodule ApiaryWeb.WorkItemLive.IndexTest do
       end
 
       assert words(view, "#work-items-views") ==
-               "Open 7 Waiting on you 1 Closed 0"
+               "Open 7 Waiting on you 3 Closed 0"
 
       assert Enum.sort(rows(view, "#work-items-explore")) ==
                Enum.sort(ids([ctx.queued, ctx.running, ctx.questions, ctx.used_up]))
@@ -378,36 +378,37 @@ defmodule ApiaryWeb.WorkItemLive.IndexTest do
       theirs = at!(scope, :confirm, owner_id: member.id)
       questions = at!(scope, :questions)
       shape = at!(scope, :shape)
+      :ok = Apiary.StagesFixtures.update_work_item!(questions.id, updated_at: base)
 
       %{older: older, newer: newer, theirs: theirs, questions: questions, shape: shape}
     end
 
-    test "holds the reader's work items that wait at Confirm, oldest first, with its note",
+    test "holds the work items that wait for the reader, oldest first, with its note",
          ctx do
       {:ok, view, _html} = live(ctx.conn, page(ctx.scope))
       view |> element("#work-items-views-you") |> render_click()
       assert patched(view) == %{"view" => "you"}
 
-      assert rows(view) == ids([ctx.older, ctx.newer])
+      assert rows(view) == ids([ctx.older, ctx.newer, ctx.questions])
 
       assert words(view, "#work-items-note") ==
-               "Work items that wait for you to approve the proposal. Oldest first."
+               "Oldest first."
 
-      for other <- [ctx.theirs, ctx.questions, ctx.shape],
+      for other <- [ctx.theirs, ctx.shape],
           do: refute(has_element?(view, row(other)))
     end
 
     test "the sidebar counts the same beside Work items", ctx do
       {:ok, view, _html} = live(ctx.conn, page(ctx.scope))
 
-      assert words(view, "#nav-work_items .q-nav-count") == "2"
+      assert words(view, "#nav-work_items .q-nav-count") == "3"
 
       assert has_element?(
                view,
-               ~s(#nav-work_items .q-nav-count[title="Work items: 2 wait for you"])
+               ~s(#nav-work_items .q-nav-count[title="Work items: 3 wait for you"])
              )
 
-      assert ApiaryWeb.UserAuth.nav_counts(ctx.scope).waiting_on == 2
+      assert ApiaryWeb.UserAuth.nav_counts(ctx.scope).waiting_on == 3
     end
   end
 

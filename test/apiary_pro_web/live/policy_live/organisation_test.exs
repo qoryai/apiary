@@ -525,7 +525,7 @@ defmodule ApiaryProWeb.PolicyLive.OrganisationTest do
             "/rules/new?" <>
               URI.encode_query(%{
                 host: "paste.example",
-                back: "/#{ctx.organisation.slug}/#{ctx.main.slug}"
+                back: back
               })
           )
         )
@@ -549,7 +549,7 @@ defmodule ApiaryProWeb.PolicyLive.OrganisationTest do
              ]
 
       view |> element("#policy-rule-save-cancel") |> render_click()
-      assert has_element?(view, "#policy-back", "Back to Main › Overview")
+      assert has_element?(view, "#policy-back", "Back to Main › Network access")
 
       # An admin is sent back to the list, told why, with the way back.
       view =
@@ -634,6 +634,7 @@ defmodule ApiaryProWeb.PolicyLive.OrganisationTest do
             "https://evil.example/",
             "//evil.example/x",
             "/other-org/main/network",
+            "/#{ctx.organisation.slug}/main",
             "/#{ctx.organisation.slug}/main/settings",
             "/#{ctx.organisation.slug}/main/targets/#{github.public_id}",
             "/#{ctx.organisation.slug}/main/targets/#{github.public_id}/policy"

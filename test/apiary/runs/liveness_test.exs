@@ -11,6 +11,9 @@ defmodule Apiary.Runs.LivenessTest do
 
   defp ago(seconds), do: DateTime.add(@now, -seconds, :second)
 
+  # The ids of the workspace's runs that are lost.
+  defp lost(scope), do: for(%Run{state: "lost", id: id} <- Runs.recent_runs(scope), do: id)
+
   defp state(%Run{id: id}), do: Repo.get!(Run, id).state
 
   setup do
@@ -216,14 +219,12 @@ defmodule Apiary.Runs.LivenessTest do
            scope: scope
          } do
       run = lost_in_an_outage(scope)
-      since = ago(7 * 86_400)
-      assert [%Run{id: id}] = Runs.lost_since(scope, since)
-      assert id == run.id
+      assert lost(scope) == [run.id]
 
       for replayed <- replay(run) do
         assert %Run{state: "lost", lost_at: lost_at, clock_offset_ms: 1000} = replayed
         assert lost_at == ago(3300)
-        assert Enum.map(Runs.lost_since(scope, since), & &1.id) == [run.id]
+        assert lost(scope) == [run.id]
         assert Runs.count_alive(scope) == 0
         assert Liveness.check(@now) == []
       end
@@ -243,7 +244,7 @@ defmodule Apiary.Runs.LivenessTest do
       # Lost from the exit's time, and final: a heartbeat after it revives nothing.
       lost_at = ago(600)
       assert %Run{state: "lost", reason: "gateway_lost", lost_at: ^lost_at} = project!(run)
-      assert Enum.map(Runs.lost_since(scope, since), & &1.id) == [run.id]
+      assert lost(scope) == [run.id]
 
       heartbeat(run, 104, ago(5), @now)
       assert %Run{state: "lost", lost_at: ^lost_at} = project!(run)

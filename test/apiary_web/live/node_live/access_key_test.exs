@@ -276,6 +276,81 @@ defmodule ApiaryWeb.NodeLive.AccessKeyTest do
     end
   end
 
+  describe "a key unused for 30 days" do
+    # The key arrived, and was last used where `used` says so, that many days ago.
+    defp long_ago(%AccessKey{id: id}, days, used \\ nil) do
+      at = &DateTime.add(DateTime.utc_now(), -&1, :day)
+
+      Repo.update_all(from(k in AccessKey, where: k.id == ^id),
+        set: [inserted_at: at.(days), received_at: at.(days), last_used_at: used && at.(used)]
+      )
+    end
+
+    test "says so beside its state, whether it was used or not", %{conn: conn, scope: scope} do
+      node = node_fixture(scope, name: "build-01")
+      %{access_key: never} = node_key_fixture(scope, node, label: "old-runner")
+      %{access_key: used} = node_key_fixture(scope, node, label: "build-02")
+      long_ago(never, 34)
+      long_ago(used, 60, 45)
+      # A key a command brought is weighed too, from when it arrived.
+      other = node_fixture(scope)
+      %{access_key: enrolled} = enrolled_key_fixture(scope, other)
+      long_ago(enrolled, 40)
+
+      {:ok, lv, _html} = live(conn, tab_path(scope, node))
+      assert has_element?(lv, "#key-#{never.key_id}-idle", "Never used in 34 days")
+      assert has_element?(lv, "#key-#{used.key_id}-idle", "Not seen for 45 days")
+      assert has_element?(lv, "#key-#{never.key_id}-revoke")
+
+      {:ok, lv, _html} = live(conn, tab_path(scope, other))
+      assert has_element?(lv, "#key-#{enrolled.key_id}-idle", "Never used in 40 days")
+    end
+
+    test "a key used since, one unused for less, and a revoked one say nothing", %{
+      conn: conn,
+      scope: scope
+    } do
+      node = node_fixture(scope)
+      %{access_key: revoked} = node_key_fixture(scope, node)
+      long_ago(revoked, 90)
+      {:ok, _} = AccessKeys.revoke_access_key(scope, revoked)
+      %{access_key: used} = node_key_fixture(scope, node)
+      long_ago(used, 90, 1)
+      %{access_key: recent} = node_key_fixture(scope, node)
+      long_ago(recent, 29)
+
+      {:ok, lv, _html} = live(conn, tab_path(scope, node))
+
+      for key <- [revoked, used, recent] do
+        assert has_element?(lv, "#key-#{key.key_id}-state")
+        refute has_element?(lv, "#key-#{key.key_id}-idle")
+      end
+    end
+
+    test "a member, who may not revoke it, reads nothing of it", %{scope: scope} do
+      node = node_fixture(scope)
+      %{access_key: key} = node_key_fixture(scope, node)
+      long_ago(key, 34)
+
+      {:ok, lv, _html} = live(member_conn(scope), tab_path(scope, node))
+      assert has_element?(lv, "#key-#{key.key_id}-state", "Active")
+      refute has_element?(lv, "#key-#{key.key_id}-idle")
+    end
+
+    test "another workspace's key is not on the tab", %{conn: conn, scope: scope} do
+      node = node_fixture(scope)
+      %{access_key: key} = node_key_fixture(scope, node)
+      other = %{scope | workspace: workspace_fixture(scope.organisation)}
+      %{access_key: idle} = node_key_fixture(other, node_fixture(other))
+      long_ago(idle, 34)
+
+      {:ok, lv, html} = live(conn, tab_path(scope, node))
+      assert has_element?(lv, "#key-#{key.key_id}")
+      refute html =~ idle.key_id
+      refute html =~ "Never used in"
+    end
+  end
+
   describe "a key's acts, each confirmed in place" do
     test "a key is never approved or rejected: those addresses are not found", %{
       conn: conn,

@@ -397,7 +397,7 @@ defmodule ApiaryWeb.WorkItemListComponents do
   def view_note(%{view: :you} = assigns) do
     ~H"""
     <p id="work-items-note" class="q-views-note q-wl-note">
-      {gettext("Work items that wait for you to approve the proposal. Oldest first.")}
+      {gettext("Oldest first.")}
     </p>
     """
   end

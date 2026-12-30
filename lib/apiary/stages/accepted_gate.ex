@@ -73,21 +73,44 @@ defmodule Apiary.Stages.AcceptedGate do
   and the change requests that count there, `[]` at any other gate.
 
   A person passes it where `at?/2` is false, where no change request counts, and where no
-  change request that is not accepted can be reported accepted (`unreported?/2`).
+  change request that is not accepted can be reported accepted: its adapter reports none
+  (`reporting/2`), or its system never had it (`never_sent/1`).
   """
   @spec read(WorkItem.t(), Processes.Version.t(), map) :: {passes, [ChangeRequest.t()]}
-  def read(%WorkItem{} = work_item, version, stage) do
-    rows = if at?(version, stage), do: counted(work_item), else: []
-    {passes(work_item, rows, Enum.reject(rows, &(&1.state == :accepted))), rows}
+  def read(%WorkItem{id: id} = work_item, version, stage) do
+    if at?(version, stage), do: read_all([work_item])[id], else: {:person, []}
   end
 
-  defp passes(_work_item, [], []), do: :person
-  defp passes(_work_item, _rows, []), do: :accepted
+  @doc """
+  read_all/1 is `read/3` of each of `work_items`, work items of one organisation at a gate
+  that `at?/2` is true of, by the work item's id: the same few reads for any number.
+  """
+  @spec read_all([WorkItem.t()]) :: %{Ecto.UUID.t() => {passes, [ChangeRequest.t()]}}
+  def read_all([]), do: %{}
 
-  defp passes(work_item, _rows, left) do
-    reporting = reporting(work_item, left)
-    if Enum.all?(left, &unreported?(&1, reporting)), do: :person, else: :waiting
+  def read_all([%WorkItem{organisation_id: organisation_id} | _rest] = work_items) do
+    counted = counted(work_items)
+    left = for {_id, rows} <- counted, row <- left(rows), uniq: true, do: row
+    reporting = reporting(organisation_id, left)
+    never_sent = never_sent(left)
+
+    Map.new(work_items, fn %WorkItem{id: id} ->
+      rows = counted[id]
+      open? = &(MapSet.member?(reporting, &1.adapter_id) and &1.id not in never_sent)
+
+      passes =
+        cond do
+          rows == [] -> :person
+          left(rows) == [] -> :accepted
+          Enum.any?(left(rows), open?) -> :waiting
+          true -> :person
+        end
+
+      {id, {passes, rows}}
+    end)
   end
+
+  defp left(rows), do: Enum.reject(rows, &(&1.state == :accepted))
 
   @doc """
   groups/2 is each of `rows`, change requests of `work_item`, that has a `url`, as the
@@ -109,37 +132,46 @@ defmodule Apiary.Stages.AcceptedGate do
     )
   end
 
-  # The newest first, as Details lists them.
-  defp counted(%WorkItem{id: id, take_in: take_in} = work_item) do
+  # The change requests that count for each of `work_items`, by the work item's id, the
+  # newest first, as Details lists them.
+  defp counted(work_items) do
+    ids = Enum.map(work_items, & &1.id)
+    sources = for %{source_change_request_id: id} when is_binary(id) <- work_items, do: id
+
     sent =
       from c in ChangeRequest,
+        join: w in WorkItem,
+        on: w.id == c.work_item_id,
         join: v in Version,
         on: v.change_request_id == c.id,
         join: d in DispatchRun,
         on: d.id == v.run_id,
-        where: c.work_item_id == ^id and d.work_item_id == ^id and d.take_in == ^take_in,
+        where: w.id in ^ids and d.work_item_id == w.id and d.take_in == w.take_in,
         distinct: [v.artifact_id, c.adapter_id, c.collection],
         order_by: [asc: v.artifact_id, asc: c.adapter_id, asc: c.collection, desc: v.number],
         select: %{id: c.id}
 
-    source = List.wrap(work_item.source_change_request_id)
+    rows =
+      Repo.all(
+        from c in ChangeRequest,
+          left_join: s in subquery(from s in subquery(sent), distinct: true, select: %{id: s.id}),
+          on: s.id == c.id,
+          where: not is_nil(s.id) or c.id in ^sources,
+          order_by: [desc: c.opened_at, desc: c.id],
+          select: {c, not is_nil(s.id)}
+      )
 
-    Repo.all(
-      from c in ChangeRequest,
-        where: c.id in subquery(from s in subquery(sent), select: s.id) or c.id in ^source,
-        order_by: [desc: c.opened_at, desc: c.id]
-    )
+    Map.new(work_items, fn %{id: id, source_change_request_id: source} ->
+      {id,
+       for({row, sent?} <- rows, (sent? and row.work_item_id == id) or row.id == source, do: row)}
+    end)
   end
 
-  # Whether no event can say that `row` is accepted: its adapter is not among `reporting`
-  # (`reporting/1`), or its send failed for good, so its system never had it.
-  defp unreported?(row, reporting),
-    do: not MapSet.member?(reporting, row.adapter_id) or never_sent?(row)
-
-  # The adapters of `rows` whose events of the kind count for the work item: in use, with
-  # the kind declared, and with a connected connection of the work item's organisation,
-  # which is in use, as `Apiary.Facts` asks for each event.
-  defp reporting(%WorkItem{organisation_id: organisation_id}, rows) do
+  # The adapters of `rows` whose events of the kind count for the organisation: in use, with
+  # the kind declared, and with a connected connection of the organisation, which is in use,
+  # as `Apiary.Facts` asks for each event. No event can say that a change request of any
+  # other adapter is accepted.
+  defp reporting(organisation_id, rows) do
     ids = for %{adapter_id: id} when is_binary(id) <- rows, uniq: true, do: id
 
     adapters =
@@ -157,11 +189,21 @@ defmodule Apiary.Stages.AcceptedGate do
         do: id
   end
 
-  defp never_sent?(%ChangeRequest{url: nil, external_ref: nil, id: id}) do
-    now = DateTime.utc_now()
-    versions = Repo.all(from v in Version, where: v.change_request_id == ^id)
-    versions != [] and Enum.all?(versions, &(Delivery.standing(&1, now) == :not_delivered))
-  end
+  # The ids of those of `rows` whose send failed for good, so their system never had them.
+  defp never_sent(rows) do
+    case for(%{url: nil, external_ref: nil, id: id} <- rows, do: id) do
+      [] ->
+        []
 
-  defp never_sent?(_row), do: false
+      ids ->
+        now = DateTime.utc_now()
+
+        for {id, versions} <-
+              from(v in Version, where: v.change_request_id in ^ids)
+              |> Repo.all()
+              |> Enum.group_by(& &1.change_request_id),
+            Enum.all?(versions, &(Delivery.standing(&1, now) == :not_delivered)),
+            do: id
+    end
+  end
 end
