@@ -4767,6 +4767,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Fixed
 
 <!-- feature: factory, workflow_model -->
+- When a new version of the process is saved while a run of a process beside a stage, such
+  as Fix failed checks, is queued, that run stays queued and the stage goes on as it was.
+  The run starts under the new version. It ends only where that version no longer has its
+  process or the work item's stage. Before, it ended, and the stage ran a second time beside
+  its run.
 - When Resolve conflicts, Fix failed checks or another process beside a stage stops, the
   stage keeps its gate or its question. While the cause is open and no run of the stage
   works, the work item's page shows why the process stopped in place of them, or "Paused: a
