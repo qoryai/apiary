@@ -154,6 +154,30 @@ defmodule QoryUI.FrameTest do
     end
   end
 
+  test "the line under the account's address is the package's, the application's, or none" do
+    assigns = %{}
+
+    assert rendered_to_string(~H|<.account_menu email="a@example.com" log_out="/out" />|) =~
+             "Your personal account"
+
+    assert rendered_to_string(
+             ~H|<.account_menu email="a@example.com" note="Editor" log_out="/out" />|
+           ) =~ "Editor"
+
+    refute rendered_to_string(
+             ~H|<.account_menu email="a@example.com" note={nil} log_out="/out" />|
+           ) =~ "user-menu-account"
+  end
+
+  test "a product without a menu is its mark and its name" do
+    assigns = %{}
+    html = rendered_to_string(~H|<.brand_menu name="Example" direction="up" />|)
+
+    assert html =~ "Example"
+    refute html =~ "<button"
+    refute html =~ "q-brand-chev"
+  end
+
   test "the account menu has the links it is given around the theme, then Log out" do
     assigns = %{
       links: [%{key: :settings, label: "Settings", icon: "hero-user-circle", href: "/settings"}],

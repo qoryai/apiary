@@ -499,8 +499,8 @@ defmodule QoryUI.Frame do
         <li role="presentation">
           <div class="grid cursor-default grid-flow-row gap-0 px-2 pb-2 pt-1.5 hover:bg-transparent">
             <span class="truncate font-medium" title={@email}>{@email}</span>
-            <span id="user-menu-account" class="truncate text-xs/4 text-faint">
-              {gettext("Your personal account")}
+            <span :if={@note} id="user-menu-account" class="truncate text-xs/4 text-faint">
+              {@note}
             </span>
           </div>
         </li>
@@ -568,8 +568,8 @@ defmodule QoryUI.Frame do
   @doc """
   The product's menu, on the brand: the mark and the product's name (`name`), cut with an
   ellipsis where it is too long and whole on hover. It opens downward from the bar, or
-  upward from the foot of a column. It holds what is about the product, not about the
-  person.
+  upward from the foot of the side menu. It holds what is about the product, not about the
+  person. Without entries it is the mark and the name, and nothing opens.
 
       <QoryUI.Frame.brand_menu name="Example">
         <:item id="brand-menu-docs" href="/docs" icon="hero-book-open">Docs</:item>
@@ -651,3 +651,20 @@ defmodule QoryUI.Frame do
     """
   end
 end
+  attr :note, :string,
+    doc: "the line under the address, by default \"Your personal account\"; `nil` for none"
+
+    assigns = assign_new(assigns, :note, fn -> gettext("Your personal account") end)
+
+  def brand_menu(%{item: []} = assigns) do
+    ~H"""
+    <div id="brand-menu" class="q-brand">
+      <span class="q-brand-btn" title={@name}>
+        <.logo_mark class="size-[18px]" />
+        <span class="q-brand-name" aria-hidden="true">{@name}</span>
+        <span class="sr-only">{@name}</span>
+      </span>
+    </div>
+    """
+  end
+
