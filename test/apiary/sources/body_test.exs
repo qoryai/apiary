@@ -105,6 +105,13 @@ defmodule Apiary.Sources.BodyTest do
       assert doc |> LazyHTML.query("p > code") |> LazyHTML.text() == "mix test"
     end
 
+    test "braces that touch inline code stay in the text" do
+      body = "`http_requests_total`{job=\"api\"} rises, `a`{:elixir} and `b`{#id .c}"
+
+      assert words(doc(body)) ==
+               "http_requests_total{job=\"api\"} rises, a{:elixir} and b{#id .c}"
+    end
+
     test "lists, numbered from where they start, and a block quote" do
       doc = doc("- one\n- two\n\n3. three\n4. four\n\n> quoted\n> words")
 

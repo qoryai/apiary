@@ -72,7 +72,14 @@ defmodule Apiary.Sources.Body do
   @max_depth 128
 
   @parse_options [
-    extension: [table: true, strikethrough: true, autolink: true, tasklist: true],
+    # `inline_code_attributes` would drop a `{…}` that touches inline code.
+    extension: [
+      table: true,
+      strikethrough: true,
+      autolink: true,
+      tasklist: true,
+      inline_code_attributes: false
+    ],
     render: [unsafe: false],
     syntax_highlight: nil
   ]
