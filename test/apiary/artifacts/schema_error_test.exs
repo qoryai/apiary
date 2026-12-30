@@ -28,6 +28,15 @@ defmodule Apiary.Artifacts.SchemaErrorTest do
              %{path: "#", error: "property 'gaps' is required"}
   end
 
+  test "names the first of several items refused" do
+    for {schema, message} <- [
+          {%{"items" => false}, "items are not allowed but found item at index 0"},
+          {%{"prefixItems" => [%{}, false, false]}, "item at index 1 is not allowed"}
+        ] do
+      assert first([1, 2, 3], schema) == %{path: "#", error: message}
+    end
+  end
+
   test "with unwrap, is the first error inside a failed allOf" do
     schema = %{
       "allOf" => [

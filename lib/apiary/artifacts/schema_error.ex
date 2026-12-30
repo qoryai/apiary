@@ -5,14 +5,14 @@ defmodule Apiary.Artifacts.SchemaError do
   # type string").
   #
   # "First" is in one order for one file and one schema: JSV's errors sorted by their
-  # data path, segment by segment, then by keyword, the ties in JSV's order. An error
-  # that only points at a deeper one, such as "property 'gaps' did not conform to the
-  # property schema", is passed over while a deeper error exists. An `if` error is the
-  # errors of its failed `then` or `else` schema, each with its path, so "value validated
-  # 'if' but not 'then'" is replaced by a message such as "property 'fix' is not
-  # allowed"; an `if` error with none keeps its message. An `if` inside an `allOf` is
-  # read so only with `unwrap: true`, or with `unwrap: :conditions` where every failed
-  # schema of the `allOf` is an `if`. Outside an `allOf` are the two checks in
+  # data path, segment by segment, then by keyword, then by the refused item or property,
+  # the ties in JSV's order. An error that only points at a deeper one, such as "property
+  # 'gaps' did not conform to the property schema", is passed over while a deeper error
+  # exists. An `if` error is the errors of its failed `then` or `else` schema, each with
+  # its path, so "value validated 'if' but not 'then'" is replaced by a message such as
+  # "property 'fix' is not allowed"; an `if` error with none keeps its message. An `if`
+  # inside an `allOf` is read so only with `unwrap: true`, or with `unwrap: :conditions`
+  # where every failed schema of the `allOf` is an `if`. Outside an `allOf` are the two checks in
   # `questions.schema.json` that an answer with option null has a note. The checks of a
   # verdict (`verdict.schema.json`), at the top level and on a point, the checks on a
   # question in `questions.schema.json` (its answer, its decision, and an output in
@@ -61,7 +61,7 @@ defmodule Apiary.Artifacts.SchemaError do
     sorted =
       Enum.sort_by(
         errors,
-        &{Enum.reverse(&1.data_path), Keyword.get(&1.args, :keyword, &1.kind)}
+        &{Enum.reverse(&1.data_path), Keyword.get(&1.args, :keyword, &1.kind), &1.args[:key]}
       )
 
     {error, message} =
