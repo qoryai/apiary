@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qory.dev/contracts/diagnostics/v1/events.schema.json",
+  "title": "Earlier events of a run",
+  "description": "The events of one run below a sequence, one page at a time. It is the body of the 200 answer to GET /v1/runs/<run id>/diagnostics?events_before=<sequence>, application/json, a request signed with a diagnostics key, as the request without the parameter is (diagnostics.schema.json). events_before: a sequence, decimal digits from 1 with no leading zero, at most 9223372036854775807, given at most once. The answer has the latest events of the run whose sequence is below events_before. It is at most 8 MiB as UTF-8, 8388608 bytes, and has at most 5000 events. An events_before that is given twice, is empty or is outside its rule is refused with 400 invalid_request and the body of runs-refusal.schema.json, whose parameter is events_before. To read every event of a run, start with the run diagnostics. While events_omitted is above 0, send the request with events_before set to the sequence of the first event of the last answer. Stop when an answer has no event below the events_before of its request: a Qory Apiary that does not define the parameter returns the run diagnostics again. The events contain the text as Qory Apiary stored it, unfiltered, as in the run diagnostics, so a secret that the run printed appears in them as printed; leaked_secrets of the run diagnostics lists the secrets that Qory Apiary found in them. Version 1 changes only by adding members. As for the run diagnostics, a reader ignores a member this schema does not define, and no object in this schema sets additionalProperties to false.",
+  "type": "object",
+  "required": [
+    "version",
+    "events",
+    "events_omitted"
+  ],
+  "properties": {
+    "version": {
+      "$ref": "diagnostics.schema.json#/properties/version"
+    },
+    "events": {
+      "description": "The latest events of the run below events_before, at most 5000, in the order of their sequence. Empty when the run has no event below events_before, and when the retention of Qory Apiary removed the run's events.",
+      "$ref": "diagnostics.schema.json#/properties/events"
+    },
+    "events_omitted": {
+      "description": "The number of the run's events that are earlier than those in events and left out; 0 when no earlier event is left, and when the retention of Qory Apiary removed the run's events.",
+      "$ref": "diagnostics.schema.json#/properties/events_omitted"
+    }
+  }
+}
