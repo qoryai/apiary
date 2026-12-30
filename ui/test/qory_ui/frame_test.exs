@@ -154,6 +154,160 @@ defmodule QoryUI.FrameTest do
     end
   end
 
+  # A link of the side menu, from its id to its end.
+  defp entry(html, key),
+    do: ~r/<a[^>]*id="nav-#{key}".*?<\/a>/s |> Regex.run(html) |> hd()
+
+  defp menu_html(groups, foot \\ [], shortcut \\ nil) do
+    assigns = %{groups: groups, foot: foot, shortcut: shortcut}
+
+    rendered_to_string(~H"""
+    <.side_menu label="Example" groups={@groups} foot={@foot} shortcut={@shortcut}>
+      <:head>HEAD</:head>
+      <:above>ABOVE</:above>
+      <:below>BELOW</:below>
+      <:brand>BRAND</:brand>
+      <:under>UNDER</:under>
+    </.side_menu>
+    """)
+  end
+
+  @home %{key: "home", label: "Home", icon: "hero-home", navigate: "/acme"}
+  @people %{
+    key: "people",
+    label: "People",
+    icon: "hero-users",
+    navigate: "/acme/members",
+    pages: [
+      %{key: "members", label: "Members", navigate: "/acme/members", current: true},
+      %{key: "invitations", label: "Invitations", navigate: "/acme/invitations"}
+    ]
+  }
+
+  describe "side_menu/1" do
+    test "a group is named by its label, its heading, or its first entry" do
+      html =
+        menu_html([
+          %{key: :a, items: [@home]},
+          %{key: :b, items: [@home], heading: "Work"},
+          %{key: :c, items: [@home], heading: "Work", label: "Main"}
+        ])
+
+      assert html =~ ~r/aria-label="Home" id="nav-group-a"/
+      assert html =~ ~r/aria-label="Work" id="nav-group-b"/
+      assert html =~ ~r/aria-label="Main" id="nav-group-c"/
+      assert count(html, "q-nav-heading") == 2
+    end
+
+    test "its slots stand in order around the groups and the foot" do
+      settings = %{key: "settings", label: "Settings", icon: "hero-cog", navigate: "/settings"}
+      html = menu_html([%{key: "main", items: [@home]}], [settings])
+
+      assert html =~
+               ~r/HEAD.*Close menu.*ABOVE.*nav-home.*BELOW.*nav-settings.*BRAND.*sidebar-collapse.*UNDER/s
+    end
+
+    test "an entry is the page itself, or the parent of it" do
+      current = fn value ->
+        [%{key: "main", items: [Map.put(@home, :current, value)]}] |> menu_html() |> entry("home")
+      end
+
+      refute current.(false) =~ "aria-current"
+      assert current.(true) =~ ~s(aria-current="page")
+      refute current.(true) =~ "q-nav-parent"
+      assert current.(:parent) =~ ~s(aria-current="true")
+      assert current.(:parent) =~ "q-nav-parent"
+    end
+
+    test "the pages of an entry show only while the page is under it" do
+      under = menu_html([%{key: "main", items: [@home, Map.put(@people, :current, :parent)]}])
+
+      assert entry(under, "people") =~ "q-nav-area"
+      assert entry(under, "people-members") =~ ~s(aria-current="page")
+      assert entry(under, "people-members") =~ ~s(href="/acme/members")
+      refute entry(under, "people-invitations") =~ "aria-current"
+
+      for current <- [nil, true] do
+        html = menu_html([%{key: "main", items: [Map.put(@people, :current, current)]}])
+        refute html =~ "q-nav-area"
+        refute html =~ "nav-people-members"
+      end
+    end
+
+    test "an external entry opens in a new tab, and says so" do
+      site = %{key: "site", label: "Site", icon: "hero-globe-alt", href: "/site", external: true}
+      html = menu_html([%{key: "main", items: [@home]}], [site])
+
+      assert entry(html, "site") =~ ~s(target="_blank")
+      assert entry(html, "site") =~ ~s(rel="noopener")
+      assert entry(html, "site") =~ "hero-arrow-top-right-on-square-micro"
+      refute entry(html, "home") =~ "target"
+    end
+
+    test "an entry's longer name and its end" do
+      at_end = %{text: "3", title: "3 alive", dot: true, id: "alive"}
+      runs = Map.merge(@home, %{title: "Runs of example", end: at_end})
+      html = [%{key: "main", items: [runs]}] |> menu_html() |> entry("home")
+
+      assert html =~ ~s(aria-label="Runs of example")
+      assert html =~ ~s(data-title="Runs of example")
+      assert html =~ ~r/id="alive" class="q-nav-count[^"]*" title="3 alive"/
+      assert html =~ "q-dot"
+
+      plain = [%{key: "main", items: [%{@home | label: "Runs"} |> Map.put(:end, %{text: "3"})]}]
+      refute plain |> menu_html() |> entry("home") =~ "q-dot"
+    end
+
+    test "a key makes it narrow only where the application gives one" do
+      groups = [%{key: "main", items: [@home]}]
+
+      refute menu_html(groups) =~ "aria-keyshortcuts"
+      assert menu_html(groups, [], "[") =~ ~s(aria-keyshortcuts="[")
+    end
+  end
+
+  describe "shell/1" do
+    defp shell_html(assigns) do
+      rendered_to_string(~H"""
+      <.shell width="read">
+        <:bar>BAR</:bar>
+        <:side :if={@side}>SIDE</:side>
+        <:column :if={@column}>COLUMN</:column>
+        PAGE
+        <:overlay>OVERLAY</:overlay>
+      </.shell>
+      """)
+    end
+
+    test "the bar, the side menu in its drawer, the second column and the page, in order" do
+      html = shell_html(%{side: true, column: true})
+
+      assert html =~
+               ~r/skip-to-content.*phx-hook="NavDrawer".*BAR.*id="nav-drawer".*SIDE.*COLUMN.*q-page-read.*PAGE.*OVERLAY/s
+
+      assert html =~ "q-has-second"
+      refute shell_html(%{side: true, column: false}) =~ "q-has-second"
+    end
+
+    test "without a side menu the page stands under the bar, with no drawer" do
+      html = shell_html(%{side: false, column: false})
+
+      assert html =~ ~r/BAR.*id="shell-content".*PAGE.*OVERLAY/s
+      assert count(html, "PAGE") == 1
+      refute html =~ "nav-drawer"
+    end
+  end
+
+  test "the bar opens the drawer only where the page has a side menu" do
+    refute bar_html([%{label: "Members"}]) =~ "nav-drawer-open"
+
+    assigns = %{}
+    html = rendered_to_string(~H"<.top_bar drawer crumbs={[]}>
+  <:start>START</:start>
+</.top_bar>")
+    assert html =~ ~r/id="nav-drawer-open".*aria-label="Open menu".*START/s
+  end
+
   test "the line under the account's address is the package's, the application's, or none" do
     assigns = %{}
 
