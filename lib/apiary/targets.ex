@@ -347,8 +347,7 @@ defmodule Apiary.Targets do
   # denied attempts (over the same fourteen days, so the columns count one window), and the
   # runs of each day as `[day, runs]` pairs, day 0 the window's first. Two levels, by target
   # and day and then by target, over the range of the runs list's index the window is. A
-  # run that stopped on a fault in Qory reads Stopped and does not count as ended badly, as
-  # in the overview (`Apiary.Runs.day_facts/3`).
+  # run that stopped on a fault in Qory reads Stopped and does not count as ended badly.
   defp window_stats(scope, from, day0, zone) do
     each =
       from(r in Run,

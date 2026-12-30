@@ -821,20 +821,23 @@ defmodule Apiary.WorkspaceSetup do
   # with its registered run completed, or failed only as its agent escalated
   # (`Run.escalated_end?/1`).
   @spec test_passed?(Workspace.t()) :: boolean
-  def test_passed?(%Workspace{id: workspace_id, organisation_id: organisation_id}) do
-    Repo.exists?(
-      from d in DispatchRun,
-        join: w in WorkItem,
-        on: w.id == d.work_item_id,
-        join: r in subquery(Run.registered()),
-        on: r.dispatch_run_id == d.id,
-        where: w.organisation_id == ^organisation_id and w.workspace_id == ^workspace_id,
-        where: w.test and d.state == :ended and d.end_cause == :run_ended,
-        where:
-          r.state == "completed" or
-            (r.state == "failed" and r.exit_state == "completed" and is_nil(r.reason) and
-               is_nil(r.outcome_state))
-    )
+  def test_passed?(%Workspace{} = workspace), do: Repo.exists?(passed_test_runs(workspace))
+
+  @doc false
+  # passed_test_runs/1 is the runs of the queue that `test_passed?/1` looks for.
+  @spec passed_test_runs(Workspace.t()) :: Ecto.Query.t()
+  def passed_test_runs(%Workspace{id: workspace_id, organisation_id: organisation_id}) do
+    from d in DispatchRun,
+      join: w in WorkItem,
+      on: w.id == d.work_item_id,
+      join: r in subquery(Run.registered()),
+      on: r.dispatch_run_id == d.id,
+      where: w.organisation_id == ^organisation_id and w.workspace_id == ^workspace_id,
+      where: w.test and d.state == :ended and d.end_cause == :run_ended,
+      where:
+        r.state == "completed" or
+          (r.state == "failed" and r.exit_state == "completed" and is_nil(r.reason) and
+             is_nil(r.outcome_state))
   end
 
   ## The test run

@@ -210,9 +210,6 @@ defmodule Apiary.Policy.ActivityTest do
 
       assert {:ok, [%{host: "new.example", attempts: 1}]} = Policy.uncovered(scope, since())
       assert {:ok, [%{host: "new.example"}]} = Policy.uncovered(scope, target, since())
-
-      assert {:ok, %{uncovered: [%{host: "new.example"}]}} =
-               Policy.overview_activity(scope, since(), since())
     end
 
     test "nothing older than since, and :unavailable beyond the cap", ctx do
@@ -507,7 +504,7 @@ defmodule Apiary.Policy.ActivityTest do
     assert {:ok, %{denied: 4, hosts: 3}} = Policy.denied_summary(ctx.scope, since())
   end
 
-  test "denied_summary/2 and the overview count hosts as Network access does", ctx do
+  test "denied_summary/2 counts hosts as Network access does", ctx do
     run_api = %{"host" => "run-api.qory.invalid", "port" => 80, "rule" => "wall:run-api"}
 
     started_run(ctx.scope, @site,
@@ -521,9 +518,6 @@ defmodule Apiary.Policy.ActivityTest do
 
     # ads.example, mcp.example, other.example and the run API.
     assert {:ok, %{denied: 8, hosts: 4}} = Policy.denied_summary(ctx.scope, since())
-
-    assert {:ok, %{denied_hosts: 4}} =
-             Policy.overview_activity(ctx.scope, since(), since())
   end
 
   describe "rule_activity/3" do

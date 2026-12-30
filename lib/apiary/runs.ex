@@ -39,6 +39,8 @@ defmodule Apiary.Runs do
   alias Apiary.Repo
   alias Apiary.Dispatches.{Dispatch, DispatchRun}
   alias Apiary.Runs.{Cancel, Connection, Filters, ListFacts, PathPattern, RunApi, Target, Run}
+  alias Apiary.Runs.Worked
+  alias Apiary.Stages
   alias Apiary.Stages.StopCause
   alias Apiary.WorkItems.WorkItem
 
@@ -684,7 +686,7 @@ defmodule Apiary.Runs do
   The options of each section of the runs list's Filter menu, counted from the data: every
   facet is counted under the other filters and the range, not under itself, so a section
   shows what choosing another value would give. `%{state:, target:, runtime:, host:, node:,
-  item:}`, each `%{options: [{label, value, count}], total: n}`: the most frequent values,
+  workflow:, item:}`, each `%{options: [{label, value, count}], total: n}`: the most frequent values,
   #{@facet_size} of them unless `limits:` maps the facet's name to more, and the chosen one,
   with how many values there are. `narrow:` maps a facet's name to what the reader typed in
   its section, matched anywhere in the value, case-insensitively, as text and never as a
@@ -709,6 +711,7 @@ defmodule Apiary.Runs do
       runtime: text_facet(scope, filters, now, :runtime, narrow["runtime"], limit.("runtime")),
       host: text_facet(scope, filters, now, :host, narrow["host"], limit.("host")),
       node: node_facet(scope, filters, now, narrow["node"], limit.("node")),
+      workflow: workflow_facet(scope, filters, now, narrow["workflow"], limit.("workflow")),
       item: item_facet(scope, filters, now, narrow["item"], limit.("item"))
     }
   end
@@ -917,6 +920,32 @@ defmodule Apiary.Runs do
     %{options: options, total: total}
   end
 
+  # The workflows of the runs (`Apiary.Runs.Worked`), the most runs first, each labelled by
+  # its name in the workspace's harness, else its id, its value the id. A run of several
+  # workflows counts in each.
+  defp workflow_facet(scope, filters, now, narrow, limit) do
+    counts =
+      Repo.all(
+        from s in subquery(Worked.sessions(filtered(scope, %{filters | workflow: nil}, now))),
+          where: not is_nil(s.workflow),
+          group_by: s.workflow,
+          order_by: [desc: count(s.run_id, :distinct), asc: s.workflow],
+          select: {s.workflow, count(s.run_id, :distinct)}
+      )
+
+    names = if counts == [], do: %{}, else: Stages.workflow_names(scope.workspace)
+    typed = narrow |> to_string() |> String.trim() |> String.downcase()
+    found? = &String.contains?(String.downcase(&1), typed)
+
+    options =
+      for {id, n} <- counts,
+          name = Stages.workflow_name(names, id),
+          found?.(name) or found?.(id),
+          do: {name, id, n}
+
+    %{options: Enum.take(options, limit), total: length(options)}
+  end
+
   # The work items of the runs, by their number in the workspace, the most runs first, each
   # labelled as the list's Work item column writes it ("#3 Say hello"), its value the
   # number. A work item that moved to another workspace is not offered: its number here
@@ -1048,6 +1077,7 @@ defmodule Apiary.Runs do
     |> where_if(f.denials, dynamic([r], r.denied_count > 0))
     |> where_if(from, dynamic([r], coalesce(r.started_at, r.inserted_at) >= ^from))
     |> where_if(to, dynamic([r], coalesce(r.started_at, r.inserted_at) < ^to))
+    |> where_workflow(f.workflow)
   end
 
   # The states the filter offers (`Apiary.Runs.Filters.states/0`) as a condition at `now`:
@@ -1141,6 +1171,13 @@ defmodule Apiary.Runs do
     queued = from d in DispatchRun, where: d.machine_type == ^key, select: d.id
     where(query, [r], r.dispatch_run_id in subquery(queued) and is_nil(r.member_since))
   end
+
+  # The runs of `query` that worked by the workflow: last, as it reads the sessions of each
+  # run that the other filters leave.
+  defp where_workflow(query, nil), do: query
+
+  defp where_workflow(query, workflow),
+    do: where(query, [r], r.id in subquery(Worked.of_workflow(query, workflow)))
 
   # A work item by its number in the scope's workspace: the runs of its runs of the queue,
   # a run whose start failed by the run of the queue of its dispatch.
@@ -1382,9 +1419,9 @@ defmodule Apiary.Runs do
   end
 
   # Denied first: the hosts whose last attempt was denied, the most denied attempts
-  # first and then the most recently seen, as To review weighs them; the rest by
-  # first seen, newest first, so such a row does not move when it is seen again (see
-  # Record.connections/3). Or the order the reader chose. The run API's requests last.
+  # first and then the most recently seen; the rest by first seen, newest first, so such a
+  # row does not move when it is seen again (see Record.connections/3). Or the order the
+  # reader chose. The run API's requests last.
   defp destination_order(sort) do
     lead =
       case sort do
@@ -2033,89 +2070,7 @@ defmodule Apiary.Runs do
     |> Map.new()
   end
 
-  ## The workspace overview
-
-  # The runs are placed by when they started, or, for a run that has only registered, by when
-  # the workspace first heard of it: the expression of
-  # `runs_workspace_id_started_or_first_heard_index`. A run's day is that expression taken
-  # to the scope's time zone and cut to its date (`Apiary.Days.sql_day/2`): the columns
-  # hold UTC with no zone, so the expression is read as UTC first, and the day does not
-  # depend on the time zone the database connection is set to.
-  defp by_start, do: dynamic([r], coalesce(r.started_at, r.inserted_at))
-
-  @typedoc """
-  One day of the workspace's runs, in the scope's time zone: how many (`runs`), and of them the alive, the ended
-  well, the cancelled, the paused (with the runs that stopped on a fault in Qory) and the
-  ended badly (`alive`, `ended_well`, `cancelled`,
-  `paused`, `ended_badly`), with the denials of those runs and the cost they reported: `cost` is the
-  sum of `cost_usd` over the day's runs, nil when none reported one, and `costed` how many
-  did.
-  """
-  @type day_facts :: %{
-          day: Date.t(),
-          runs: non_neg_integer,
-          alive: non_neg_integer,
-          ended_well: non_neg_integer,
-          cancelled: non_neg_integer,
-          paused: non_neg_integer,
-          ended_badly: non_neg_integer,
-          denied: non_neg_integer,
-          cost: Decimal.t() | nil,
-          costed: non_neg_integer
-        }
-
-  @doc """
-  The workspace's runs from `from` on, one row per day they started in the scope's time
-  zone (`Apiary.Accounts.Scope.time_zone/1`; a run that has not started by when its
-  record was written), oldest
-  first; a day with no run has no row. `from` and `to` are moments: the start of a day in
-  that zone (`Apiary.Days.start_of/2`) counts whole days. One grouped query
-  over the index the runs list reads by; the caller fills the days in. `to`, when given,
-  bounds the read above (exclusive), so one call can read today alone.
-  """
-  @spec day_facts(Scope.t(), DateTime.t(), DateTime.t() | nil) :: [day_facts]
-  def day_facts(%Scope{} = scope, %DateTime{} = from, to \\ nil) do
-    zone = Scope.time_zone(scope)
-
-    query =
-      in_scope(scope)
-      |> where(^dynamic([r], ^by_start() >= ^from))
-      |> where_if(to, dynamic([r], ^by_start() < ^to))
-
-    # Each run with whether it stopped on a fault in Qory, which counts as paused and not
-    # as ended badly (`Apiary.Stages.StopCause.paused_condition/0`), first: a condition is
-    # grouped by in the query around it.
-    each =
-      from r in query,
-        select: %{
-          day: sql_day(coalesce(r.started_at, r.inserted_at), ^zone),
-          id: r.id,
-          state: r.state,
-          denied_count: r.denied_count,
-          cost_usd: r.cost_usd
-        }
-
-    each = select_merge(each, ^%{qory_paused: StopCause.paused_condition()})
-
-    Repo.all(
-      from r in subquery(each),
-        group_by: r.day,
-        order_by: r.day,
-        select: %{
-          day: r.day,
-          runs: count(r.id),
-          alive: filter(count(r.id), r.state in ^Run.alive_states()),
-          ended_well: filter(count(r.id), r.state in ^Run.ended_well_states()),
-          cancelled: filter(count(r.id), r.state in ^Run.cancelled_states()),
-          paused: filter(count(r.id), r.state in ^Run.paused_states() or r.qory_paused),
-          ended_badly:
-            filter(count(r.id), r.state in ^Run.ended_badly_states() and not r.qory_paused),
-          denied: type(coalesce(sum(r.denied_count), 0), :integer),
-          cost: sum(r.cost_usd),
-          costed: count(r.cost_usd)
-        }
-    )
-  end
+  ## The overviews
 
   @doc """
   What the organisation's overview says of each of `workspaces`, the workspaces of the
@@ -2210,106 +2165,6 @@ defmodule Apiary.Runs do
     end)
   end
 
-  @typedoc """
-  A target of the overview's Active targets: its `public_id`, which addresses its page, its
-  `system` and `path`, whether the same
-  path is on another system of the workspace too (`shared?`, which is when the system is
-  shown), its `runs` and `denied` attempts since the window opened, its runs of each day
-  of the window, oldest first (`days`), and its last run (`last`).
-  """
-  @type active_target :: %{
-          id: Ecto.UUID.t(),
-          public_id: String.t(),
-          system: String.t(),
-          path: String.t(),
-          shared?: boolean,
-          runs: non_neg_integer,
-          denied: non_neg_integer,
-          days: [non_neg_integer],
-          last: Run.t() | nil
-        }
-
-  @doc """
-  active_targets/3 is what the workspace overview's Active targets say: the `limit`
-  (default 8) targets with the most runs that started on or after the day `from`, a day in
-  the scope's time zone,
-  most first (by path on a tie), each an `t:active_target/0` with its runs of every day
-  from `from` to today; and `targets`, how many targets the workspace has. Five short
-  reads over the window's runs and the targets, whatever their number.
-  """
-  @spec active_targets(Scope.t(), Date.t(), pos_integer) :: %{
-          rows: [active_target],
-          targets: non_neg_integer
-        }
-  def active_targets(scope, from, limit \\ 8)
-
-  def active_targets(%Scope{} = scope, %Date{} = from, limit) do
-    zone = Scope.time_zone(scope)
-    start = Days.start_of(from, zone)
-    window = where(in_scope(scope), ^dynamic([r], ^by_start() >= ^start))
-
-    top =
-      Repo.all(
-        from r in window,
-          join: t in Target,
-          on: t.id == r.target_id,
-          group_by: [t.id, t.public_id, t.system, t.path],
-          order_by: [desc: count(r.id), asc: t.path, asc: t.system],
-          limit: ^bound(limit),
-          select: %{
-            id: t.id,
-            public_id: t.public_id,
-            system: t.system,
-            path: t.path,
-            runs: count(r.id),
-            denied: type(coalesce(sum(r.denied_count), 0), :integer)
-          }
-      )
-
-    ids = Enum.map(top, & &1.id)
-
-    per_day =
-      Repo.all(
-        from r in window,
-          where: r.target_id in ^ids,
-          group_by: [r.target_id, selected_as(:day)],
-          select:
-            {r.target_id,
-             selected_as(sql_day(coalesce(r.started_at, r.inserted_at), ^zone), :day),
-             count(r.id)}
-      )
-      |> Enum.group_by(&elem(&1, 0), &{elem(&1, 1), elem(&1, 2)})
-
-    last =
-      Repo.all(
-        from r in with_paused(window),
-          where: r.target_id in ^ids,
-          distinct: r.target_id,
-          order_by: [r.target_id, desc: coalesce(r.started_at, r.inserted_at), desc: r.id]
-      )
-      |> Map.new(&{&1.target_id, &1})
-
-    shared = shared_paths(scope, Enum.map(top, & &1.path))
-
-    targets = Repo.aggregate(targets_in(scope), :count)
-
-    today = Days.today(zone)
-    days = if Date.compare(from, today) == :gt, do: [], else: Date.range(from, today)
-
-    rows =
-      for row <- top do
-        counts = Map.new(Map.get(per_day, row.id, []))
-
-        Map.merge(row, %{
-          shared?: MapSet.member?(shared, row.path),
-          days: Days.buckets(Enum.to_list(days), counts),
-          last: Map.get(last, row.id)
-        })
-      end
-
-    %{rows: rows, targets: targets}
-  end
-
   @doc """
   shared_paths/2 is which of `paths` (every path, without them) name a target on more than
   one system of the workspace: where a page shows a target's system beside its path.
@@ -2354,21 +2209,6 @@ defmodule Apiary.Runs do
     Repo.all(
       from r in in_scope(scope),
         order_by: [desc: coalesce(r.started_at, r.inserted_at), desc: r.id],
-        limit: ^bound(limit)
-    )
-  end
-
-  @doc """
-  The runs the workspace found lost since `since`, the most recently lost first, at most
-  `limit` (default 6): the ones a member may still want to open. Older losses are facts on
-  the runs list, not tasks.
-  """
-  @spec lost_since(Scope.t(), DateTime.t(), pos_integer) :: [Run.t()]
-  def lost_since(%Scope{} = scope, %DateTime{} = since, limit \\ 6) do
-    Repo.all(
-      from r in in_scope(scope),
-        where: r.state == "lost" and r.lost_at >= ^since,
-        order_by: [desc: r.lost_at, desc: r.id],
         limit: ^bound(limit)
     )
   end

@@ -27,70 +27,6 @@ defmodule Apiary.Runs.OverviewTest do
     )
   end
 
-  defp day(days_ago), do: @now |> DateTime.to_date() |> Date.add(-days_ago)
-
-  describe "day_facts/3" do
-    test "one row per day a run started, counted in the families", %{
-      scope: scope,
-      other: other
-    } do
-      run(scope, 10, "running")
-      run(scope, 20, "pending", %{started_at: nil})
-      # Completed: it ended well.
-      run(scope, 3600, "completed", %{denied_count: 2, cost_usd: Decimal.new("0.50")})
-      run(scope, 2 * 86_400, "failed", %{denied_count: 1, cost_usd: Decimal.new("0.25")})
-      run(scope, 2 * 86_400 + 60, "lost")
-      # Two cancelled runs: neither ended well nor ended badly.
-      run(scope, 2 * 86_400 + 120, "cancelled")
-      run(scope, 2 * 86_400 + 180, "cancelled")
-      run(scope, 2 * 86_400 + 240, "completed")
-      # Just before the window: not counted.
-      run(scope, 14 * 86_400 + 1, "completed")
-      run(other, 10, "running")
-
-      from = DateTime.add(@now, -14 * 86_400, :second)
-      assert [older, today] = Runs.day_facts(scope, from)
-
-      assert %{
-               runs: 5,
-               alive: 0,
-               ended_well: 1,
-               cancelled: 2,
-               ended_badly: 2,
-               denied: 1,
-               costed: 1
-             } = older
-
-      assert older.day == day(2)
-      assert Decimal.equal?(older.cost, Decimal.new("0.25"))
-
-      assert %{
-               runs: 3,
-               alive: 2,
-               ended_well: 1,
-               cancelled: 0,
-               ended_badly: 0,
-               denied: 2,
-               costed: 1
-             } = today
-
-      assert today.day == day(0)
-      assert Decimal.equal?(today.cost, Decimal.new("0.50"))
-
-      # Today alone, bounded above and below.
-      start_of_day = DateTime.new!(day(0), ~T[00:00:00.000000], "Etc/UTC")
-      assert [^today] = Runs.day_facts(scope, start_of_day, DateTime.add(@now, 3600, :second))
-
-      # A day whose runs reported no cost has none, not zero.
-      assert [%{cost: nil, costed: 0}] =
-               Runs.day_facts(
-                 scope,
-                 DateTime.add(@now, -40, :second),
-                 DateTime.add(@now, -5, :second)
-               )
-    end
-  end
-
   describe "days in the reader's zone" do
     # The scope as a reader in `zone` reads it.
     defp in_zone(scope, zone), do: %{scope | user: %{scope.user | time_zone: zone}}
@@ -109,36 +45,17 @@ defmodule Apiary.Runs.OverviewTest do
       end
     end
 
-    test "day_facts cuts the days at the reader's midnight", %{scope: scope} do
+    test "from and to a day list the runs that started on it for the reader", %{scope: scope} do
       around_midnights(scope)
-      from = DateTime.add(@now, -3 * 86_400, :second)
 
-      days = fn zone ->
-        for row <- Runs.day_facts(in_zone(scope, zone), from), do: {row.day, row.runs}
-      end
-
-      assert days.("Etc/UTC") == [{~D[2026-09-20], 4}]
-      assert days.("America/Los_Angeles") == [{~D[2026-09-19], 1}, {~D[2026-09-20], 3}]
-      assert days.("Pacific/Auckland") == [{~D[2026-09-20], 3}, {~D[2026-09-21], 1}]
-    end
-
-    test "a day's link, from and to that day, lists the runs the day counts", %{scope: scope} do
-      around_midnights(scope)
-      # Two more: a day earlier, and just now.
-      run(scope, DateTime.diff(@now, ~U[2026-09-19 05:00:00Z]), "failed")
-      run(scope, 30, "running")
-      from = DateTime.add(@now, -3 * 86_400, :second)
-
-      for zone <- ["Etc/UTC", "America/Los_Angeles", "Pacific/Auckland", "Asia/Kolkata"] do
-        scope = in_zone(scope, zone)
-        rows = Runs.day_facts(scope, from)
-        assert Enum.sum_by(rows, & &1.runs) == 6
-
-        for row <- rows do
-          day = Date.to_iso8601(row.day)
-          filters = Filters.parse(%{"from" => day, "to" => day})
-          assert Runs.count_runs(scope, filters, @now) == row.runs, "#{zone} #{day}"
-        end
+      for {zone, days} <- [
+            {"Etc/UTC", [{"2026-09-19", 0}, {"2026-09-20", 4}, {"2026-09-21", 0}]},
+            {"America/Los_Angeles", [{"2026-09-19", 1}, {"2026-09-20", 3}]},
+            {"Pacific/Auckland", [{"2026-09-20", 3}, {"2026-09-21", 1}]}
+          ],
+          {day, runs} <- days do
+        filters = Filters.parse(%{"from" => day, "to" => day})
+        assert Runs.count_runs(in_zone(scope, zone), filters, @now) == runs, "#{zone} #{day}"
       end
     end
 
@@ -166,9 +83,7 @@ defmodule Apiary.Runs.OverviewTest do
       assert Runs.jump_page(scope, newest, ~D[2026-09-20], @now) == 1
     end
 
-    test "the organisation's fourteen days and the active targets' days are the reader's", %{
-      scope: scope
-    } do
+    test "the organisation's fourteen days are the reader's", %{scope: scope} do
       for at <- [~U[2026-09-20 11:59:00Z], ~U[2026-09-20 12:01:00Z]] do
         Apiary.RunListFixtures.started_run(
           scope,
@@ -187,21 +102,10 @@ defmodule Apiary.Runs.OverviewTest do
       assert length(facts.("Etc/UTC")) == 14
       assert Enum.take(facts.("Etc/UTC"), -2) == [0, 2]
       assert Enum.take(facts.("Pacific/Auckland"), -2) == [1, 1]
-
-      auckland = in_zone(scope, "Pacific/Auckland")
-      # The days run to the clock's today in Auckland, which may turn during the read.
-      before = Apiary.Days.today("Pacific/Auckland")
-
-      assert %{rows: [%{runs: 2, days: days}]} =
-               Runs.active_targets(auckland, ~D[2026-09-20], 8)
-
-      later = Apiary.Days.today("Pacific/Auckland")
-      assert length(days) in for(t <- [before, later], do: Date.diff(t, ~D[2026-09-20]) + 1)
-      assert Enum.take(days, 2) == [1, 1]
     end
   end
 
-  describe "the alive, the last and the lost" do
+  describe "the alive and the last" do
     test "alive rows are the most recently started first, bounded", %{scope: scope, other: other} do
       old = run(scope, 300, "running")
       new = run(scope, 30, "running")
@@ -220,18 +124,6 @@ defmodule Apiary.Runs.OverviewTest do
 
       assert Enum.map(Runs.recent_runs(scope, 2), & &1.id) == [third.id, second.id]
       assert Enum.map(Runs.recent_runs(scope), & &1.id) == [third.id, second.id, first.id]
-    end
-
-    test "lost runs since a moment, the most recently lost first", %{scope: scope, other: other} do
-      recent = run(scope, 3600, "lost", %{lost_at: DateTime.add(@now, -3000, :second)})
-      older = run(scope, 86_400, "lost", %{lost_at: DateTime.add(@now, -80_000, :second)})
-      run(scope, 8 * 86_400, "lost", %{lost_at: DateTime.add(@now, -8 * 86_400, :second)})
-      run(scope, 10, "running")
-      run(other, 10, "lost", %{lost_at: @now})
-
-      since = DateTime.add(@now, -7 * 86_400, :second)
-      assert Enum.map(Runs.lost_since(scope, since), & &1.id) == [recent.id, older.id]
-      assert Enum.map(Runs.lost_since(scope, since, 1), & &1.id) == [recent.id]
     end
   end
 

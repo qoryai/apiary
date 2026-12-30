@@ -7651,14 +7651,29 @@ defmodule Apiary.Stages do
   @doc false
   # paused_work_items/1 is the ids of the work items of `ids` whose page has the pause line,
   # for a list that shows many work items: those whose stage paused (`paused_stages/1`),
-  # but where the page shows a stopped process beside the stage (`beside_stopped/1`), that
-  # stop decides. The work items with one are read in one query.
+  # but where the page shows a stopped process beside the stage (`stopped_beside/1`), that
+  # stop decides.
   @spec paused_work_items([Ecto.UUID.t()]) :: MapSet.t(Ecto.UUID.t())
   def paused_work_items([]), do: MapSet.new()
 
   def paused_work_items(ids) do
-    paused = paused_stages(ids)
+    for {id, %{paused: stopped?}} <- stopped_beside(ids), reduce: paused_stages(ids) do
+      paused -> if stopped?, do: MapSet.put(paused, id), else: MapSet.delete(paused, id)
+    end
+  end
 
+  @doc false
+  # stopped_beside/1 is, by the work item's id, the stopped process beside the stage that
+  # the page of each work item of `ids` shows (`beside_stopped/1`): the id of its `row`, and
+  # whether a fault in Qory stopped it (`paused`). The work items with a stopped row are
+  # read in one query.
+  #
+  # shortcut: `beside_stopped/1` then reads each of those alone, so the reads grow with the
+  # number of work items with a stopped process beside their stage; batch it when a workspace
+  # has more than a few.
+  @spec stopped_beside([Ecto.UUID.t()]) ::
+          %{Ecto.UUID.t() => %{row: Ecto.UUID.t(), paused: boolean}}
+  def stopped_beside(ids) do
     beside =
       Repo.all(
         from w in WorkItem,
@@ -7668,11 +7683,8 @@ defmodule Apiary.Stages do
           distinct: true
       )
 
-    for work_item <- at_row(beside), shown = beside_stopped(work_item), reduce: paused do
-      paused ->
-        if qory_stopped?(at_row(work_item, shown.row)),
-          do: MapSet.put(paused, work_item.id),
-          else: MapSet.delete(paused, work_item.id)
+    for work_item <- at_row(beside), shown = beside_stopped(work_item), into: %{} do
+      {work_item.id, %{row: shown.row.id, paused: qory_stopped?(at_row(work_item, shown.row))}}
     end
   end
 

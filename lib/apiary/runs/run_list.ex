@@ -59,11 +59,9 @@ defmodule Apiary.Runs.RunList do
   @names ~w(workspace work_item workflow state since before limit)
   @default_limit 25
   @max_limit 100
-  @max_number 9_223_372_036_854_775_807
 
   @slug Query.slug()
   @workspace Regex.compile!("\\A(#{@slug})/(#{@slug})\\z")
-  @number ~r/\A[1-9][0-9]{0,18}\z/
   @limit ~r/\A[1-9][0-9]{0,2}\z/
   @workflow ~r/\A[a-z][a-z0-9-]{0,54}\z/
   @code ~r/\A[a-z][a-z0-9_]{0,63}\z/
@@ -145,12 +143,7 @@ defmodule Apiary.Runs.RunList do
   end
 
   defp put(filters, "work_item", value) do
-    with true <- Regex.match?(@number, value),
-         number when number <= @max_number <- String.to_integer(value) do
-      {:ok, %{filters | work_item: number}}
-    else
-      _outside -> :error
-    end
+    with {:ok, number} <- Query.number(value), do: {:ok, %{filters | work_item: number}}
   end
 
   defp put(filters, "workflow", value) do
