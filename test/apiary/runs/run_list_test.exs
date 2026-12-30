@@ -468,6 +468,28 @@ defmodule Apiary.Runs.RunListTest do
       assert [%{"workflow" => "hello"}] = page!(schema, "workflow=hello")["runs"]
     end
 
+    test "of a test work item is found by the built-in workflow, not its stage's",
+         %{runs: schema, run: run} do
+      Repo.update_all(from(h in RunHarness, where: h.dispatch_run_id == ^run.dispatch_run_id),
+        set: [origin: :builtin, document: %{"modules" => []}]
+      )
+
+      Repo.update_all(from(d in DispatchRun, where: d.id == ^run.dispatch_run_id),
+        set: [workflow: "explore-a-ticket"]
+      )
+
+      check = fn ->
+        page = page!(schema, "workflow=hello")
+        assert [%{"id" => id, "workflow" => "hello"}] = page["runs"]
+        assert id == run.public_id
+        assert page!(schema, "workflow=explore-a-ticket")["runs"] == []
+      end
+
+      check.()
+      session!(run, 1, "explore-a-ticket", DateTime.utc_now())
+      check.()
+    end
+
     defp session!(run, number, workflow, ended_at) do
       Repo.insert!(%SessionRecord{
         organisation_id: run.organisation_id,

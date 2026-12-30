@@ -13,7 +13,8 @@ defmodule Apiary.Runs.Worked do
   @doc """
   sessions/1 is a row for each session record of the runs of `query`, bound as `:run`, and
   one row for a run with none: `run_id`, the `stage_id` and the `workflow` of the session,
-  else those its run of the queue starts with, each nil for none; `list_entry_id` and
+  else those its run of the queue starts with, each nil for none, and for a test work item's
+  run always its walk's `workflow` (`Apiary.Runs.ListFacts.workflow/1`); `list_entry_id` and
   `work_item_process_id` of its run of the queue; `dispatch_run_id`; the session's
   `session_number`, `started_at`, `ended_at`, the run's last sign of life for one with no end, and `cost_usd`.
   """
@@ -32,7 +33,13 @@ defmodule Apiary.Runs.Worked do
         stage_id: coalesce(s.stage_id, d.stage_id),
         list_entry_id: d.list_entry_id,
         work_item_process_id: d.work_item_process_id,
-        workflow: coalesce(coalesce(s.workflow, d.workflow), h.workflow),
+        workflow:
+          fragment(
+            "CASE WHEN ? = 'builtin' THEN ? ELSE ? END",
+            h.origin,
+            h.workflow,
+            coalesce(coalesce(s.workflow, d.workflow), h.workflow)
+          ),
         session_number: s.session_number,
         started_at: s.started_at,
         ended_at: coalesce(s.ended_at, coalesce(r.exited_at, r.last_heartbeat_at)),

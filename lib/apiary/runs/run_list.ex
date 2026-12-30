@@ -310,7 +310,7 @@ defmodule Apiary.Runs.RunList do
     do: where(query, [work_item: w], w.number == ^number)
 
   # Read run by run, for the runs that the other filters leave, until the page is full.
-  # shortcut: a workflow alone that few runs have reads the sessions of every run, about 5 ms
+  # shortcut: a workflow alone that few runs have reads the sessions of every run, about 8 ms
   # for each 1,000 runs; add an index of the sessions by workflow when that is too slow.
   defp filter(query, :workflow, workflow) do
     run = from r in Run, as: :run, where: r.id == parent_as(:run).id

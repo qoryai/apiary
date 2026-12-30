@@ -1097,6 +1097,43 @@ defmodule ApiaryWeb.RunLive.IndexTest do
       refute has_element?(view, row(replies))
     end
 
+    test "workflow: finds a test work item's run by the workflow its row shows", %{
+      conn: conn,
+      scope: scope
+    } do
+      # One run that had a session, whose record has the stage's workflow, and one with none.
+      started = started_run(scope, %{}, ago: 30)
+
+      {1, _} =
+        Repo.update_all(from(s in Apiary.Runs.SessionRecord, where: s.run_id == ^started.id),
+          set: [workflow: "write-reply"]
+        )
+
+      runs = [started, run_fixture(scope)]
+
+      for run <- runs do
+        queue_run!(scope, run,
+          queued: [workflow: "write-reply"],
+          walk: walk(:resolved, :builtin, "hello")
+        )
+      end
+
+      view = open(conn, scope)
+      assert text(view, "#filter-workflow-form") =~ "hello 2"
+      refute text(view, "#filter-workflow-form") =~ "write-reply"
+
+      view |> form("#runs-query", %{"q" => "workflow:hello"}) |> render_submit()
+      assert_patch(view, runs(scope, "?workflow=hello"))
+      render_async(view)
+
+      for run <- runs, do: assert(text(view, "#{row(run)} .q-rl-wf-name") == "hello")
+
+      view |> form("#runs-query", %{"q" => "workflow:write-reply"}) |> render_submit()
+      assert_patch(view, runs(scope, "?workflow=write-reply"))
+      render_async(view)
+      for run <- runs, do: refute(has_element?(view, row(run)))
+    end
+
     test "machine-type: narrows the list to the runs queued on a machine type", %{
       conn: conn,
       scope: scope

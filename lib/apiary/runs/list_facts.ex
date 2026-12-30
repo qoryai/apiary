@@ -298,8 +298,8 @@ defmodule Apiary.Runs.ListFacts do
     cond do
       row.walk_state == :resolved and row.walk_origin in @handed_over and
         is_binary(row.walk_workflow) and row.walk_workflow != "" ->
-        # The session records of a test work item's run have its stage's workflow, while it
-        # runs the built-in harness's (`Apiary.Harnesses.Builtin`), its walk's.
+        # A test work item's run runs the built-in harness's workflow, its walk's, while its
+        # session records and its run of the queue have its stage's.
         if row.walk_origin != :builtin and is_binary(row.session_workflow) and
              row.session_workflow != "",
            do: row.session_workflow,
