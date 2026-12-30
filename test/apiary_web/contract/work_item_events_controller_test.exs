@@ -974,6 +974,103 @@ defmodule ApiaryWeb.Contract.WorkItemEventsControllerTest do
     end
   end
 
+  describe "the checks that passed" do
+    @checks_running "work-item-events/change-checks-running.json"
+    @checks_passed "work-item-events/change-checks-passed.json"
+    @passed [
+      %{"name" => "test", "state" => "passed"},
+      %{"name" => "deploy", "state" => "no_result"}
+    ]
+    @read [{"test", "passed"}, {"deploy", "no_result"}]
+
+    defp passed!(ctx, version, offset, checks \\ @passed),
+      do: accept!(ctx, @checks_passed, offset, %{"key" => version, "checks" => checks})
+
+    # The checks of the change request, as a run reads them.
+    defp read_checks(ctx) do
+      assert [%{collection: @collection, ref: @ref, checks: checks}] =
+               Apiary.Facts.Reader.change_requests(ctx.work_item, nil)
+
+      {checks.version, checks.state, Enum.map(checks.items, &{&1.name, &1.state})}
+    end
+
+    test "are kept while the event is open, and gone once it is cleared, by an event, a close or an accept",
+         ctx do
+      stored = fn ->
+        Repo.one(from f in Fact, where: f.kind == "change.checks_passed", select: f.checks)
+      end
+
+      for {path, offset} <- [
+            {"work-item-events/change-checks-passed-cleared.json", -20},
+            {"work-item-events/change-closed.json", -30},
+            {"work-item-events/change-accepted.json", -40}
+          ] do
+        reset(ctx)
+        # A member that the schema does not define is not kept.
+        checks = List.update_at(@passed, 0, &Map.put(&1, "acme_member", "x"))
+        accept!(ctx, @checks_passed, offset, %{"checks" => checks})
+        assert stored.() == @passed
+        # No read of a whole record loads them.
+        assert %Fact{state: :open, checks: nil} = fact("change.checks_passed")
+
+        accept!(ctx, path, offset + 5)
+        assert fact("change.checks_passed").state == :cleared, path
+        assert stored.() == nil, path
+      end
+    end
+
+    test "a later open event replaces the checks and the time, and nothing else", ctx do
+      passed!(ctx, "v1", -30)
+      [kept] = facts()
+
+      # The same time, and an older one.
+      list = [%{"name" => "test", "state" => "passed"}]
+      passed!(ctx, "v1", -30, list)
+      passed!(ctx, "v1", -31, list)
+      assert facts() == [kept]
+      assert read_checks(ctx) == {"v1", "passed", @read}
+
+      passed!(ctx, "v1", -20, list)
+      assert [now] = facts()
+      assert DateTime.diff(now.reported_at, kept.reported_at) == 10
+      assert %{now | reported_at: kept.reported_at} == kept
+      assert read_checks(ctx) == {"v1", "passed", [{"test", "passed"}]}
+
+      # A check that starts late: cleared, then open again with the whole list.
+      cleared = "work-item-events/change-checks-passed-cleared.json"
+      accept!(ctx, cleared, -10, %{"key" => "v1"})
+      assert read_checks(ctx) == {nil, "unknown", []}
+      passed!(ctx, "v1", 0)
+      assert read_checks(ctx) == {"v1", "passed", @read}
+    end
+
+    test "are at most 1,000, each with a name of at most 300 characters", ctx do
+      checks = List.duplicate(%{"name" => String.duplicate("界", 300), "state" => "passed"}, 1000)
+      passed!(ctx, "v1", 0, checks)
+      assert {"v1", "passed", items} = read_checks(ctx)
+      assert length(items) == 1000
+
+      more = List.duplicate(%{"name" => "test", "state" => "passed"}, 1001)
+      refused = body(ctx, @checks_passed, 1, %{"checks" => more})
+      assert json_response(send_post(ctx, refused), 400) == @invalid
+    end
+
+    test "of an old version never make a new version passed", ctx do
+      # The event of the old version was never cleared.
+      passed!(ctx, "old", -30)
+      accept!(ctx, @checks_running, -20, %{"key" => "new"})
+      assert read_checks(ctx) == {"new", "running", []}
+      accept!(ctx, @checks_failed, -19, %{"key" => "new"})
+      assert read_checks(ctx) == {"new", "failed", []}
+
+      # It arrives after the event of the new version, with an earlier time.
+      reset(ctx)
+      accept!(ctx, @checks_running, -10, %{"key" => "new"})
+      passed!(ctx, "old", -11)
+      assert read_checks(ctx) == {"new", "running", []}
+    end
+  end
+
   describe "another adapter, another collection" do
     test "a version sent to another adapter is no subject of that adapter's event", ctx do
       # One artifact's versions went to two targets: the third to another adapter, while

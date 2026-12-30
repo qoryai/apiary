@@ -23,8 +23,9 @@ defmodule Apiary.Facts.Reader do
   #     alone, keyed by the entry's id.
   #
   # Never in the result: a `change.base_failed` record, which is about the base and starts
-  # nothing, and a `change.review_commented` record, which is a member's comment and
-  # reaches a run as feedback. The facts of a run, such as qory's `conflicted`, are not
+  # nothing, a `change.checks_passed` record, which starts nothing either, and a
+  # `change.review_commented` record, which is a member's comment and reaches a run as
+  # feedback. The facts of a run, such as qory's `conflicted`, are not
   # stored and come from the run's request.
   #
   # ## The entry of a fact
@@ -46,6 +47,17 @@ defmodule Apiary.Facts.Reader do
   #
   # No fact has them: `failed_checks/1` reads them, for the answer that hands them to a run
   # (`ApiaryWeb.Contract.RunApi.Wire`).
+  #
+  # ## The checks of a change request
+  #
+  # `change_requests/2` is the open change requests of the work item with their checks, from
+  # the open records of the kinds on checks. The key of such a record is the version of the
+  # change request that the checks ran on. Qory Apiary does not know a change request's
+  # newest version, and records of two versions can be open at once, as an adapter's
+  # `cleared` can come late or never. The version here is the key of the newest record by the
+  # event's time, and the records of any other key count for nothing. So an event of an older
+  # version never makes a newer one passed, and a reader compares the version with its
+  # commit.
   @moduledoc false
 
   import Ecto.Query
@@ -78,8 +90,33 @@ defmodule Apiary.Facts.Reader do
           handled_on: DateTime.t() | nil
         }
 
+  @typedoc """
+  An open change request with its checks. `ref` is nil until the adapter reported it.
+  `version` is what the checks ran on, nil with the state `unknown`. `items` is every check
+  with the state `passed`, the failed ones that the adapter listed with `failed`, and none
+  with another state.
+  """
+  @type change_request :: %{
+          collection: String.t(),
+          ref: String.t() | nil,
+          checks: %{
+            version: String.t() | nil,
+            state: String.t(),
+            items: [%{name: String.t(), state: String.t()}]
+          }
+        }
+
   @feedback "feedback"
-  @left_out ~w(change.base_failed change.review_commented)
+  @left_out ~w(change.base_failed change.review_commented change.checks_passed)
+
+  # The state that an open record of each kind on checks gives. Of one version, the first
+  # here wins, so checks that run or failed are never passed.
+  @check_states [
+    {"change.checks_failed", "failed"},
+    {"change.checks_running", "running"},
+    {"change.checks_passed", "passed"}
+  ]
+  @check_kinds Enum.map(@check_states, &elem(&1, 0))
 
   @doc """
   The open facts of `work_item` that are stored outside a run: the adapter's open records
@@ -141,6 +178,75 @@ defmodule Apiary.Facts.Reader do
     |> Map.new()
   end
 
+  @doc """
+  The open change requests of `work_item` with their checks, the first opened first: those
+  of `owned/1`, and the one that `run` names.
+  """
+  @spec change_requests(WorkItem.t(), DispatchRun.t() | nil) :: [change_request]
+  def change_requests(%WorkItem{} = work_item, run) do
+    ids = owned(work_item) |> select([c], c.id) |> with_named(work_item, run)
+
+    rows =
+      Repo.all(
+        from c in ChangeRequest,
+          where: c.id in subquery(ids),
+          order_by: [asc: c.opened_at, asc: c.id],
+          select: map(c, [:id, :collection, :external_ref])
+      )
+
+    records = check_records(Enum.map(rows, & &1.id))
+
+    for row <- rows do
+      %{
+        collection: row.collection,
+        ref: row.external_ref,
+        checks: checks(Map.get(records, row.id, []))
+      }
+    end
+  end
+
+  defp with_named(ids, work_item, %DispatchRun{named_change_request_id: id}) when is_binary(id),
+    do: union(ids, ^named_id(work_item, id))
+
+  defp with_named(ids, _work_item, _run), do: ids
+
+  # The open records of the kinds on checks of each change request, the newest first. Of the
+  # failed checks the names alone are read, not the logs.
+  defp check_records([]), do: %{}
+
+  defp check_records(ids) do
+    from(f in Fact,
+      where: f.change_request_id in ^ids and f.state == :open and f.kind in @check_kinds,
+      order_by: [desc: f.reported_at, desc: f.updated_at, desc: f.id],
+      select: %{
+        change_request_id: f.change_request_id,
+        kind: f.kind,
+        key: f.key,
+        checks: f.checks,
+        failed: fragment("jsonb_path_query_array(?, '$[*].name')", f.failed_checks)
+      }
+    )
+    |> Repo.all()
+    |> Enum.group_by(& &1.change_request_id)
+  end
+
+  defp checks([]), do: %{version: nil, state: "unknown", items: []}
+
+  defp checks([%{key: version} | _older] = records) do
+    of_version = for %{key: ^version} = record <- records, into: %{}, do: {record.kind, record}
+
+    Enum.find_value(@check_states, fn {kind, state} ->
+      with %{} = record <- of_version[kind],
+           do: %{version: version, state: state, items: items(record, state)}
+    end)
+  end
+
+  defp items(%{failed: names}, "failed" = state),
+    do: for(name <- names || [], do: %{name: name, state: state})
+
+  defp items(%{checks: checks}, _state),
+    do: for(%{"name" => name, "state" => state} <- checks || [], do: %{name: name, state: state})
+
   # The records of the work item's change requests (`owned/1`) whose runs run in the
   # target of `run`; of all of them for a run with no target, and for no run.
   defp in_target(work_item, %DispatchRun{target_id: target_id}) when is_binary(target_id) do
@@ -157,16 +263,16 @@ defmodule Apiary.Facts.Reader do
     dynamic([f], f.change_request_id in subquery(owned))
   end
 
-  # The open change request `id` that a run of `work_item` names, which no run opened, of
-  # the work item's organisation.
-  defp named_row(%WorkItem{organisation_id: organisation_id}, id) do
-    named =
-      from c in ChangeRequest,
-        where: c.id == ^id and c.origin == :seen and c.state == :open,
-        where: c.organisation_id == ^organisation_id,
-        select: c.id
+  defp named_row(work_item, id),
+    do: dynamic([f], f.change_request_id in subquery(named_id(work_item, id)))
 
-    dynamic([f], f.change_request_id in subquery(named))
+  # The id of the open change request `id` that a run of `work_item` names, which no run
+  # opened, of the work item's organisation; no row for another.
+  defp named_id(%WorkItem{organisation_id: organisation_id}, id) do
+    from c in ChangeRequest,
+      where: c.id == ^id and c.origin == :seen and c.state == :open,
+      where: c.organisation_id == ^organisation_id,
+      select: c.id
   end
 
   defp read(work_item, of, feedback?) do

@@ -1407,10 +1407,12 @@ defmodule Apiary.Processes do
 
   @doc false
   # not_startable/0 is the event kinds of the integration contract that start no run: a
-  # review comment from outside (a member acts on it), a failed base, which holds runs, and
-  # a link from a ticket to a change request, which is evidence for linking the two.
+  # review comment from outside (a member acts on it), a failed base, which holds runs,
+  # checks that passed, which a run reads, and a link from a ticket to a change request,
+  # which is evidence for linking the two.
   @spec not_startable() :: [String.t()]
-  def not_startable, do: ~w(change.review_commented change.base_failed ticket.change_linked)
+  def not_startable,
+    do: ~w(change.review_commented change.base_failed change.checks_passed ticket.change_linked)
 
   @doc false
   # kind_labels/1 is the label of each event kind that an adapter of the workspace's

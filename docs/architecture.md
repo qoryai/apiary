@@ -71,9 +71,10 @@ beside it:
   (`change_requests`), a work item, or one of the adapter's collections, and the row
   has the state, `open` or `cleared`, the adapter's line, the event's time and, for a
   comment on a change request, the comment. An open row of a change request's failed checks
-  has `failed_checks`, the name of each check and the log that the adapter sent for it,
-  until it is cleared. Only the run API reads them, for a run of a process that starts on
-  the event. A row is deleted with its subject.
+  has `failed_checks`, the name of each check and the log that the adapter sent for it, and
+  one of checks that passed has `checks`, the name and the state of every check, until the
+  row is cleared. Only the run API reads them: the logs for a run of a process that starts
+  on the event, the names and states for every run. A row is deleted with its subject.
   `Apiary.Facts.Starter` starts a run of the process that starts on a fact, when the event
   opens it and when a run ends, inside the transaction that stores the event or the end.
   Its locks come in this order: the work item, its change requests and their links, the

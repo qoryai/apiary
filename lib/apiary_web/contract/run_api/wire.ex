@@ -14,8 +14,9 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   #   its outputs with each check result, the newest verdict with its points, each
   #   workflow's newest verdict without its points, the stage's gaps (why it waits for a
   #   workflow, or the failed checks that started its round), the work item's notes, then a
-  #   note for each open event of its change requests (`event_notes/2`), and the commits its
-  #   earlier runs pushed (`pushed_commits`).
+  #   note for each open event of its change requests (`event_notes/2`), the commits its
+  #   earlier runs pushed (`pushed_commits`), and its open change requests with their checks
+  #   (`change_requests`), last, as a list of checks can be long.
   # - `index/1`: every artifact of the work item with its versions, each version's files,
   #   writer, approvals (by a person, or `automatic`), whether it does
   #   not count (`Apiary.Artifacts.cancelled?/1`), whether it is a withdrawal, and the
@@ -108,7 +109,9 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
              {"notes",
               notes(Boundary.notes(work_item, dispatch_run)) ++
                 event_notes(Boundary.open_facts(work_item, dispatch_run), dispatch_run)},
-             {"pushed_commits", pushed_commits(Boundary.pushed_commits(work_item, run))}
+             {"pushed_commits", pushed_commits(Boundary.pushed_commits(work_item, run))},
+             {"change_requests",
+              Enum.map(Boundary.change_requests(work_item, dispatch_run), &change_request/1)}
            ]
        )}
     else
@@ -472,6 +475,21 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
          )
        end}
     ]
+  end
+
+  # An open change request with its checks (`Apiary.Facts.Reader.change_requests/2`).
+  defp change_request(%{checks: checks} = change_request) do
+    object([
+      {"collection", change_request.collection},
+      {"ref", change_request.ref},
+      {"checks",
+       object([
+         {"version", checks.version},
+         {"state", checks.state},
+         {"items",
+          for(item <- checks.items, do: object([{"name", item.name}, {"state", item.state}]))}
+       ])}
+    ])
   end
 
   @criteria_kinds ~w(request_changes move escalation)

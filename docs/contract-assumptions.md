@@ -2279,9 +2279,9 @@ The `204` changes nothing for:
 - an `open` event of a `collection_ref` of a linked collection that has no open item;
 - a `cleared` event with no record of its subject, kind and key;
 - an event whose state is the record's state, and an event whose `time` is not later
-  than the record's `time`. One exception: an `open` `change.checks_failed` event with a
-  later `time` than its open record replaces the record's `summary`, `failed_checks` and
-  `time`, and starts no run.
+  than the record's `time`. One exception: an `open` `change.checks_failed` or
+  `change.checks_passed` event with a later `time` than its open record replaces the
+  record's `summary`, checks and `time`, and starts no run.
 
 Three kinds change the change request as well as the record:
 
@@ -2303,8 +2303,17 @@ An `open` `change.checks_failed` event may have `failed_checks`: 1 to 5 checks, 
 its `name` and, optionally, its `log`. The schema refuses it for `cleared` and for every
 other kind. Qory Apiary keeps it on the record until the record is cleared, by an event or
 by the close or the accept of the change request. Only a run of a process that starts on
-the event gets it, in the event's note ([run-api.md](contract/run-api.md)). It is on no
-page and in no log line.
+the event gets it, in the event's note ([run-api.md](contract/run-api.md)). Every run gets
+the names, without the logs, in `change_requests` of `GET work-item`. It is on no page and
+in no log line.
+
+An `open` `change.checks_passed` event has `checks`: 1 to 1,000 checks, each with its `name`
+and its `state`, `passed` or `no_result`. Qory Apiary keeps it on the record as long as
+`failed_checks`, shows it on no page and starts no run for the kind, also where a process
+starts on it. Every run gets it in `change_requests` of `GET work-item`. Two versions of one
+change request can have an open event at once, as a `cleared` can come late or never. A run
+then gets the checks of one version: the `key` of the open event with the latest `time`,
+among `change.checks_failed`, `change.checks_running` and `change.checks_passed`.
 
 A `ticket.change_linked` event has `url`, the https address of a change request, and
 `work_item_id` as its subject. The schema refuses the kind without `url`, with another

@@ -19,7 +19,12 @@ defmodule Apiary.Facts.Fact do
   # map with `name` and, where the adapter sent one, `log`. It is nil for an event without
   # them, for every other kind, and once the record is cleared. A log is text from outside
   # that can have anything in it, so no query loads the column unless it selects it, and
-  # no inspect prints it: `Apiary.Facts.Reader.failed_checks/1` alone reads it, for a run.
+  # no inspect prints it: `Apiary.Facts.Reader` alone reads it, for a run.
+  #
+  # `checks` is every check of an open `change.checks_passed` record, each a map with `name`
+  # and `state`, `passed` or `no_result`. It is nil for every other kind and once the record
+  # is cleared. It can have 1,000 checks, so no query loads the column unless it selects it:
+  # `Apiary.Facts.Reader.change_requests/2` alone reads it, for a run.
   #
   # `handled_at` is when a session of a run handled the open record
   # (`Apiary.Stages.Order`), or, for a comment, when a take in took it with the
@@ -65,6 +70,7 @@ defmodule Apiary.Facts.Fact do
     field :comment_url, :string
     field :url, :string
     field :failed_checks, {:array, :map}, load_in_query: false, redact: true
+    field :checks, {:array, :map}, load_in_query: false
     field :handled_at, :utc_datetime_usec
     field :handled_by, :map, default: %{}
     field :started_by, :map

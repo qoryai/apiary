@@ -204,6 +204,12 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
   @spec failed_checks([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => [map]}
   def failed_checks(ids), do: Apiary.Facts.Reader.failed_checks(ids)
 
+  # The open change requests of the work item, and the one that the run of the queue
+  # `dispatch_run` names, with their checks (`Apiary.Facts.Reader.change_requests/2`).
+  @spec change_requests(WorkItem.t(), DispatchRun.t()) :: [map]
+  def change_requests(work_item, dispatch_run),
+    do: Apiary.Facts.Reader.change_requests(work_item, dispatch_run)
+
   # The commits the work item's earlier runs reported pushing (`Apiary.Runs.PushedCommit`).
   @spec pushed_commits(WorkItem.t(), Apiary.Runs.Run.t()) :: [map]
   def pushed_commits(work_item, run), do: Apiary.Runs.PushedCommit.for_run(work_item, run)

@@ -33,6 +33,10 @@ defmodule Apiary.Facts.ReaderTest do
   }
 
   @ended ~U[2026-12-01 09:45:00.000000Z]
+  @checks [
+    %{"name" => "test", "state" => "passed"},
+    %{"name" => "deploy", "state" => "no_result"}
+  ]
 
   setup do
     %{scope: scope} = sign_up_fixture()
@@ -219,16 +223,18 @@ defmodule Apiary.Facts.ReaderTest do
            ] = Reader.open(work_item)
   end
 
-  test "a change.base_failed or change.review_commented record is never listed",
+  test "a change.base_failed, change.checks_passed or change.review_commented record is never listed",
        %{work_item: work_item} do
     starts(work_item, [
       @conflicts,
       %{"id" => "base", "when" => %{"event" => "change.base_failed"}},
+      %{"id" => "passed", "when" => %{"event" => "change.checks_passed"}},
       %{"id" => "comments", "when" => %{"event" => "change.review_commented"}}
     ])
 
     change_request = change_request(work_item)
     record(change_request, "change.base_failed")
+    record(change_request, "change.checks_passed", checks: @checks)
 
     record(change_request, "change.review_commented",
       comment_author_name: "Robin",
@@ -338,5 +344,103 @@ defmodule Apiary.Facts.ReaderTest do
     )
 
     assert Reader.open(work_item) == []
+  end
+
+  describe "change_requests/2" do
+    # The checks of the one change request of a new work item, after the open records
+    # `records`, each `{kind, key, minute of the event, attributes}`.
+    defp checks_of(scope, records) do
+      work_item = work_item_fixture(scope)
+      change_request = change_request(work_item)
+
+      for {kind, key, minute, attrs} <- records do
+        at = DateTime.add(~U[2026-12-01 09:00:00.000000Z], minute, :minute)
+        record(change_request, "change.checks_" <> kind, [key: key, reported_at: at] ++ attrs)
+      end
+
+      assert [%{checks: checks}] = Reader.change_requests(work_item, nil)
+      checks
+    end
+
+    @passed {"passed", "old", 10, [checks: @checks]}
+    @items [%{name: "test", state: "passed"}, %{name: "deploy", state: "no_result"}]
+    @unknown %{version: nil, state: "unknown", items: []}
+
+    test "each state of one version: failed before running, and running before passed",
+         %{scope: scope} do
+      failed = [failed_checks: [%{"name" => "test", "log" => "1 failed"}, %{"name" => "links"}]]
+      names = [%{name: "test", state: "failed"}, %{name: "links", state: "failed"}]
+
+      for {records, expected} <- [
+            {[], @unknown},
+            {[{"passed", "old", 10, [state: :cleared]}], @unknown},
+            {[@passed], %{version: "old", state: "passed", items: @items}},
+            {[@passed, {"running", "old", 5, []}],
+             %{version: "old", state: "running", items: []}},
+            {[@passed, {"running", "old", 5, []}, {"failed", "old", 1, failed}],
+             %{version: "old", state: "failed", items: names}},
+            {[{"failed", "old", 1, []}], %{version: "old", state: "failed", items: []}}
+          ] do
+        assert checks_of(scope, records) == expected
+      end
+    end
+
+    test "with two versions open, the version of the newest event counts alone",
+         %{scope: scope} do
+      for {records, state} <- [
+            {[{"failed", "old", 10, []}, {"running", "new", 20, []}], "running"},
+            {[@passed, {"running", "new", 20, []}], "running"},
+            {[@passed, {"failed", "new", 20, []}], "failed"},
+            {[{"failed", "old", 10, []}, {"passed", "new", 20, [checks: @checks]}], "passed"}
+          ],
+          records <- [records, Enum.reverse(records)] do
+        assert %{version: "new", state: ^state} = checks_of(scope, records)
+      end
+    end
+
+    test "each open change request of the work item, the first opened first, and no other",
+         %{scope: scope, work_item: work_item} do
+      docs =
+        change_request(work_item,
+          collection: "example/docs",
+          opened_at: ~U[2026-11-21 09:00:00.000000Z]
+        )
+
+      shop = change_request(work_item, external_ref: "#34")
+      change_request(work_item, state: :closed, ended_at: @ended)
+      change_request(work_item, state: :accepted, ended_at: @ended)
+      change_request(work_item_fixture(scope))
+
+      seen =
+        seen_change_request_fixture(work_item.organisation_id,
+          external_ref: "#7",
+          opened_at: ~U[2026-11-22 09:00:00.000000Z]
+        )
+
+      record(docs, "change.checks_running", key: "d1")
+      record(shop, "change.checks_passed", key: "s1", checks: @checks)
+
+      opened = [
+        %{
+          collection: "example/shop",
+          ref: "#34",
+          checks: %{version: "s1", state: "passed", items: @items}
+        },
+        %{
+          collection: "example/docs",
+          ref: nil,
+          checks: %{version: "d1", state: "running", items: []}
+        }
+      ]
+
+      assert Reader.change_requests(work_item, nil) == opened
+
+      # A run that names a change request gets it too, and so does a run of a work item
+      # that was taken in from it.
+      all = opened ++ [%{collection: "example/shop", ref: "#7", checks: @unknown}]
+      run = %Apiary.Dispatches.DispatchRun{named_change_request_id: seen.id}
+      assert Reader.change_requests(work_item, run) == all
+      assert Reader.change_requests(%{work_item | source_change_request_id: seen.id}, nil) == all
+    end
   end
 end

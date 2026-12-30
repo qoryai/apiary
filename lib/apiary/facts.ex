@@ -25,6 +25,10 @@ defmodule Apiary.Facts do
   # alone. The event has it as sent, each check with its `name` and, where it has one, its
   # `log`, and nil for a body without it. No other member of a check is kept.
   #
+  # The schema has `checks` for an `open` event of the kind `change.checks_passed` alone,
+  # which it requires there. The event has each check with its `name` and `state`, and nil
+  # for a body of every other kind.
+  #
   # ## The answers: `report/2`
   #
   # In the contract's order: `{:error, :forbidden}` for a key that may not report
@@ -66,16 +70,16 @@ defmodule Apiary.Facts do
   # An `open` event with no record makes one. An event whose state is the record's, and
   # one whose `time` is not later than the record's, changes nothing, so a repeat and a
   # late event are dropped, with one exception: a later `open` event of an open
-  # `change.checks_failed` record. The adapter sends it when another check of the same
-  # commit fails. It replaces the record's summary, failed checks and time, and does
-  # nothing else: the record stays handled if it was, and no run starts. A `cleared` event
-  # with no record changes nothing. Any other event sets the record's state, summary, time,
-  # comment and failed checks, and an `open` one takes off the mark of a member's Run
-  # another round on a comment (`Apiary.Facts.Comments`).
+  # `change.checks_failed` or `change.checks_passed` record. The adapter sends it when the
+  # list of checks changes for the same commit. It replaces the record's summary, checks
+  # and time, and does nothing else: the record stays handled if it was, and no run starts.
+  # A `cleared` event with no record changes nothing. Any other event sets the record's
+  # state, summary, time, comment and checks, and an `open` one takes off the mark of a
+  # member's Run another round on a comment (`Apiary.Facts.Comments`).
   #
-  # The failed checks go once the record is cleared, by an event or with its change
-  # request. The logs in them are text from outside, so each statement that writes them is
-  # kept out of the query log (`log: false`).
+  # The checks go once the record is cleared, by an event or with its change request. The
+  # logs of failed ones are text from outside, so each statement that writes them is kept
+  # out of the query log (`log: false`).
   #
   # A record of a seen change request has no work item and no workspace, so nothing that
   # reads the records of a work item finds it.
@@ -147,6 +151,9 @@ defmodule Apiary.Facts do
 
   @action :"work_item_event.report"
 
+  # The kinds whose later `open` event replaces the checks of an open record.
+  @listing_checks ~w(change.checks_failed change.checks_passed)
+
   @typedoc "The subject of an event, as the body has it."
   @type subject ::
           {:change_request, version_public_id :: String.t(), collection :: String.t()}
@@ -157,6 +164,7 @@ defmodule Apiary.Facts do
   @typedoc "An adapter's event."
   @type event :: %{
           optional(:failed_checks) => [%{String.t() => String.t()}] | nil,
+          optional(:checks) => [%{String.t() => String.t()}] | nil,
           time: DateTime.t(),
           kind: String.t(),
           key: String.t(),
@@ -186,7 +194,8 @@ defmodule Apiary.Facts do
          subject: subject(body),
          comment: comment(body["comment"]),
          url: body["url"],
-         failed_checks: failed_checks(body["failed_checks"])
+         failed_checks: checks(body["failed_checks"], ["name", "log"]),
+         checks: checks(body["checks"], ["name", "state"])
        }}
     else
       _ -> :error
@@ -209,8 +218,8 @@ defmodule Apiary.Facts do
 
   defp comment(nil), do: nil
 
-  defp failed_checks(nil), do: nil
-  defp failed_checks(checks), do: Enum.map(checks, &Map.take(&1, ["name", "log"]))
+  defp checks(nil, _members), do: nil
+  defp checks(checks, members), do: Enum.map(checks, &Map.take(&1, members))
 
   @doc """
   report/2 keeps `event`, sent with the key of `key_scope`, as the module says:
@@ -484,7 +493,7 @@ defmodule Apiary.Facts do
 
   # `:changed` once the record of `of`, the event's kind and its key says the event;
   # `:unchanged` for a repeat, a late event, and a `cleared` with no record, and for a
-  # later event of failed checks, which replaces what the open record says and starts no run.
+  # later event that lists checks, which replaces what the open record says and starts no run.
   defp store(of, adapter_id, event) do
     case {Repo.one(from f in record(of, event), lock: "FOR UPDATE"), event.state} do
       {nil, :cleared} ->
@@ -493,7 +502,7 @@ defmodule Apiary.Facts do
       {nil, :open} ->
         insert(of, adapter_id, event)
 
-      {%Fact{state: :open} = fact, :open} when event.kind == "change.checks_failed" ->
+      {%Fact{state: :open} = fact, :open} when event.kind in @listing_checks ->
         say_again(fact, event)
 
       {%Fact{state: state}, state} ->
@@ -540,7 +549,7 @@ defmodule Apiary.Facts do
     if DateTime.compare(event.time, fact.reported_at) == :gt do
       Repo.update_all(
         from(f in Fact, where: f.id == ^fact.id),
-        [set: Keyword.take(said(event), [:summary, :failed_checks, :reported_at])],
+        [set: Keyword.take(said(event), [:summary, :failed_checks, :checks, :reported_at])],
         log: false
       )
     end
@@ -581,7 +590,8 @@ defmodule Apiary.Facts do
       comment_text: comment && comment.text,
       comment_url: comment && comment.url,
       url: event.url,
-      failed_checks: event[:failed_checks]
+      failed_checks: event[:failed_checks],
+      checks: event[:checks]
     ]
   end
 
@@ -650,7 +660,12 @@ defmodule Apiary.Facts do
           where: f.change_request_id == ^id and f.state == :open,
           where: not (f.kind == ^event.kind and f.key == ^event.key)
         ),
-        set: [state: :cleared, failed_checks: nil, updated_at: DateTime.utc_now()]
+        set: [
+          state: :cleared,
+          failed_checks: nil,
+          checks: nil,
+          updated_at: DateTime.utc_now()
+        ]
       )
 
       reported_handed_over(id)
