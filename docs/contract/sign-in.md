@@ -158,8 +158,8 @@ an older token, the sign-in ends.
 
 A refresh is refused with `invalid_grant` once
 
-- the person logged out of Qory Apiary or of a connected application, in the browser they
-  signed in with, or their session there is over;
+- the person logged out of Qory Apiary, or a connected application logged them out, in the
+  browser they signed in with, or their session there is over;
 - they changed their password, or their account was suspended or deleted;
 - the application's address changed.
 
