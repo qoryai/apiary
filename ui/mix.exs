@@ -19,7 +19,7 @@ defmodule QoryUI.MixProject do
 
   defp deps do
     [
-      {:phoenix_live_view, "~> 1.2.0"},
+      {:phoenix_live_view, "~> 1.2.17"},
       {:gettext, "~> 1.0"},
       {:jason, "~> 1.2", only: :test},
       {:heroicons,
