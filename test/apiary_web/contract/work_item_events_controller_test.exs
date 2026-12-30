@@ -120,7 +120,8 @@ defmodule ApiaryWeb.Contract.WorkItemEventsControllerTest do
     do: (SignedRequest.now() + offset) |> DateTime.from_unix!() |> DateTime.to_iso8601()
 
   # The contract's body `path` as the adapter sends it `offset` seconds from now, with the
-  # ids that Qory Apiary gave in place of the contract's, and `changes` merged in.
+  # ids that Qory Apiary gave and the setup's ref in place of the contract's, and `changes`
+  # merged in.
   defp body(ctx, path, offset \\ 0, changes \\ %{}) do
     path
     |> fixture()
@@ -128,6 +129,9 @@ defmodule ApiaryWeb.Contract.WorkItemEventsControllerTest do
     |> Map.new(fn
       {member, id} when member in ~w(change_request_id work_item_id) ->
         {member, Map.fetch!(ctx.ids, id)}
+
+      {"change_ref", ref} ->
+        {"change_ref", %{ref | "ref" => @ref}}
 
       other ->
         other
@@ -179,7 +183,7 @@ defmodule ApiaryWeb.Contract.WorkItemEventsControllerTest do
   describe "the contract's bodies" do
     test "each of work-item-events/ and closed/ is a signed 204 that keeps its record", ctx do
       paths = fixtures("work-item-events/*.json") ++ fixtures("closed/work-item-events-*.json")
-      assert length(paths) == 27
+      assert length(paths) == 30
 
       for {path, index} <- Enum.with_index(paths) do
         reset(ctx)
@@ -216,7 +220,7 @@ defmodule ApiaryWeb.Contract.WorkItemEventsControllerTest do
 
     test "each of invalid/ is 400 invalid_request, signed, as written, and keeps nothing", ctx do
       paths = fixtures("invalid/work-item-events-*.json")
-      assert length(paths) == 95
+      assert length(paths) == 101
 
       # The contract's time is far from the clock: the body's 400 comes before the time's 401.
       for path <- paths do

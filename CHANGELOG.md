@@ -3426,7 +3426,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the selected track. On another tab, **Approve** is disabled until you pick a track on
   the **Explore** tab.
 - The save of a harness document checks it against the run contract's documents schema
-  at integrations `73ff7606`. A workflow of a stack that the document defines may have
+  at integrations `1aa48339`. A workflow of a stack that the document defines may have
   `judges`, `review_group` or `reviewers`, not both, `before_session` and `docker`, as in
   `qory-stack.yaml`. Below the top level, the schema leaves a member that it does not
   define open, so the save no longer refuses one, such as a flat key or another kind

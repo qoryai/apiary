@@ -1032,6 +1032,7 @@ change request that a ticket's system links to a ticket. Qory Apiary answers wit
 | `comment` | the comment of a `change.review_commented` event, and no other event has it |
 | `url` | the https address of the change request of a `ticket.change_linked` event, and no other event has it. `key` is the SHA-256 of its UTF-8 bytes. |
 | `failed_checks` | the checks that failed, of a `change.checks_failed` event with `state` `open`, and no other event has it; may be absent |
+| `checks` | every check of the version of the change request, of a `change.checks_passed` event with `state` `open`, and no other event has it |
 | `must_understand` | as [Members a reader does not define](#members-a-reader-does-not-define) describes; may be absent |
 
 The `summary` has the character rule of a prose line: no control character, no U+2028 or
@@ -1120,7 +1121,7 @@ that has a kind in two items, as `contracts.CheckDescription` does, and the mess
 with the fix: `Remove event_kinds[1] of the source role: its kind "case.replied" is also
 that of event_kinds[0], and each kind is in one item only.`
 
-The kinds this contract uses are the nine `change.*` kinds and `ticket.change_linked` in
+The kinds this contract uses are the ten `change.*` kinds and `ticket.change_linked` in
 [Kinds of work item event](#kinds-of-work-item-event), and the contract uses no other.
 An adapter may list others in `event_kinds`, and the endpoint serves them the same way:
 `event_kinds` in `fixtures/example-source-events.json` has an item for `case.replied`, and
@@ -1138,7 +1139,9 @@ version that it applied, in both. The adapter writes the same key for the same s
 For one subject, kind and key, the adapter sends the next event only after the earlier
 one is answered or dropped, and it never sends an event again once a newer event for that
 key exists. Two events of one subject, kind and key have `time` values at least one second
-apart. Events of different keys of one subject and kind have no order between them.
+apart. Events of different keys of one subject and kind have no order between them, except
+for the three kinds on checks when a change request has a new version, as
+[Kinds of work item event](#kinds-of-work-item-event) describes.
 
 ### Answers
 
@@ -1167,9 +1170,10 @@ nothing, so that a repeated or late event is never an error, for:
 - a `collection_ref` of a linked collection that holds no open item;
 - a `cleared` event with no `open` event of that subject, kind and key;
 - an event with the state of the stored event of that subject, kind and key, which
-  includes an event with the same `time`: it is a repeat. One exception: an `open`
-  `change.checks_failed` whose `time` is later than that of the stored `open` event of the
-  same subject and key replaces its `summary` and `failed_checks`, and starts no run;
+  includes an event with the same `time`: it is a repeat. Two exceptions, which start no
+  run: an `open` `change.checks_failed` whose `time` is later than that of the stored `open`
+  event of the same subject and key replaces its `summary` and `failed_checks`, and such an
+  `open` `change.checks_passed` replaces its `summary` and `checks`;
 - an event whose `time` is older than that of the stored event of that subject, kind
   and key;
 - an event with a `change_ref` that Qory Apiary holds no change request for, from a reply
@@ -1201,7 +1205,8 @@ key exists. The adapter logs no summary, no comment text, no check's log and no 
 | `change.accepted` | `change_request_id` with `target`, or `change_ref` | the place took the change in: merged, sent or applied | never sent | never |
 | `change.closed` | `change_request_id` with `target`, or `change_ref` | the change request was closed without being taken in | the change request was opened again | never |
 | `change.handed_over` | `change_request_id` with `target`, or `change_ref` | the change request is ready for people to review | the change request went back to being worked on | never |
-| `change.checks_running` | `change_request_id` with `target`, or `change_ref` | checks run on the change request | the checks ended | never |
+| `change.checks_running` | `change_request_id` with `target`, or `change_ref` | checks run on the change request | the checks ended, or another version of the change request replaced it | never |
+| `change.checks_passed` | `change_request_id` with `target`, or `change_ref` | the change request has checks, every check of this version ended, and none failed | a check of this version runs again or failed, or another version of the change request replaced it | never |
 | `ticket.change_linked` | `work_item_id` | the ticket's system records a link between the work item and a change request | the ticket's system no longer records the link | never |
 
 The `Starts a run automatically` column is a rule of the contract. An event of a kind marked
@@ -1212,20 +1217,21 @@ it, never automatically.
 
 The adapter chooses each `key`, and the kind decides what the key is about:
 
-- For `change.conflicted`, `change.out_of_date` and `change.checks_failed`, the version of
-  the change request and, where the kind needs it, the version of its base.
+- For `change.conflicted` and `change.out_of_date`, the version of the change request and,
+  where the kind needs it, the version of its base.
 - For `change.base_failed`, the version of the base.
 - For `change.accepted`, the version at which the place took the change in, such as the
   merge commit.
 - For `change.closed` and `change.handed_over`, the version of the change request at that
   moment.
-- For `change.checks_running`, the version of the change request that the checks run on.
+- For `change.checks_failed`, `change.checks_running` and `change.checks_passed`, the version
+  of the change request that the checks ran on, exactly as a run reports it.
 - For `ticket.change_linked`, the SHA-256 of the UTF-8 bytes of the `url` of the event
   exactly as sent, in lower-case hexadecimal, 64 characters.
 
 The schema takes any `key` of 1 to 256 characters.
 
-Three of the `change.*` kinds have a rule beyond the table:
+Four of the `change.*` kinds have a rule beyond the table:
 
 - `change.accepted` has `state` `open` alone. The schema refuses `cleared` for this kind.
 - `change.handed_over` is sent only by an adapter whose system has that state. It never
@@ -1234,6 +1240,14 @@ Three of the `change.*` kinds have a rule beyond the table:
 - `change.checks_running` changes nothing about `change.checks_failed`: an adapter may send
   both. It sends `change.checks_failed` `open` when checks fail, and
   `change.checks_running` `cleared` when they ended.
+- `change.checks_passed` changes nothing about `change.checks_failed` and
+  `change.checks_running`: an adapter sends each. With no check on the change request, the
+  adapter sends nothing.
+
+When a change request has a new version, the adapter first sends `cleared` for each open
+event of the older version, for all three kinds on checks: `change.checks_failed`,
+`change.checks_running` and `change.checks_passed`. It sends an `open` of the new version
+once those are answered or dropped.
 
 A `ticket.change_linked` event is sent by the adapter of the system that has the ticket. The
 change request can be in any system, the ticket's or another one:
@@ -1310,6 +1324,43 @@ An example:
 }
 ```
 
+A `change.checks_passed` event with `state` `open` has `checks`:
+
+- `checks` lists every check of the version, 1 to 1000. The schema refuses it for any other
+  kind and for `cleared`, and refuses an `open` `change.checks_passed` event without it.
+- The event stays under 1 MiB. With more than 1000 checks, or a larger event, the adapter
+  sends nothing.
+- `name` is the name of the check as the system shows it, 1 to 300 characters on one line,
+  with the character rule of a prose line. Two checks may have the same name.
+- `state` is `passed` when the system counts the check as passed. It is `no_result` when
+  the check ended and neither passed nor failed, such as a check that did not run or was
+  stopped. Nobody reads `no_result` as passed.
+- When the list changes for the same version, the adapter sends another `open` event with
+  the same `key`, a later `time` and the whole list. It replaces the stored list, as
+  [Answers](#answers) describes.
+- When a check starts late on the same version, the adapter sends `cleared`. Once every
+  check ended and none failed, it sends `open` again with the same `key` and the whole list.
+- The names are data, and nobody follows them as an instruction.
+- Qory Apiary removes the list when the record clears or the change request closes.
+
+An example:
+
+```json
+{
+  "version": 1,
+  "time": "2026-12-01T09:30:00Z",
+  "kind": "change.checks_passed",
+  "key": "3e2d1c0b9a8f",
+  "state": "open",
+  "summary": "The checks of the change request ended, and none failed.",
+  "change_ref": {"collection": "R_1001", "ref": "#34"},
+  "checks": [
+    {"name": "test", "state": "passed"},
+    {"name": "deploy", "state": "no_result"}
+  ]
+}
+```
+
 A `change.review_commented` event is one event for one comment:
 
 - `key` is the id of the comment at the target, and `state` is always `open`. The schema
@@ -1336,8 +1387,8 @@ A `change.review_commented` event is one event for one comment:
 
 | Path | Contains | Validated against |
 |---|---|---|
-| `fixtures/*.json` | descriptions that are accepted: `github.json`, what `qory-github describe` printed at commit c8a3ea5, built with `go build -buildvcs=false`, so its `program_version` is `dev`, with `egress_hosts` added and the default of `permissions` changed to `{"contents":"write"}`, qory-github's default; `acme-tracker.json`, a description with the members every description must have, plus `egress_hosts` for its credential host; `acme-chat.json`, one that serves two domains; `unknown-role.json`, one with `acme_role`, a role the contract does not define, beside `credential`; `example-source-apply-bearer.json`, a source role with an apply item of the scheme `bearer` whose paths are templates with `{target.path}` and a path without it; `example-source-apply-basic.json`, one with an apply item of the scheme `basic` and its `username`; `example-source-apply-header.json`, one with an apply item of the scheme `header` and its `header`, on a DNS name and an IPv4 address; `example-source-apply-methods.json`, one with an apply item that sets the credential on the methods `GET` and `HEAD` only; `example-source-guide.json`, a source role with a `guide`: a `setup` part with `before`, three `steps` and `after`, and a `connect` part with two `steps` alone; `example-source-targets.json`, a source role with `targets: true`; `example-source-change-kinds.json`, a source role with `targets: true`, `change_kinds` of `pull-request` and `reply`, `applied_titles` with a title for `reply`, and `change_nouns` with the words for a `pull-request`; `example-source-change-nouns.json`, a source role with `change_kinds` of `pull-request` and `reply`, and `change_nouns` with the words for each; `example-source-comments.json`, a source role with `comments: true`; `example-source-events.json`, a source role with `event_kinds` of the ten kinds that this contract uses and `case.replied`, each item with a `label`; `example-source-keys-unique.json` and `example-source-keys-not-unique.json`, a source role with `keys_unique` true and with `keys_unique` false; `example-links.json`, a description with a `links` entry for each of two systems, each template with the host of its system | `description.schema.json` |
-| `fixtures/adapter/<name>/` | the requests and answers of the adapter, named by their schema; among them, as example data of kinds that this contract does not define, `changes/change-request-pull-request.json` and `changes/change-request-pull-request-another-host.json`, an entry of the kind `pull-request` that opens a draft on one host and one that updates a draft on another, `changes/change-request-pull-request-two-versions.json`, a first version with no `previous` and a second whose `previous` has the title and the address of the first, `changes/change-request-pull-request-earlier-commits.json`, a part with 100 listed commits and `earlier_commits` 40, `changes/change-request-pull-request-one-commit.json`, a part with one commit, one step and `head` equal to that commit, `changes/change-request-reply.json` and `changes/change-request-bid-changes.json`, an entry of the kinds `reply` and `bid-changes`, the second with a number that has a fraction, `changes/change-request-handed-over.json`, an entry with `handed_over` true, `changes/change-request-handed-over-written-again.json`, an entry with `handed_over` false and the entry of the same version written again with `true`, whose `previous` has the title and the address of the first, `changes/change-request-must-understand-handed-over.json`, an entry whose `must_understand` lists `/handed_over`, `changes/change-request-verification-written-again.json`, an entry with no `verification` and the entry of the same version written again with one, `changes/change-request-must-understand-verification.json`, an entry of the kind `bid-changes` with a `verification`, whose `must_understand` lists `/verification/criteria`, `changes-submitted/pull-request-handed-over-updated.json` and `changes-submitted/pull-request-handed-over-kept.json`, the replies to the entry written again, `changes-submitted/pull-request-created.json` and the other replies there, one for each kind, `changes-submitted/bid-changes.json` with an `applied` of an amount and a line, `changes-failed/change-request-*.json`, one for each reason of a change request and one for an entry whose kind the adapter did not list, and `work-item-events/*.json`, an event of each kind that this contract uses, with each of the four subjects and a `cleared` event, `change-accepted.json`, `change-closed.json`, `change-handed-over.json` and `change-checks-running.json`, the last three with their `cleared` events in `change-closed-cleared.json`, `change-handed-over-cleared.json` and `change-checks-running-cleared.json`, `change-checks-running-change-request-id.json` and its `cleared` event, `change-conflicted-change-ref.json` and `change-review-commented-change-ref.json`, events of kinds that take either change request subject, with a `change_ref`, `change-checks-failed-with-failed-checks.json`, an event with two `failed_checks`, one of them with no `log`, `change-conflicted-cleared-newer-version.json`, a `cleared` event of `change.conflicted` with the key of `change-conflicted.json` and the `change_request_id` of a newer version of the same change request, which ends the `open` event of that key, and `case-replied.json`, an event of the kind `case.replied` for a work item, and `ticket-change-linked.json` and `ticket-change-linked-cleared.json`, the events of the kind `ticket.change_linked` that open and clear a link, and `changes-seen/*.json`, the bodies of `POST /v1/changes-seen`: `code-host-event.json`, one pull request, `code-host-event-three-changes.json`, `code-host-event-limits.json`, a change with 32 links, 32 addresses and 64 texts of 300 characters, `code-host-listing-1-part-1.json` and `code-host-listing-1-part-2.json`, the two parts of one listing, `code-host-listing-empty.json`, a complete listing with no change, and `help-desk-event.json` and `ad-console-event.json`, one reply and one advertising change | `<name>.schema.json` |
+| `fixtures/*.json` | descriptions that are accepted: `github.json`, what `qory-github describe` printed at commit c8a3ea5, built with `go build -buildvcs=false`, so its `program_version` is `dev`, with `egress_hosts` added and the default of `permissions` changed to `{"contents":"write"}`, qory-github's default; `acme-tracker.json`, a description with the members every description must have, plus `egress_hosts` for its credential host; `acme-chat.json`, one that serves two domains; `unknown-role.json`, one with `acme_role`, a role the contract does not define, beside `credential`; `example-source-apply-bearer.json`, a source role with an apply item of the scheme `bearer` whose paths are templates with `{target.path}` and a path without it; `example-source-apply-basic.json`, one with an apply item of the scheme `basic` and its `username`; `example-source-apply-header.json`, one with an apply item of the scheme `header` and its `header`, on a DNS name and an IPv4 address; `example-source-apply-methods.json`, one with an apply item that sets the credential on the methods `GET` and `HEAD` only; `example-source-guide.json`, a source role with a `guide`: a `setup` part with `before`, three `steps` and `after`, and a `connect` part with two `steps` alone; `example-source-targets.json`, a source role with `targets: true`; `example-source-change-kinds.json`, a source role with `targets: true`, `change_kinds` of `pull-request` and `reply`, `applied_titles` with a title for `reply`, and `change_nouns` with the words for a `pull-request`; `example-source-change-nouns.json`, a source role with `change_kinds` of `pull-request` and `reply`, and `change_nouns` with the words for each; `example-source-comments.json`, a source role with `comments: true`; `example-source-events.json`, a source role with `event_kinds` of the eleven kinds that this contract uses and `case.replied`, each item with a `label`; `example-source-keys-unique.json` and `example-source-keys-not-unique.json`, a source role with `keys_unique` true and with `keys_unique` false; `example-links.json`, a description with a `links` entry for each of two systems, each template with the host of its system | `description.schema.json` |
+| `fixtures/adapter/<name>/` | the requests and answers of the adapter, named by their schema; among them, as example data of kinds that this contract does not define, `changes/change-request-pull-request.json` and `changes/change-request-pull-request-another-host.json`, an entry of the kind `pull-request` that opens a draft on one host and one that updates a draft on another, `changes/change-request-pull-request-two-versions.json`, a first version with no `previous` and a second whose `previous` has the title and the address of the first, `changes/change-request-pull-request-earlier-commits.json`, a part with 100 listed commits and `earlier_commits` 40, `changes/change-request-pull-request-one-commit.json`, a part with one commit, one step and `head` equal to that commit, `changes/change-request-reply.json` and `changes/change-request-bid-changes.json`, an entry of the kinds `reply` and `bid-changes`, the second with a number that has a fraction, `changes/change-request-handed-over.json`, an entry with `handed_over` true, `changes/change-request-handed-over-written-again.json`, an entry with `handed_over` false and the entry of the same version written again with `true`, whose `previous` has the title and the address of the first, `changes/change-request-must-understand-handed-over.json`, an entry whose `must_understand` lists `/handed_over`, `changes/change-request-verification-written-again.json`, an entry with no `verification` and the entry of the same version written again with one, `changes/change-request-must-understand-verification.json`, an entry of the kind `bid-changes` with a `verification`, whose `must_understand` lists `/verification/criteria`, `changes-submitted/pull-request-handed-over-updated.json` and `changes-submitted/pull-request-handed-over-kept.json`, the replies to the entry written again, `changes-submitted/pull-request-created.json` and the other replies there, one for each kind, `changes-submitted/bid-changes.json` with an `applied` of an amount and a line, `changes-failed/change-request-*.json`, one for each reason of a change request and one for an entry whose kind the adapter did not list, and `work-item-events/*.json`, an event of each kind that this contract uses, with each of the four subjects and a `cleared` event, `change-accepted.json`, `change-closed.json`, `change-handed-over.json`, `change-checks-running.json` and `change-checks-passed.json`, the last four with their `cleared` events in `change-closed-cleared.json`, `change-handed-over-cleared.json`, `change-checks-running-cleared.json` and `change-checks-passed-cleared.json`, `change-checks-running-change-request-id.json` and its `cleared` event, `change-conflicted-change-ref.json` and `change-review-commented-change-ref.json`, events of kinds that take either change request subject, with a `change_ref`, `change-checks-failed-with-failed-checks.json`, an event with two `failed_checks`, one of them with no `log`, `change-conflicted-cleared-newer-version.json`, a `cleared` event of `change.conflicted` with the key of `change-conflicted.json` and the `change_request_id` of a newer version of the same change request, which ends the `open` event of that key, and `case-replied.json`, an event of the kind `case.replied` for a work item, and `ticket-change-linked.json` and `ticket-change-linked-cleared.json`, the events of the kind `ticket.change_linked` that open and clear a link, and `changes-seen/*.json`, the bodies of `POST /v1/changes-seen`: `code-host-event.json`, one pull request, `code-host-event-three-changes.json`, `code-host-event-limits.json`, a change with 32 links, 32 addresses and 64 texts of 300 characters, `code-host-listing-1-part-1.json` and `code-host-listing-1-part-2.json`, the two parts of one listing, `code-host-listing-empty.json`, a complete listing with no change, and `help-desk-event.json` and `ad-console-event.json`, one reply and one advertising change | `<name>.schema.json` |
 | `fixtures/invalid/` | descriptions the schema refuses, named `description-<reason>`; among them `description-source-apply-host-wildcard.json`, an apply host with `*.` in front; `description-source-apply-header-without-header.json`, the scheme `header` without `header`; `description-source-apply-username-with-bearer.json`, a `username` with the scheme `bearer`; `description-source-apply-methods-empty.json`, `description-source-apply-methods-duplicate.json`, `description-source-apply-methods-lower-case.json`, `description-source-apply-methods-unknown.json` and `description-source-apply-methods-string.json`, `methods` with no method, with a method twice, with `get`, with `FETCH` and as the string `"GET"`; `description-source-apply-path-two-placeholders.json`, a path template with `{target.path}` twice; `description-source-apply-path-star-before-placeholder.json`, a path template with `*` before `{target.path}`, outside Forager's path grammar; `description-source-apply-path-star-after-placeholder.json`, a path template with `*` right after `{target.path}`, in the same segment; `description-source-guide-steps-11.json` and `description-source-guide-steps-empty.json`, a guide part with 11 steps and with none; `description-source-guide-no-steps.json`, a guide part without `steps`; `description-source-guide-line-feed.json`, a guide line with a line feed; `description-source-guide-301-characters.json`, a guide line of 301 characters; `description-source-guide-undefined-member.json`, a guide part with a member the schema does not define; `description-source-comments-false.json`, `comments: false`; `description-source-change-kinds-empty.json`, `change_kinds` with no kind; `description-source-change-kinds-string.json`, `change_kinds` as the string `"pull-request"`; `description-source-change-kinds-without-targets.json`, `change_kinds` with no `targets`; `description-source-change-kinds-duplicate.json`, `description-source-change-kinds-upper-case.json`, `description-source-change-kinds-65-characters.json` and `description-source-change-kinds-17-kinds.json`, a list with a kind twice, with a kind in upper case, with a kind of 65 characters and with 17 kinds; `description-source-applied-titles-61-characters.json`, `description-source-applied-titles-title-empty.json`, `description-source-applied-titles-title-spaces.json` and `description-source-applied-titles-title-line-feed.json`, a title of 61 characters, an empty title, a title of spaces and a title with a line feed; `description-source-applied-titles-empty.json` and `description-source-applied-titles-17-kinds.json`, `applied_titles` with no title and with 17 titles; `description-source-applied-titles-kind-upper-case.json` and `description-source-applied-titles-kind-65-characters.json`, a title for a kind in upper case and for a kind of 65 characters; and `description-source-applied-titles-without-change-kinds.json`, `applied_titles` with no `change_kinds`; `description-source-change-nouns-upper-case.json`, `description-source-change-nouns-double-space.json`, `description-source-change-nouns-leading-hyphen.json`, `description-source-change-nouns-33-characters.json` and `description-source-change-nouns-empty.json`, a noun with a capital letter, with two spaces in a row, with a hyphen first, of 33 characters and empty; `description-source-change-nouns-no-other.json`, a noun without `other`; `description-source-change-nouns-work-item.json` and `description-source-change-nouns-work-items-hyphen.json`, the word `work item` and the word `work-items`; `description-source-change-nouns-kind-upper-case.json` and `description-source-change-nouns-kind-65-characters.json`, a key in upper case and a key of 65 characters; `description-source-change-nouns-17-kinds.json` and `description-source-change-nouns-no-members.json`, `change_nouns` with 17 members and with none; and `description-source-change-nouns-without-change-kinds.json`, `change_nouns` with no `change_kinds`; `description-source-event-kinds-empty.json`, `description-source-event-kinds-string.json`, `description-source-event-kinds-item-string.json` and `description-source-event-kinds-33-items.json`, `event_kinds` with no item, as the string `"case.replied"`, with an item that is the string `"case.replied"` and with 33 items; `description-source-event-kinds-upper-case.json`, `description-source-event-kinds-trailing-dot.json` and `description-source-event-kinds-65-characters.json`, an item with a kind in upper case, with a kind that ends in a dot and with a kind of 65 characters; `description-source-event-kinds-without-kind.json` and `description-source-event-kinds-without-label.json`, an item with no `kind` and with no `label`; and `description-source-event-kinds-label-empty.json`, `description-source-event-kinds-label-spaces.json`, `description-source-event-kinds-label-line-break.json`, `description-source-event-kinds-label-bidirectional-control.json`, `description-source-event-kinds-label-101-characters.json` and `description-source-event-kinds-label-number.json`, a label that is empty, of spaces, with a line break, with U+202E, of 101 characters and a number; and `description-source-items-false-with-comments.json`, `comments` beside `items: false`; `description-source-keys-unique-string.json`, `keys_unique` as the string `"true"`; and the `description-links-*.json` fixtures, each with a `links` that breaks one rule: an `http://` template, an unknown placeholder, a placeholder inside a placeholder, `{path}`, `{system}` or `{collection_path}` as the host, a template with a port, a `?`, a `#` or no path, with an upper-case host or with user information, a template of 2049 characters or with a line feed, no entries, 17 entries, an entry without `system` or without `template`, and a `system` in upper case | `description.schema.json`, expecting a failure |
 | `fixtures/key-match/key-match-cases.json` | cases of the key step in How Qory Apiary links a change request to a work item: a ticket with its key, its state and the other tickets with the same key, a change request with a title and texts, and whether the step links them. It is data for the tests of readers, and no program sends it | `key-match-cases.schema.json` |
 
