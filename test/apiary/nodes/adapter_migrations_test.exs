@@ -113,6 +113,12 @@ defmodule Apiary.Nodes.AdapterMigrationsTest do
   @named {20_261_216_090_000, Apiary.Repo.Migrations.NameTheChangeRequestARunMayWriteTo,
           "name_the_change_request_a_run_may_write_to"}
 
+  # The later migration of the keys of an adapter's connection. Its table has a key to the
+  # index of `adapter_connections` on `id`, `organisation_id` and `adapter_id`, which
+  # `@collections` drops: down first, and it stays down.
+  @connection_keys {20_270_101_090_400, Apiary.Repo.Migrations.KeepTheKeysOfAConnection,
+                    "keep_the_keys_of_a_connection"}
+
   @tables ~w(nodes access_keys access_key_enrolment_codes node_instances)
   @checks ~w(access_keys_place_check access_key_enrolment_codes_place_check
              access_keys_node_fkey access_keys_enrolment_code_fkey
@@ -147,7 +153,8 @@ defmodule Apiary.Nodes.AdapterMigrationsTest do
           @arch,
           @facts,
           @change_listings,
-          @named
+          @named,
+          @connection_keys
         ],
         not Code.ensure_loaded?(migration) do
       Application.app_dir(:apiary, "priv/repo/migrations")
@@ -168,6 +175,7 @@ defmodule Apiary.Nodes.AdapterMigrationsTest do
 
   defp down_all! do
     :ok = Apiary.EnvironmentStaleMark.back!()
+    down!(@connection_keys)
     down!(@named)
     down!(@change_listings)
     down!(@facts)
@@ -285,6 +293,7 @@ defmodule Apiary.Nodes.AdapterMigrationsTest do
     adapter_fixture()
 
     :ok = Apiary.EnvironmentStaleMark.back!()
+    down!(@connection_keys)
     down!(@named)
     down!(@change_listings)
     down!(@facts)

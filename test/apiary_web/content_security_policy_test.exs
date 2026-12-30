@@ -484,6 +484,7 @@ defmodule ApiaryWeb.ContentSecurityPolicyTest do
   defp value_of("version_id", "/v1/work-items/" <> _, _p), do: "av_0000000000000000"
   defp value_of("filename", "/v1/work-items/" <> _, _p), do: "screenshot.png"
   defp value_of("work_item_id", "/v1/work-items/" <> _, _p), do: "wi_0000000000000000"
+  defp value_of("connection_id", "/v1/connections/" <> _, _p), do: "ac_0000000000000000"
   defp value_of("version_id", _path, p), do: p.version_id
   defp value_of("type_id", "/:org/:workspace/settings/artifact-types/" <> _, p), do: p.type_id
   defp value_of("number", _path, p), do: p.work_item_number
