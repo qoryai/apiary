@@ -81,7 +81,10 @@ defmodule Apiary.Audit do
   instance admin, with the values before and after. Saving the support address
   (`Apiary.SupportAddress.save/2`) is an `instance.support_save` there, by the instance
   admin, with the address before and after: an https address without its query string or
-  fragment, an email address only as `"email"`. A new
+  fragment, an email address only as `"email"`. Connecting an application, changing and
+  removing it (`Apiary.ConnectedApplications`) are a `connected_application.create`, a
+  `connected_application.edit` and a `connected_application.delete` there, by the instance
+  admin, with its key's fingerprint alone. A new
   organisation's trail begins with the entry of its creation,
   `organisation.create` or the edition's action for it
   (`Apiary.Organisations.build_organisation/2`). An edition's actions leave their entries

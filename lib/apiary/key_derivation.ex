@@ -10,11 +10,12 @@ defmodule Apiary.KeyDerivation do
   | `:integrity` | `"apiary integrity v1"` | keys the integrity codes of stored rows (`Apiary.Integrity`) |
   | `:check` | `"apiary check v1"` | keys the check value of the secret the instance records at its first boot and compares at every boot (`Apiary.KeyCheck`) |
   | `:mail` | `"apiary mail v1"` | encrypts the SMTP password an instance admin saves in Instance settings › Mail (`Apiary.Mail.Password`) |
+  | `:application_signing` | `"apiary application signing v1"` | encrypts the key that signs what a connected application reads of a person (`Apiary.ConnectedApplications.SigningKey`) |
 
   Each derived key has a **key id**: the first 8 bytes of SHA-256 over
   `"apiary key id v1"` and the key, as 16 lowercase hexadecimal characters. It names the
   key without telling anything of it, and is stored beside what the key made (a wrapped
-  data key, an integrity code, the encrypted SMTP password), so that once the secret can be rotated a reader knows
+  data key, an integrity code, the encrypted SMTP password or signing key), so that once the secret can be rotated a reader knows
   which key to take, and one made under a key the instance no longer holds is told apart
   from one that is wrong.
 
@@ -37,13 +38,14 @@ defmodule Apiary.KeyDerivation do
     values: "apiary values v1",
     integrity: "apiary integrity v1",
     check: "apiary check v1",
-    mail: "apiary mail v1"
+    mail: "apiary mail v1",
+    application_signing: "apiary application signing v1"
   }
   @key_id_label "apiary key id v1"
   @hash_len 32
 
   @typedoc "A purpose a key is derived for."
-  @type purpose :: :values | :integrity | :check | :mail
+  @type purpose :: :values | :integrity | :check | :mail | :application_signing
 
   @typedoc "A key id: 16 lowercase hexadecimal characters."
   @type key_id :: String.t()
