@@ -2823,6 +2823,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the log-in of qory. While they have it, no machine starts a run for it. They hand it back,
   or a member frees it, and a machine goes on from there.
 <!-- /feature -->
+- An instance admin can connect other applications, which people then open with their Qory
+  Apiary account, by OpenID Connect (`docs/contract/sign-in.md`). An application reads the
+  person's id, email address and organisations, and nothing else. Its sign-in ends with the
+  person's session. There is no page for it yet.
 
 ### Changed
 
@@ -4710,6 +4714,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   shows only the title, the link and the description, formatted.
 - A gate no longer says "Read the inputs below, then approve."
 <!-- /feature -->
+- The organisation slug `oauth` is reserved, for the addresses that sign people in to
+  connected applications. The pages of an organisation that has this slug are not found:
+  give it another slug before the upgrade.
 
 ### Removed
 
@@ -6575,6 +6582,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - `20270101090000` adds the column `session_id` to `users_tokens`, and a partial index on
   it: the first token of the session, in each token that takes its place. It rewrites no
   row. A session's tokens from before the upgrade count as one session each.
+- `connected_applications` and `application_signing_keys` (20270101090100),
+  `application_assertions` and `application_sign_ins` (20270101090200): new tables, empty. A
+  rollback drops them.
 
 ## [0.1.0] - 2026-10-13
 

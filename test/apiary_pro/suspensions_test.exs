@@ -16,10 +16,11 @@ defmodule ApiaryPro.SuspensionsTest do
   import Swoosh.TestAssertions
   import Apiary.AccessKeysFixtures
   import Apiary.AccountsFixtures, only: [generate_user_magic_link_token: 1, unique_user_email: 0]
+  import Apiary.ConnectedApplicationsFixtures
   import Apiary.OrganisationsFixtures
   import ApiaryPro.OperatorsFixtures
 
-  alias Apiary.{Access, AccessKeys, Accounts, Audit, Nodes, Organisations}
+  alias Apiary.{Access, AccessKeys, Accounts, Audit, ConnectedApplications, Nodes, Organisations}
   alias Apiary.Accounts.{User, UserToken}
   alias Apiary.Audit.Entry
   alias Apiary.Organisations.{Membership, Organisation}
@@ -83,6 +84,29 @@ defmodule ApiaryPro.SuspensionsTest do
       %{scope: owner, user: user} = signed_up = sign_up_fixture()
       admin = instance_admin_fixture()
       %{signed_up: signed_up, owner: owner, user: user, admin: admin.instance_scope}
+    end
+
+    test "it is signed out of the connected applications", ctx do
+      application = application_fixture()
+      session = session_fixture(ctx.user)
+
+      code =
+        ConnectedApplications.authorize(application, session.session_id, sign_in_request())
+
+      {:ok, answer} =
+        ConnectedApplications.exchange(application, code, %{
+          return_address: application.return_address,
+          code_verifier: code_verifier()
+        })
+
+      {:ok, _suspended} = Suspensions.suspend_account(ctx.admin, ctx.user.id)
+
+      {result, _log} =
+        ExUnit.CaptureLog.with_log(fn ->
+          ConnectedApplications.refresh(application, answer.refresh_token)
+        end)
+
+      assert result == {:error, :refused}
     end
 
     test "its sessions are deleted and returned, and it signs in nowhere", ctx do
