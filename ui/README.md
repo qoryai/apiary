@@ -1,0 +1,60 @@
+# QoryUI
+
+Qory's look as a package for Phoenix LiveView: colours, fonts, light and dark, and the shared
+components. It has no scope, route, right or product name: the application gives them as
+attributes and slots. `QoryUI.Core` has the mark, messages, buttons, the theme choice and
+icons; `QoryUI.Page` has the theme's script, the main column and the page's header.
+
+## Use it in an application
+
+1. Add the package to `mix.exs`. In this repository:
+
+   ```elixir
+   {:qory_ui, path: "ui"}
+   ```
+
+   In another repository, at a full commit id of this one:
+
+   ```elixir
+   {:qory_ui, github: "qoryai/apiary", ref: "<commit>", sparse: "/ui", depth: 1}
+   ```
+
+   Both bring daisyUI and Heroicons. The application adds `tailwind` (4.3) and `esbuild`.
+2. Let both tools find the package, in `config/config.exs`, under each profile:
+
+   ```elixir
+   env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
+   ```
+
+   Compile before the assets: `"assets.build": ["compile", "tailwind my_app", "esbuild my_app"]`.
+3. Import the styles in `app.css`, after Tailwind:
+
+   ```css
+   @import "tailwindcss" source(none);
+   @import "lib/qory_ui/priv/css/qory_ui.css";
+   @source "../../lib/my_app_web";
+   ```
+4. Add the hooks and start the page's scripts in `app.js`:
+
+   ```js
+   import {hooks} from "lib/qory_ui/priv/js/hooks.js"
+   import {startToasts, startBusyButtons, startTooltips, startThemeButtons, startLoadingBar} from "lib/qory_ui/priv/js/page.js"
+
+   const liveSocket = new LiveSocket("/live", Socket, {hooks, params: {_csrf_token: csrfToken}})
+   startToasts(liveSocket); startBusyButtons(); startTooltips(); startThemeButtons(); startLoadingBar()
+   ```
+5. Serve the fonts, in the endpoint, before the application's `Plug.Static`:
+
+   ```elixir
+   plug Plug.Static, at: "/qory_ui", from: {:qory_ui, "priv/static"}, only: ~w(fonts)
+   ```
+6. Put `<QoryUI.Page.theme_script nonce={@csp_nonce} />` in the root layout's `<head>`, and
+   `import QoryUI.Core` and `import QoryUI.Page` where the pages' helpers are.
+
+## Change it
+
+In `ui/`: `mix format`, `mix compile --warnings-as-errors`, `mix test`, `mix gettext.extract` and
+`node --test 'test/js/*.test.mjs'`. It runs on `../mix.lock`: never `mix deps.unlock --unused` here.
+
+The fonts are Geist, under `priv/static/fonts/OFL.txt`. The rest is under the repository's
+[licence](../LICENSE); the mark is a trademark ([TRADEMARKS.md](../TRADEMARKS.md)).
