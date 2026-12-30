@@ -16,15 +16,15 @@ defmodule Apiary.LastBackupTest do
   @now ~U[2026-12-29 02:14:05Z]
 
   setup %{tmp_dir: dir} do
-    file = Path.join(dir, "last-backup")
-    Application.put_env(:apiary, :last_backup_file, file)
+    path = Path.join(dir, "last-backup")
+    Application.put_env(:apiary, :last_backup_file, path)
     on_exit(fn -> Application.delete_env(:apiary, :last_backup_file) end)
-    %{file: file}
+    %{path: path}
   end
 
-  # What too_old/1 returns for a file with `content`; it logs nothing.
-  defp too_old(file, content) do
-    File.write!(file, content)
+  # What too_old/1 returns for the file with `content`; it logs nothing.
+  defp too_old(path, content) do
+    File.write!(path, content)
     quiet(fn -> LastBackup.too_old(@now) end)
   end
 
@@ -34,17 +34,17 @@ defmodule Apiary.LastBackupTest do
     result
   end
 
-  test "is the time in the file when it is more than 48 hours old", %{file: file} do
-    assert too_old(file, "2026-12-27T02:14:04Z\n") == ~U[2026-12-27 02:14:04Z]
+  test "is the time in the file when it is more than 48 hours old", %{path: path} do
+    assert too_old(path, "2026-12-27T02:14:04Z\n") == ~U[2026-12-27 02:14:04Z]
   end
 
-  test "is nil for a time within 48 hours", %{file: file} do
-    assert too_old(file, "2026-12-27T02:14:05Z\n") == nil
-    assert too_old(file, "2026-12-29T02:14:05Z\n") == nil
+  test "is nil for a time within 48 hours", %{path: path} do
+    assert too_old(path, "2026-12-27T02:14:05Z\n") == nil
+    assert too_old(path, "2026-12-29T02:14:05Z\n") == nil
   end
 
-  test "is nil for a time in the future", %{file: file} do
-    assert too_old(file, "2027-01-29T02:14:05Z\n") == nil
+  test "is nil for a time in the future", %{path: path} do
+    assert too_old(path, "2027-01-29T02:14:05Z\n") == nil
   end
 
   test "is nil without the variable" do
@@ -52,19 +52,19 @@ defmodule Apiary.LastBackupTest do
     assert quiet(fn -> LastBackup.too_old(@now) end) == nil
   end
 
-  test "is nil without the file", %{file: file} do
-    refute File.exists?(file)
+  test "is nil without the file", %{path: path} do
+    refute File.exists?(path)
     assert quiet(fn -> LastBackup.too_old(@now) end) == nil
   end
 
-  test "is nil for an empty file", %{file: file} do
-    assert too_old(file, "") == nil
-    assert too_old(file, "\n") == nil
+  test "is nil for an empty file", %{path: path} do
+    assert too_old(path, "") == nil
+    assert too_old(path, "\n") == nil
   end
 
-  test "is nil for a line that is no time", %{file: file} do
+  test "is nil for a line that is no time", %{path: path} do
     for line <- ["backup failed", "2026-12-20", "2026-12-20T25:14:05Z", <<0xFF, 0xFE>>] do
-      assert too_old(file, line) == nil, inspect(line)
+      assert too_old(path, line) == nil, inspect(line)
     end
   end
 end
