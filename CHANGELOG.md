@@ -2836,7 +2836,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - An instance admin can connect other applications in Instance settings › **Applications**.
   People then sign in to them with their Qory Apiary account, by OpenID Connect
   (`docs/contract/sign-in.md`). An application reads the person's id, email address and
-  organisations, and nothing else. Its sign-in ends with the person's session.
+  organisations, and nothing else. Its sign-in ends with the person's session. "Log out" in
+  an application can log the person out of Qory Apiary, and so out of every application
+  (`POST /oauth/revoke`).
 - The foot of the sidebar has a link to each connected application, on every page of a
   workspace and of an organisation, for the organisation's members. It opens the
   application in that organisation. A suspended organisation has no link.

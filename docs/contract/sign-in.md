@@ -39,6 +39,7 @@ and people sign in again once. A changed name or key ends no sign-in.
 | `GET /oauth/keys` | the public keys that check an ID token, each with its `kid`; may be kept for 5 minutes |
 | `GET /oauth/authorize` | where the application sends the person's browser |
 | `POST /oauth/token` | where the application gets its tokens |
+| `POST /oauth/revoke` | where the application logs a person out |
 
 While no application is connected, each of them is `404`. An application reads the keys as a
 list, and reads it again when a token has a `kid` it does not know.
@@ -157,8 +158,8 @@ an older token, the sign-in ends.
 
 A refresh is refused with `invalid_grant` once
 
-- the person logged out of Qory Apiary, in the browser they signed in with, or their session
-  there is over;
+- the person logged out of Qory Apiary, or a connected application logged them out, in the
+  browser they signed in with, or their session there is over;
 - they changed their password, or their account was suspended or deleted;
 - the application's address changed.
 
@@ -167,6 +168,20 @@ Qory Apiary comes back with no page to fill in.
 
 An application that an instance admin removed gets `401` with `invalid_client`, or `404` at
 every address when no other is connected. It then signs its people out.
+
+## Logging a person out
+
+**`POST /oauth/revoke` ends the person's session in Qory Apiary,** in the browser they signed
+in with, and with it their sign-in to every connected application. An application calls it
+for "Log out" only.
+
+It takes a form with `token`, the refresh token, and the application's proof, as
+`/oauth/token` does. The refresh token before the newest is taken too, without the limit of
+30 seconds. `token_type_hint` is ignored.
+
+The answer is `200` without content, also when nothing ended: for a token that is over,
+unknown, older or another application's. A request without `token` gets `400` with
+`invalid_request`. A failed proof is answered as at `/oauth/token`.
 
 ## Opening the application from Qory Apiary
 
