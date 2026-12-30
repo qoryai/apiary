@@ -226,6 +226,18 @@ defmodule Apiary.Nodes.Node do
     # in Qory Apiary, as its latest start-up's description lists them, sorted; nil for
     # none (`source_role_changeset/2`).
     field :secret_names, {:array, :string}
+    # An adapter's alone (`nodes_connection_secret_names_check`): the names of the keys it
+    # stores in Qory Apiary for each connection, as its latest start-up's description lists
+    # them (`connection_secrets`), sorted; nil for none (`source_role_changeset/2`).
+    field :connection_secret_names, {:array, :string}
+    # An adapter's alone (`nodes_disconnect_check`): its latest start's description's
+    # sentence on where a person ends those keys at the external system, which the
+    # confirmation of Uninstall shows; nil where it has none (`source_role_changeset/2`).
+    field :disconnect, :string
+    # An adapter's alone (`nodes_collections_check`): whether it reports collections, false
+    # for an adapter of an application, which reports no items either; true on every other
+    # node (`source_role_changeset/2`).
+    field :collections, :boolean, default: true
     # An adapter's alone (`nodes_source_apply_check`): the `apply` items of its latest
     # start's source role, the templates of each run's work credential from it, as the
     # description has them (`Apiary.Integrations.ApplyTemplates`), 1 to 16; nil where it
@@ -544,7 +556,11 @@ defmodule Apiary.Nodes.Node do
   # (`Apiary.Integrations.Description.source_apply/1` and `exact_egress_hosts/1`, nil for
   # none), its guide (`Apiary.Integrations.Description.source_guide/1`, nil for none),
   # and how far its credential reaches
-  # (`Apiary.Integrations.Description.credential_scope/1`).
+  # (`Apiary.Integrations.Description.credential_scope/1`). Of the application_adapter role
+  # it stores the names of the keys of each connection
+  # (`Apiary.Integrations.Description.connection_secrets/1`) and the sentence on where to
+  # end them (`disconnect/1` there), each nil for none, and that the adapter reports no
+  # collections (`collections?/1` there).
   # A description with no source role gives the defaults: no words, items, no targets, no
   # comments, no change kinds, no event kinds, no unique keys, no titles, no change nouns,
   # no line, no names, no apply items, no guide and the scope `:resource`. Database
@@ -554,7 +570,9 @@ defmodule Apiary.Nodes.Node do
   # titles, the change nouns, the line, the names, the apply items and the guide to
   # adapters (`nodes_targets_check`, `nodes_comments_check`, `nodes_change_kinds_check`,
   # `nodes_applied_titles_check`, `nodes_change_nouns_check`, `nodes_source_access_check`,
-  # `nodes_secret_names_check`, `nodes_source_apply_check`, `nodes_source_guide_check`).
+  # `nodes_secret_names_check`, `nodes_source_apply_check`, `nodes_source_guide_check`,
+  # `nodes_connection_secret_names_check`, `nodes_disconnect_check`,
+  # `nodes_collections_check`).
   # `Apiary.Adapters.declare/2` calls it at each start, on
   # the changeset of the declaration, so the latest start's description replaces what an
   # earlier one said; given an adapter, it starts from the adapter's changeset. A change of
@@ -589,6 +607,9 @@ defmodule Apiary.Nodes.Node do
       collection_noun_other: collection_noun && collection_noun.other,
       source_access: Description.access(description),
       secret_names: Description.source_secrets(description),
+      connection_secret_names: Description.connection_secrets(description),
+      disconnect: Description.disconnect(description),
+      collections: Description.collections?(description),
       source_apply: Description.source_apply(description),
       egress_hosts: Description.exact_egress_hosts(description),
       source_guide: Description.source_guide(description),
@@ -602,6 +623,9 @@ defmodule Apiary.Nodes.Node do
     |> check_constraint(:applied_titles, name: :nodes_applied_titles_check)
     |> check_constraint(:change_nouns, name: :nodes_change_nouns_check)
     |> check_constraint(:secret_names, name: :nodes_secret_names_check)
+    |> check_constraint(:connection_secret_names, name: :nodes_connection_secret_names_check)
+    |> check_constraint(:disconnect, name: :nodes_disconnect_check)
+    |> check_constraint(:collections, name: :nodes_collections_check)
     |> check_constraint(:collection_noun_one, name: :nodes_collection_noun_check)
     |> check_constraint(:source_access, name: :nodes_source_access_check)
     |> check_constraint(:source_apply, name: :nodes_source_apply_check)
