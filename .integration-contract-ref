@@ -34,9 +34,10 @@
 # descriptions/*.json at the repository's root, to priv/contract/integration/descriptions/.
 #
 # priv/contract/integration/ has no `.contract-ref`: this file covers it. The run contract
-# is copied from this commit too, and so are the provisioner, diagnostics and explore
-# contracts, and of the member contract take.schema.json, which the diagnostics contract
-# refers to. See `.contract-ref` in test/fixtures/contract/<contract>/v1/. The run
+# is copied from this commit too, and so are the provisioner and explore contracts, and of
+# the member contract take.schema.json, which the diagnostics contract refers to. The
+# diagnostics contract is copied from a later commit. See `.contract-ref` in
+# test/fixtures/contract/<contract>/v1/. The run
 # contract's documents.schema.json in lib/apiary/stacks/ is copied from the commit in
 # `.contract-ref` there.
 #
