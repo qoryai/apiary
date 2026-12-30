@@ -137,6 +137,7 @@ defmodule QoryUI.FrameTest do
       kept = bar_html([Map.put(acme, :phone, :keep), dana])
       assert segments(kept) == ["q-trail-item q-trail-tile", "q-trail-item"]
       refute kept =~ "max-md:hidden"
+      assert kept =~ ~s(aria-hidden="true">/</span>)
 
       # The way back is the segment just before the last, and a link.
       assert segments(bar_html([members, acme, dana])) ==

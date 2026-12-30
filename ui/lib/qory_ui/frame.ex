@@ -168,9 +168,8 @@ defmodule QoryUI.Frame do
           :if={!at.first}
           class={["q-trail-sep", !at.after_kept && "max-md:hidden"]}
           aria-hidden="true"
-        >
-          /
-        </span>
+          phx-no-format
+        >/</span>
         <.link
           :if={at.link}
           id={crumb[:id]}
