@@ -441,11 +441,13 @@ replaces the navigation it is in.
   The foot note names the integrations with collections, and there is none without one. An
   integration's page (`…/:adapter_id`, `ApiaryWeb.AdapterLive.Show`) has its collections.
   For an adapter without collections it says "Connecting…" until the adapter reports the
-  account, then has the part Account, the account's name. Where the organisation enters
-  keys for the adapter, owners and admins have Change keys beside the account, which opens
-  the adapter's page, and a danger zone with Uninstall…, confirmed in place at
-  `…/uninstall`, with the sentence of the adapter's description on what is left to do at
-  its system.
+  account, then has the part Account, the account's name. "… is connected." after a return
+  shows only once the account is there. Where the organisation enters keys for the adapter,
+  owners and admins have Change keys beside the account, which opens the adapter's page,
+  and a danger zone with Uninstall…, also while the page says "Connecting…", confirmed in
+  place at `…/uninstall`, with the sentence of the adapter's description on what is left to
+  do at its system. A page that waits for the account, or for the first collections, has
+  Install over a minute after the return.
 - **A machine's** (`/:org/:workspace/machines/:node_id/settings`), the last tab of the
   machine's page (Machines, below): General (name, kind, a pool's machine limit, and its
   danger zone). The page's header is the machine's, so the section list and the section sit under the

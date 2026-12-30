@@ -35,10 +35,11 @@ defmodule ApiaryWeb.AdapterLive.Show do
   # For an adapter that keeps the keys the organisation entered
   # (`Apiary.Adapters.connection_keys?/1`), whoever may connect one has Change keys beside
   # the account, which is Install once more, and whoever may uninstall one
-  # (`adapter.uninstall`, owners and admins) has a danger zone with Uninstall…, confirmed in
-  # place at `/uninstall`, with the adapter's sentence on what is left to do at its system
-  # (`disconnect` in its description), shown as sent and isolated. Yes, uninstall ends the
-  # connection and deletes the keys (`Apiary.Adapters.uninstall/2`).
+  # (`adapter.uninstall`, owners and admins) has a danger zone with Uninstall…, also while
+  # the page says "Connecting…", confirmed in place at `/uninstall`, with the adapter's
+  # sentence on what is left to do at its system (`disconnect` in its description), shown
+  # as sent and isolated. Yes, uninstall ends the connection and deletes the keys
+  # (`Apiary.Adapters.uninstall/2`).
   #
   # Once a listing names the connection, its collections are a table, a page of them at a
   # time (`Apiary.Adapters.Collections.list_collections/3`), by title while a listing is
@@ -305,7 +306,8 @@ defmodule ApiaryWeb.AdapterLive.Show do
   # Yes, uninstall: the page then says how the connection stands, whether this press ended
   # it or it had ended meanwhile. A refusal leaves a person who may no longer uninstall
   # without the button.
-  def handle_event("uninstall", _params, %{assigns: %{state: :connected}} = socket) do
+  def handle_event("uninstall", _params, %{assigns: %{state: state}} = socket)
+      when state in [:connecting, :connected] do
     %{current_scope: scope, adapter: adapter, paths: paths} = socket.assigns
 
     socket =
@@ -771,26 +773,30 @@ defmodule ApiaryWeb.AdapterLive.Show do
           sending={@sending}
         />
 
-        <div :if={@state == :connecting} class="grid gap-3">
-          <p id="integration-connecting" role="status" class="text-[13.5px]/5">
-            <span class="q-sdot q-sdot-running">
-              <i aria-hidden="true"></i><span>{gettext("Connecting…")}</span>
-            </span>
-          </p>
-          <.install_again
-            :if={@late && @connects}
-            id="integration-late"
-            form="integration-again"
-            adapter={@adapter}
-            action={@paths.install}
-            ready={@ready}
-            instance_admin={Apiary.Access.instance_admin?(@current_scope)}
-            sending={@sending}
-          />
-        </div>
+        <div :if={@state in [:connecting, :connected]} class="grid gap-8">
+          <div :if={@state == :connecting} class="grid gap-3">
+            <p id="integration-connecting" role="status" class="text-[13.5px]/5">
+              <span class="q-sdot q-sdot-running">
+                <i aria-hidden="true"></i><span>{gettext("Connecting…")}</span>
+              </span>
+            </p>
+            <.install_again
+              :if={@late && @connects}
+              id="integration-late"
+              form="integration-again"
+              adapter={@adapter}
+              action={@paths.install}
+              ready={@ready}
+              instance_admin={Apiary.Access.instance_admin?(@current_scope)}
+              sending={@sending}
+            />
+          </div>
 
-        <div :if={@state == :connected} class="grid gap-8">
-          <SettingsComponents.part id="integration-account" title={gettext("Account")}>
+          <SettingsComponents.part
+            :if={@state == :connected}
+            id="integration-account"
+            title={gettext("Account")}
+          >
             <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13.5px]/5">
               <span id="integration-account-name" class="min-w-0 font-medium">
                 <.external_text text={@grant.account_title} />

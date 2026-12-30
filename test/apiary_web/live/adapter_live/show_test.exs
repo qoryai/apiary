@@ -2031,7 +2031,6 @@ defmodule ApiaryWeb.AdapterLive.ShowTest do
 
       assert words(lv, "#integration-connecting") == "Connecting…"
       refute has_element?(lv, "#collections")
-      refute has_element?(lv, "#integration-danger")
       refute has_element?(lv, "#integration-late")
 
       send(lv.pid, :late)
@@ -2086,6 +2085,30 @@ defmodule ApiaryWeb.AdapterLive.ShowTest do
       assert has_element?(lv, "#integration-install button", "Install")
       refute has_element?(lv, "#integration-danger")
       assert stored_names(connection) == []
+    end
+
+    test "Uninstall… is there while it says Connecting… too, for owners and admins", ctx do
+      connection = ctx.connection.(:connected)
+      path = page(ctx.scope, ctx.webshop.adapter)
+
+      {:ok, lv, _html} = live(member_conn(ctx.scope), path <> "/uninstall")
+      assert words(lv, "#integration-connecting") == "Connecting…"
+      refute has_element?(lv, "#integration-danger")
+      render_submit(lv, "uninstall", %{})
+      assert Repo.reload!(connection).state == :connected
+
+      {:ok, lv, _html} = live(ctx.conn, path)
+      send(lv.pid, :late)
+      assert words(lv, "#integration-late") =~ "If nothing appears, install again."
+
+      assert words(lv, "#integration-uninstall") ==
+               "Uninstall this integration Its keys are deleted from Qory Apiary. Uninstall…"
+
+      lv |> element("#integration-uninstall-button") |> render_click()
+      lv |> element("#integration-uninstall-form") |> render_submit()
+      assert_patch(lv, path)
+      assert words(lv, "#integration-status") == "Not installed."
+      assert Repo.reload!(connection).ended_reason == :uninstalled
     end
 
     test "a member sees the account alone, also at the confirmation's path", ctx do

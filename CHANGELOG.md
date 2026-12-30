@@ -17,8 +17,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   as an API key, encrypted under the organisation's data key. Only the adapter reads them.
   They are deleted when the connection ends, or an hour after they came if no account is
   connected with them.
-- The page of such an integration has the account, **Change keys** and **Uninstall…** for
-  owners and admins, and says "Connecting…" until the account is there.
+- The page of such an integration has the account, and **Change keys** and **Uninstall…**
+  for owners and admins. It says "Connecting…" until the account is there.
 - An adapter of a connected application (the role `application_adapter` of its description)
   shows in Integrations and in none of the lists of work.
 - The connect pass has the organisation's name, so an adapter's page can say who connects.
