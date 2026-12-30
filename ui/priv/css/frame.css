@@ -287,7 +287,8 @@
     color: var(--color-base-content);
   }
   /* The name alone, where the product has no menu. */
-  span.q-brand-btn {
+  span.q-brand-btn,
+  span.q-brand-btn:hover {
     background: none;
     color: var(--q-muted);
     cursor: default;

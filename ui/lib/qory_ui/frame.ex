@@ -32,7 +32,7 @@ defmodule QoryUI.Frame do
             label="Main menu"
             groups={[
               %{key: "main", label: "Main", items: [
-                %{key: "home", label: "Home", icon: "hero-home", navigate: "/acme"},
+                %{key: "home", label: "Home", icon: "hero-squares-2x2", navigate: "/acme"},
                 %{key: "people", label: "People", icon: "hero-users", navigate: "/acme/members", current: :parent,
                   pages: [
                     %{key: "members", label: "Members", navigate: "/acme/members", current: true},
