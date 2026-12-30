@@ -7,7 +7,8 @@ sign in with a password. For an installation other people sign in to, read
 [Install and configure](install.md) and the [hosting checklist](hosting-checklist.md).
 
 You need Docker with the `docker compose` command, and `curl`. From step 5 on you need the
-`qory` command, version 0.13.0, and `git`, on the same machine.
+[`qory`](https://github.com/qoryai/qory) command, version 0.13.0, and `git`, on the same
+machine.
 
 ## Run it
 
@@ -83,8 +84,8 @@ Enter an email address, `ada@example.com` say, a password of 12 to 72 characters
 same password again, and the **Organisation name**, usually your company's, `Acme` say.
 Then select **Set up**. It creates your account and the organisation, with no workspace
 yet, and signs you in. **Connect Qory Apiary** lists its steps, with the current one
-marked, counted from step 1. With the `factory` feature, the group **Set up** at the top
-of the workspace's sidebar lists the workspace's steps, with a check mark on each one
+marked, counted from step 1. With the `factory` feature, on by default, the group **Set
+up** at the top of the workspace's sidebar lists the workspace's steps, with a check mark on each one
 done. **Back**, at the foot of a step's form, opens the step before it. Two pages
 follow:
 
@@ -94,27 +95,28 @@ follow:
    instance has an adapter.
 2. The overview of your organisation, at `http://localhost:4100/acme`. Under **What will
    your first workspace do?**, it shows the card **Software factory**, whose words
-   this guide uses: select **Choose**. It creates the workspace *Software factory*, at
+   this guide uses: select the card, then **Create workspace** on its page. It creates
+   the workspace *Software factory*, at
    `http://localhost:4100/acme/software-factory`, and opens its step **Name**. Type the
    name `Main`, which this guide uses, and select **Save and next**. The workspace's
    address follows its name, so it moves to `http://localhost:4100/acme/main`.
 
-You land on the overview of your workspace Main, `http://localhost:4100/acme/main`.
-Until a run reaches it, the overview is one box, **Send your first run**: Add a machine,
-Connect it, See runs here. Steps 5 to 7 below are those steps.
-
 <!-- feature: factory -->
+**Save and next** opens **Work sources**, the next step of Main's set-up.
+[Step 8](#8-set-up-main-and-run-the-test) has the steps from there to a test run. Before
+that, steps 5 to 7 connect a machine and post a run, from **Machines** in the sidebar.
+Their machine does not count for the step **Machines**, which counts pools only.
+
 With the `factory` feature, **Connect Qory Apiary** has one step for each adapter that
 **Instance settings › Adapters** lists, before **Mail** where the page has that step:
 select **Skip**, or **Continue** where the step is set up already, or set the adapter up
 as [Set up a new instance](install.md#set-up-a-new-instance) shows.
-
-**Save and next** on **Name** then opens **Work sources**, the next step of Main's
-set-up, and [step 8](#8-set-up-main-and-run-the-test) has the steps from there
-to a test run. Steps 5 to 7 still connect a machine and post a run, from **Machines** in the
-sidebar, but Main's overview has no box for them, and their machine does not count for the
-step **Machines**, which counts pools only.
 <!-- /feature -->
+
+Without the `factory` feature, **Save and next** opens Main's overview,
+`http://localhost:4100/acme/main`. Until a run reaches it, the overview is one box,
+**Send your first run**: Add a machine, Connect it, See runs here. Steps 5 to 7 below are
+those steps.
 
 The link works once: after it, its page shows "This Qory Apiary is already set up.", and
 you log in at `http://localhost:4100/users/log-in` with your email address and password.
@@ -122,7 +124,7 @@ Until it is used nobody can sign up, and anyone who reads the log can use it, so
 as soon as the instance is up ([Set up a new instance](install.md#set-up-a-new-instance)).
 
 Setting it up created an organisation with the name you gave and your membership as its
-owner, and **Choose** created one workspace in it, which you named *Main*. Both can be
+owner, and **Create workspace** created one workspace in it, which you named *Main*. Both can be
 renamed in their **Settings**, at the foot of the sidebar: the workspace's on any page of
 the workspace, the organisation's on its overview, which its name in the top bar opens. As
 the person who set the instance up you are also its **instance admin**: your organisation
@@ -205,15 +207,14 @@ a Software factory they are repository, forge and pull request.
 
 A machine posts its runs with an access key, once it is added as a **machine** of the
 workspace: a machine is one computer that stays registered; a **pool** is one or more
-machines that use the pool's access key. These are the overview's first two steps, **Add a machine** and **Connect it**.
+machines that use the pool's access key.
 Here you connect the machine with a command: `qory` makes the key on the machine, and Qory
 Apiary keeps only its public half.
 
 1. Select **Machines** in the sidebar, then **New machine**. Name it after the machine,
    `build-01` say, and select **Add machine**. The machine's **Access key** tab opens and asks
    "How do you want to connect build-01?", with two ways: **Connect with a command**
-   first, and **Generate a key in the browser**. (Back on the overview, step 2 asks the
-   same, and **Get the command** there shows the command in place.)
+   first, and **Generate a key in the browser**.
 2. Under **Connect with a command**, select **Get the command**. The page **Connect
    build-01 with a command** shows the command to run on the machine, with Qory Apiary's
    address and a one-time code in it. Select **Copy command**. Since `PUBLIC_URL` is a
@@ -320,6 +321,13 @@ version.
 <!-- feature: factory -->
 ## 8. Set up Main and run the test
 
+To run the test, you need three things that the trial does not have:
+
+- an `https` address for Qory Apiary: [TLS and the reverse
+  proxy](install.md#tls-and-the-reverse-proxy)
+- a gateway: [Gateways](nodes.md#gateways)
+- a pool: [Machines and pools](nodes.md#machines-and-pools)
+
 With the `factory` feature, the workspace set-up goes on after **Name**, at
 `http://localhost:4100/acme/main/set-up/<step>`, a page of Main. Until a test run passes,
 the group **Set up** at the top of Main's sidebar lists the steps, and Main's overview,
@@ -371,7 +379,7 @@ later.
 3. **Model.** **Which models do runs in Main use?** has three fields. In
    **Provider**, keep **Add a key**, the one option while Main has no model provider to
    reuse. In **Kind of provider**, choose the provider of your key, such as **Anthropic
-   API key**; **About this step**, beside the form, shows where to get a key for the
+   API key**; **About models**, beside the form, shows where to get a key for the
    provider you choose. Paste the key in **Key**. For LiteLLM, which **Kind of provider**
    lists only with the feature
    `model_proxies` on, also enter the proxy's https address in **Address**, such as
@@ -418,8 +426,8 @@ later.
    Pool**: anyone else who may add a pool sees **A pool for Main** alone, and a member
    reads who adds one. The test run goes through a gateway: the instance's, or one you
    add on **Machines**. This trial's `compose.yaml` runs neither the instance's pool nor
-   its gateway ([The instance's pool and
-   gateway](install.md#the-instance-s-pool-and-gateway)). On an install with the
+   its gateway ([Instance pool and
+   gateway](install.md#instance-pool-and-gateway)). On an install with the
    instance's pool and gateway, keep **Qory Pool**; an instance admin selects **Check
    the Qory Pool and Qory Gateway**, which opens **Instance settings › Pool and
    gateway**: each is ready when **State** shows **Running** or **Last seen**. Under **A
@@ -457,8 +465,16 @@ main-pool is running. No machine has taken the test run yet." for a pool of Main
 for the Qory Pool. After a pass, **Go to Main** opens Main's overview,
 and opening Main opens the overview from then on.
 
-The test run needs no workflow. Before later runs, open **Workspace settings › Harness**,
-`/acme/main/settings/harness`, which opens for owners and admins. In **Workflow source**, choose
+The test run needs no workflow. In later runs, each stage runs the workflows set for it.
+To use the workflows of a harness repository, open **Workspace settings › Harness**,
+`/acme/main/settings/harness`, which opens for owners and admins. Select **Change**,
+choose **A harness repository** with its **Repository**, **Stack** and **Version**, and
+select **Save**. Then open **Workspace settings › Workflows**,
+`/acme/main/settings/workflows`. On its **Stages** tab, select a stage, choose its
+workflow under **Sequence**, and select **Save**.
+
+Without the `workflow_model` feature, you choose one workflow for all of Main's runs, on
+**Workspace settings › Harness**. In **Workflow source**, choose
 the harness repository, such as `example-org/harness`: the list has the repositories
 linked to Acme that have a `qory-stack.yaml` file, and the harness sources an instance
 admin assigned to Acme. For a public repository that is not in the list, choose **Enter an
@@ -479,16 +495,9 @@ the forge names it in, then take the work item in again." **Save** also refuses 
 address of a renamed repository, such as `https://github.com/example-org/old-harness`,
 with "Write the harness source as https://github.com/example-org/harness, its current
 address on the forge." A harness source that an instance admin assigned to Acme gets its token only where
-Qory provides both the run's gateway and its node pool. On a gateway or a node pool of
+Qory provides both the run's gateway and its pool. On a gateway or a pool of
 Acme, the run ends with "Connect an account that can read … to this organisation, then
 take the work item in again."; connect such an account to Acme.
-
-With the `workflow_model` feature, the Harness page has no workflow choice, and each
-stage runs the workflows set for it. On **Workspace settings › Harness**, select
-**Change**, choose **A harness repository** with its **Repository**, **Stack** and
-**Version**, and select **Save**. Then open **Workspace settings › Workflows**,
-`/acme/main/settings/workflows`. On its **Stages** tab, select a stage, choose its
-workflow under **Sequence**, and select **Save**.
 <!-- /feature -->
 
 ## Next
