@@ -5,8 +5,9 @@ defmodule ApiaryWeb.JoinLogTest do
   in for the web server's handler): no log line, of the socket's process or of the
   LiveView's, holds what the frame carried, the endpoint's secret key base, the LiveView
   signing salt or a person's session token. A join whose session or static token is not a
-  binary is refused as stale and logs nothing; any other join that failed is still logged,
-  at error, with the call it failed in (`Apiary.SecretLogFilter`).
+  binary is refused as stale, and one whose url is not, as unauthorized: neither logs
+  anything. Any other join that failed is still logged, at error, with the call it failed
+  in (`Apiary.SecretLogFilter`).
   """
   # Not async: the log handler reads every event logged while a frame is handled.
   use ApiaryWeb.ConnCase, async: false
@@ -60,8 +61,8 @@ defmodule ApiaryWeb.JoinLogTest do
       end
     end
 
-    # The reason in the reply's response: "stale" for a join refused, "join crashed" for
-    # one whose process failed.
+    # The reason in the reply's response: "stale" or "unauthorized" for a join
+    # refused, "join crashed" for one whose process failed.
     defp reason({:text, json}) do
       case JSON.decode!(IO.iodata_to_binary(json)) do
         [_join_ref, _ref, _topic, "phx_reply", %{"response" => %{"reason" => reason}}] -> reason
@@ -146,10 +147,11 @@ defmodule ApiaryWeb.JoinLogTest do
     joined
   end
 
-  # A join refused for a session or static token that is not a binary: the reply's reason
-  # is "stale", so a join that crashed fails here even when nothing is logged.
-  defp assert_refused({reply, events}) do
-    assert reply == {:error, "stale"}
+  # A join refused before it is handled: the reply's reason is "stale" for a session or
+  # static token that is not a binary, and "unauthorized" for such a url, so a join that
+  # crashed fails here even when nothing is logged.
+  defp assert_refused({reply, events}, reason \\ "stale") do
+    assert reply == {:error, reason}
     assert events == []
   end
 
@@ -246,17 +248,21 @@ defmodule ApiaryWeb.JoinLogTest do
         session |> join(topic, Map.merge(payload, change)) |> assert_clean() |> assert_refused()
       end
 
-      for change <- [
-            %{"url" => %{"x" => @marker}},
-            %{"url" => [@marker]},
-            %{"redirect" => %{"x" => @marker}},
-            %{"params" => @marker}
-          ] do
+      for url <- [%{"x" => @marker}, [@marker]] do
         session
-        |> join(topic, Map.merge(payload, change))
+        |> join(topic, Map.put(payload, "url", url))
         |> assert_clean()
-        |> assert_join_logged()
+        |> assert_refused("unauthorized")
       end
+
+      # Such a redirect is not read: the join is by its url, and logs nothing.
+      redirected = Map.put(payload, "redirect", %{"x" => @marker})
+      assert join(session, topic, redirected) == {{:ok, nil}, []}
+
+      session
+      |> join(topic, Map.put(payload, "params", @marker))
+      |> assert_clean()
+      |> assert_join_logged()
     end
   end
 end

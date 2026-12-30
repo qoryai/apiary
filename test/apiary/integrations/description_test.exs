@@ -1762,8 +1762,9 @@ defmodule Apiary.Integrations.DescriptionTest do
   end
 
   describe "the refusal of settings the schema refuses" do
-    # A pattern of 16001 bytes, which "b" does not match.
-    defp long_pattern(i), do: "^" <> String.duplicate("a", 16_000) <> "#{i}"
+    # A pattern of about 8000 bytes, which "b" does not match. JSV takes one of at most
+    # 8192 bytes.
+    defp long_pattern(i), do: "^" <> String.duplicate("a", 8000) <> "#{i}"
 
     # A list of `count` strings, each checked against `patterns` long patterns in
     # items.allOf: an error for each pattern and string, whose normalised message copies
@@ -1804,7 +1805,7 @@ defmodule Apiary.Integrations.DescriptionTest do
     test "is %{valid: false} alone, and hands the caller no large binaries" do
       # Measured when the refusal carried JSV's normalised errors: 32845824 and 30793728
       # bytes in the caller.
-      for {patterns, count} <- [{2, 1024}, {15, 128}] do
+      for {patterns, count} <- [{4, 1024}, {30, 128}] do
         {description, settings} = long_patterns(patterns, count)
         {result, bytes} = held(description, settings)
 
@@ -1816,7 +1817,7 @@ defmodule Apiary.Integrations.DescriptionTest do
     test "JSV's normalised errors for them are stopped by the heap budget, binaries counted" do
       # The budget counts the binaries its process refers to: a check whose errors are
       # normalised, their messages made in its process, runs out of heap.
-      for {patterns, count} <- [{2, 1024}, {15, 128}] do
+      for {patterns, count} <- [{4, 1024}, {30, 128}] do
         {description, settings} = long_patterns(patterns, count)
         schema = description.document["settings"]
 
