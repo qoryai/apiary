@@ -6,63 +6,75 @@ defmodule Apiary.Kinds.PatternMemoryTest do
   # The most a compile holds: what a pattern whose code is past PCRE's limit is counted.
   defp cap, do: PatternMemory.estimate("(?:a){65535}")
 
-  describe "estimate/2" do
+  describe "estimate/1 and estimate/2" do
     # Measured on OTP 29 (PCRE2 10.47): the bytes each source holds once compiled as JSV
-    # compiles a "pattern" (`$` written `\z`, `\p{Letter}` written `\p{L}`, and
-    # `Regex.compile(_, "u")`), with two bytes, "z1", added at its end; the node's memory
-    # outside process heaps, read with the compiled patterns held, per pattern, the
-    # greater of the reading with the sources' binaries and the one without.
+    # 0.29.1 compiles a "pattern" (`JSV.Helpers.RegexExt.compile_bounded_regex/1`), with two
+    # bytes, "z1", added at its end; the node's memory outside process heaps, read with 1000
+    # or more compiled patterns held, per pattern, the source as JSV rewrites it included.
     @measured [
-      {"abc", 484},
-      {String.duplicate("a", 1000), 3353},
-      {"^" <> String.duplicate("a", 16_000), 48_371},
-      {String.duplicate("ä", 500), 2859},
-      {String.duplicate("𝄞", 250), 2595},
-      {"\\Q" <> String.duplicate("𝄞", 1000) <> "\\E", 9482},
-      {"[a-z]", 371},
-      {"[" <> String.duplicate("a-z", 333) <> "]", 1386},
-      {"[^\\x{100}-\\x{10FFFF}]", 612},
-      {"[\\p{L}\\p{N}_-]", 424},
-      {"[" <> String.duplicate("\\w\\d\\s\\p{Lu}", 200) <> "]", 5220},
-      {"\\p{Letter}+", 376},
-      {"\\w+\\d+\\s+", 368},
-      {String.duplicate("\\p{L}", 1000), 8408},
-      {String.duplicate("\\x{10FFFF}", 1000), 16_304},
-      {String.duplicate("\\p{L}{3}", 1000), 14_364},
-      {"(?i)" <> String.duplicate("k", 1000), 4356},
-      {"(?i)" <> String.duplicate("𐐀", 1000), 9362},
-      {"(?i)" <> String.duplicate("[ǅ-ǈ𐐀]", 500), 18_593},
-      {"a{65535}", 576},
-      {"[a-z]{1,40}", 382},
-      {String.duplicate("[a-z]{2,9}", 1000), 49_311},
-      {"(?:a){10}b", 665},
-      {"(?:a){1000}b", 8601},
-      {"(?:a){7900}b", 63_796},
-      {"(?:ab){5000}", 50_584},
-      {"(a){5000}", 50_590},
-      {"(?:a|b){4000}", 52_600},
-      {"(?:[a-z]){1000}", 39_584},
-      {"(?:(?:a){10}){100}", 9185},
-      {"(?:(?:a){10}){700}", 60_581},
-      {"(?:a){0,4000}", 60_586},
-      {"(?:a){4000,}", 32_592},
-      {"(?:a){ 7000 }b", 56_594},
-      {"(?:a)(?#c){7000}b", 56_591},
-      {"(?:a)\\E{7000}b", 56_579},
-      {"(a)(?1){5000}", 15_600},
-      {"(a)" <> String.duplicate("\\1", 1000), 5395},
-      {Enum.map_join(1..1000, "|", &"a#{&1}"), 19_360},
+      {"abc", 467},
+      {String.duplicate("a", 1000), 2792},
+      {"^" <> String.duplicate("a", 16_000), 47_763},
+      {String.duplicate("ä", 500), 2211},
+      {String.duplicate("𝄞", 250), 2069},
+      {"\\Q" <> String.duplicate("𝄞", 1000) <> "\\E", 8648},
+      {"[a-z]", 430},
+      {"[" <> String.duplicate("a-z", 333) <> "]", 810},
+      {"[^\\x{100}-\\x{10FFFF}]", 374},
+      {"[\\p{L}\\p{N}_-]", 442},
+      {"[" <> String.duplicate("\\w\\d\\s\\p{Lu}", 200) <> "]", 21_618},
+      {"\\p{Letter}+", 385},
+      {"\\w+\\d+\\s+", 525},
+      {String.duplicate("\\p{L}", 1000), 7768},
+      {String.duplicate("\\x{10FFFF}", 1000), 14_754},
+      {String.duplicate("\\p{L}{3}", 1000), 13_786},
+      {"(?i)" <> String.duplicate("k", 1000), 3857},
+      {"(?i)" <> String.duplicate("𐐀", 1000), 8874},
+      {"(?i)" <> String.duplicate("[ǅ-ǈ𐐀]", 500), 16_154},
+      {"a{65535}", 573},
+      {"[a-z]{1,40}", 472},
+      {String.duplicate("[a-z]{2,9}", 1000), 48_580},
+      {"(?:a){10}b", 667},
+      {"(?:a){1000}b", 8585},
+      {"(?:a){7900}b", 63_626},
+      {"(?:ab){5000}", 50_568},
+      {"(a){5000}", 50_380},
+      {"(?:a|b){4000}", 52_519},
+      {"(?:[a-z]){1000}", 39_432},
+      {"(?:(?:a){10}){100}", 9184},
+      {"(?:(?:a){10}){700}", 60_625},
+      {"(?:a){0,4000}", 60_403},
+      {"(?:a){4000,}", 32_347},
+      {"(?:a){ 7000 }b", 56_428},
+      {"(?:a)\\E{7000}b", 56_401},
+      {"(a)(?1){5000}", 15_401},
+      {"(a)" <> String.duplicate("\\1", 1000), 22_800},
+      {Enum.map_join(1..1000, "|", &"a#{&1}"), 15_443},
       {"(?<=" <> Enum.map_join(1..500, "|", &String.duplicate("b", rem(&1, 7) + 1)) <> ")x",
-       11_455},
-      {String.duplicate("(?=a)(?!b)(?<=c)(?<!d)", 125), 9202},
-      {"(?=(?:a){5000})", 40_600},
-      {Enum.map_join(1..2000, &"(?<n#{&1}>)"), 53_328},
-      {"(?J)(?<" <> String.duplicate("a", 128) <> ">)" <> String.duplicate("(?<b>)", 1500),
-       218_841},
-      {"^[a-z0-9]{1,40}$", 398},
-      {"^[A-Za-z0-9.]{1,64}$", 520},
-      {"^https://", 593},
-      {"^(a+)+$", 488}
+       9392},
+      {String.duplicate("(?=a)(?!b)(?<=c)(?<!d)", 125), 7374},
+      {"(?=(?:a){5000})", 40_525},
+      {"^[a-z0-9]{1,40}$", 395},
+      {"^[A-Za-z0-9.]{1,64}$", 462},
+      {"^https://", 394},
+      {"^(a+)+$", 427},
+      {".", 323},
+      {"\\s", 518},
+      {String.duplicate(".", 1000), 66_762},
+      {String.duplicate("\\s", 1000), 157_730},
+      {String.duplicate("[\\s\\S]", 300), 81_021},
+      {String.duplicate("[^]", 1000), 18_817},
+      {String.duplicate("[]", 500), 25_790},
+      {String.duplicate("[\\w-]", 1000), 38_382},
+      {"(?<n>a)" <> String.duplicate("\\k<n>", 1000), 24_847},
+      {String.duplicate("\\u{10FFFF}", 1000), 14_810},
+      {"(?:\\s){1000}", 45_939},
+      {"(?i)" <> String.duplicate("\\s", 500), 78_954},
+      {Enum.map_join(1..255, &"(?<#{String.duplicate("n", 120)}#{&1}>a)"), 67_209},
+      {String.duplicate("[^\\s]", 500), 79_248},
+      {String.duplicate("[\\S]", 500), 124_704},
+      {String.duplicate(".*", 1000), 68_949},
+      {String.duplicate("\\s+", 500), 79_753}
     ]
 
     test "is at least what each family of patterns was measured to hold" do
@@ -75,6 +87,8 @@ defmodule Apiary.Kinds.PatternMemoryTest do
     # Measured the same way, each source compiled as `Apiary.Kinds.RegexFormat` compiles
     # a value, `Regex.compile/1` with no options: each byte of a character is one.
     @measured_bytes [
+      {"(?:a)(?#c){7000}b", 56_591},
+      {Enum.map_join(1..2000, &"(?<n#{&1}>)"), 53_328},
       {String.duplicate("ä", 500), 4345},
       {String.duplicate("𝄞", 250), 4349},
       {"\\Q" <> String.duplicate("𝄞", 1000) <> "\\E", 16_348},
@@ -100,16 +114,28 @@ defmodule Apiary.Kinds.PatternMemoryTest do
       assert PatternMemory.estimate("(?:(?:(?:a){1000}){1000}){1000}") == cap()
 
       names = "(?J)(?<" <> String.duplicate("a", 128) <> ">)" <> String.duplicate("(?<b>)", 1500)
-      assert PatternMemory.estimate(names) > cap()
+      assert PatternMemory.estimate(names, [:unicode, :ucp]) > cap()
     end
 
     test "counts at the cap what it does not read" do
       for source <- ["(?x)a", "(?ix-s)a", "(?x:a)", "(?C1)a", "(?C)a", "(*ACCEPT)", "(?*a)"] do
         assert PatternMemory.estimate(source) == cap(), inspect(source)
+        assert PatternMemory.estimate(source, []) == cap(), inspect(source)
+      end
+
+      # JSV refuses to rewrite these, and PCRE takes them.
+      for source <- ["a]", "a(?#c)", String.duplicate("(a)", 256)] do
+        assert PatternMemory.estimate(source) == cap(), source
+        assert PatternMemory.estimate(source, []) < cap(), source
       end
 
       assert PatternMemory.estimate("a", [:caseless]) == cap()
       assert PatternMemory.estimate("a", [:unicode, :ucp]) < cap()
+    end
+
+    test "counts what JSV writes in place of a short escape" do
+      assert PatternMemory.estimate("\\s") > PatternMemory.estimate("\\s", [:unicode, :ucp])
+      assert PatternMemory.estimate(String.duplicate("\\s", 1000)) > cap()
     end
 
     test "a quantifier after a comment, a lone \\E or options applies to the group before" do
@@ -119,16 +145,16 @@ defmodule Apiary.Kinds.PatternMemoryTest do
             "(?:a)\\Q\\E{7000}b",
             "(?:a)(?i){7000}b"
           ] do
-        assert PatternMemory.estimate(source) == cap(), inspect(source)
+        assert PatternMemory.estimate(source, [:unicode, :ucp]) == cap(), inspect(source)
       end
     end
 
     test "a class ends where PCRE ends it" do
       # PCRE reads [:alpha:] inside the class and ends it at the next "]", so the group
       # that follows is repeated.
-      assert PatternMemory.estimate("[[:alpha:][](?:a){7000}]") == cap()
-      assert PatternMemory.estimate("[\\Q]\\E[](?:a){7000}]") == cap()
-      assert PatternMemory.estimate("[]a](?:a){7000}") == cap()
+      assert PatternMemory.estimate("[[:alpha:][](?:a){7000}]", [:unicode, :ucp]) == cap()
+      assert PatternMemory.estimate("[\\Q]\\E[](?:a){7000}]", [:unicode, :ucp]) == cap()
+      assert PatternMemory.estimate("[]a](?:a){7000}", [:unicode, :ucp]) == cap()
 
       # Before the class, PCRE skips each \E, each \Q\E and one ^, in any order, so the
       # "]" after them is a literal and the class ends at the next one: the group is
@@ -141,8 +167,8 @@ defmodule Apiary.Kinds.PatternMemoryTest do
       end
 
       # A second ^ is a literal, and a \Q with something before its \E ends the skipping.
-      assert PatternMemory.estimate("[^\\E^](?:a){7000}") == cap()
-      assert PatternMemory.estimate("[\\Qa\\E](?:a){7000}]") == cap()
+      assert PatternMemory.estimate("[^\\E^](?:a){7000}", [:unicode, :ucp]) == cap()
+      assert PatternMemory.estimate("[\\Qa\\E](?:a){7000}]", [:unicode, :ucp]) == cap()
     end
   end
 
@@ -178,7 +204,7 @@ defmodule Apiary.Kinds.PatternMemoryTest do
       assert PatternMemory.schema(%{"type" => "object"}) == 0
     end
 
-    # The times JSV 0.23 compiled the pattern while it built each schema, traced: at
+    # The times JSV 0.29.1 compiled the pattern while it built each schema, traced: at
     # least that many estimates of it are counted.
     test "counts a pattern again for each distinct reference that builds it" do
       p = "^p$"

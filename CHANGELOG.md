@@ -5413,7 +5413,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   advisories, among them a WebSocket message that made the server hold about 150 times the
   message size limit in memory.
 - Phoenix 1.8.19, Phoenix LiveView 1.2.18, Plug 1.21.0, DBConnection 2.10.3, HPAX 1.1.1,
-  and Postgrex 0.23.1 close published advisories.
+  Postgrex 0.23.1, Mint 1.12.2, MDEx 0.15.4 and idna 8.0.0 close published advisories.
 - The log filter replaces an invitation link's token before it looks for `qak_` and an
   enrolment code's prefix. Before, a token that contained one of them could leave up to
   39 of its 43 characters in the log line.

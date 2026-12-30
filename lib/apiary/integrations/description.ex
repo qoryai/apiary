@@ -253,7 +253,7 @@ defmodule Apiary.Integrations.Description do
   # is charged in reductions (`Apiary.Kinds.RegexFormat`): the check of one such setting
   # of 15000 bytes does about 152000. These figures were measured before the patterns were
   # estimated (`@pattern_bytes`), which adds reductions: measured on OTP 29, the estimate
-  # for 1000 settings, each against a pattern, did 138772, and the check of a setting of
+  # for 1000 settings, each against a pattern, did 183118, and the check of a setting of
   # 15000 bytes against `"format": "regex"`, with its estimate, 228189.
   @settings_budget [reductions: 5_000_000, heap_words: 2_097_152, ms: 10_000]
 

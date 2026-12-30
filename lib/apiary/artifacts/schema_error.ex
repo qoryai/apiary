@@ -58,7 +58,11 @@ defmodule Apiary.Artifacts.SchemaError do
     true = all_of? in [true, false, :conditions]
     errors = Enum.flat_map(errors, &failed(&1, all_of?))
 
-    sorted = Enum.sort_by(errors, &{Enum.reverse(&1.data_path), &1.kind})
+    sorted =
+      Enum.sort_by(
+        errors,
+        &{Enum.reverse(&1.data_path), Keyword.get(&1.args, :keyword, &1.kind)}
+      )
 
     {error, message} =
       Enum.find_value(sorted, fn error ->
@@ -97,23 +101,17 @@ defmodule Apiary.Artifacts.SchemaError do
   end
 
   defp failed(%{kind: :jsv@if, args: args} = error, all_of?) do
-    nested =
-      case Keyword.get(args, :after_err_vctx) do
-        %{errors: errors} -> :lists.flatten(errors)
-        _none -> []
-      end
-
-    unwrapped(error, nested, all_of?)
+    unwrapped(error, :lists.flatten(Keyword.get(args, :after_errors, [])), all_of?)
   end
 
   # A `oneOf` error where no schema matched, read with `unwrap`, is the errors of the one
   # schema that has an error at a place deeper than the `oneOf`'s, not counting an error
-  # that its parent reports (`message/1`): the shape the value is closest to. Where no
-  # schema's errors, or more than one's, reach deeper, it keeps its message.
+  # that only points at a deeper one (`message/1`): the shape the value is closest to.
+  # Where no schema's errors, or more than one's, reach deeper, it keeps its message.
   defp failed(%{kind: :oneOf, args: args, data_path: path} = error, all_of?)
        when all_of? in [true, :conditions] do
     deeper =
-      for {_index, %{errors: errors}} <- Keyword.get(args, :invalidated, []),
+      for {_index, errors} <- Keyword.get(args, :invalidated, []),
           nested = Enum.flat_map(:lists.flatten(errors), &failed(&1, all_of?)),
           Enum.any?(nested, &(length(&1.data_path) > length(path) and leaf?(&1))),
           do: nested
@@ -124,10 +122,18 @@ defmodule Apiary.Artifacts.SchemaError do
     end
   end
 
+  # A property or an item that a `false` schema refuses, as `additionalProperties: false`
+  # does, is an error of the object or list that has it: its message names the property.
+  defp failed(%{kind: :boolean_schema, args: args, data_path: [key | path]} = error, _all_of?) do
+    if Keyword.has_key?(args, :keyword) and Keyword.get(args, :key) == key,
+      do: [%{error | data_path: path}],
+      else: [error]
+  end
+
   defp failed(error, _all_of?), do: [error]
 
   defp all_of_errors(args) do
-    for {_index, %{errors: errors}} <- Keyword.get(args, :invalidated, []),
+    for {_index, errors} <- Keyword.get(args, :invalidated, []),
         error <- :lists.flatten(errors),
         do: error
   end
@@ -143,21 +149,23 @@ defmodule Apiary.Artifacts.SchemaError do
   end
 
   # JSV's message for one error: `{:leaf, message}`, or `{:pointer, message}` for one
-  # whose level is below JSV's cause level, a message that points at a deeper error or one
-  # that its parent's error reports.
+  # whose level, in the error's args or beside its message, is below JSV's cause level: a
+  # message that points at a deeper error.
   defp message(%{kind: kind, args: args, data: data, formatter: formatter}) do
     case formatter.format_error(kind, Map.new(args), data) do
       message when is_binary(message) ->
-        {:leaf, message}
+        {level(Keyword.get(args, :level)), message}
 
       %{message: message} = map when is_binary(message) ->
-        if Map.get(map, :level, ErrorFormatter.level_cause()) < ErrorFormatter.level_cause(),
-          do: {:pointer, message},
-          else: {:leaf, message}
+        {level(Map.get(map, :level, Keyword.get(args, :level))), message}
 
       _other ->
         {:leaf, Atom.to_string(kind)}
     end
+  end
+
+  defp level(level) do
+    if is_integer(level) and level < ErrorFormatter.level_cause(), do: :pointer, else: :leaf
   end
 
   defp cleaned(text), do: text |> cut_bytes(@raw_bytes) |> ExternalText.line() |> :binary.copy()

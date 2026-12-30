@@ -585,14 +585,10 @@ defmodule Apiary.Sources.BodyTest do
     end
 
     test "text that nests deeper than max_depth/0 is as written" do
-      deep_list = for i <- 0..199, into: "", do: String.duplicate(" ", i * 2) <> "- x\n"
-
       for body <- [
             String.duplicate(">", 65_536),
             String.duplicate("> ", 32_768),
             String.duplicate(">", Body.max_depth()) <> " x",
-            deep_list,
-            String.duplicate("- ", 1000) <> "x",
             String.duplicate("*", 600) <> "a" <> String.duplicate("*", 600)
           ] do
         {microseconds, result} = :timer.tc(fn -> Body.render(body, "markdown", "ticket") end)
@@ -600,6 +596,18 @@ defmodule Apiary.Sources.BodyTest do
         # A ceiling against a hang, not a measure: the bound answers in milliseconds.
         assert microseconds < 10_000_000
       end
+    end
+
+    # MDEx nests lists 50 deep, and reads a deeper item's mark as text.
+    test "a list that nests deeper than MDEx nests lists is formatted, with every item" do
+      deep_list = for i <- 0..199, into: "", do: String.duplicate(" ", i * 2) <> "- x#{i}\n"
+      doc = doc(deep_list)
+
+      assert doc |> LazyHTML.query("ul") |> Enum.count() == 50
+      assert Regex.scan(~r/x\d+/, words(doc)) == for(i <- 0..199, do: ["x#{i}"])
+
+      dashes = doc(String.duplicate("- ", 1000) <> "x")
+      assert dashes |> LazyHTML.query("ul") |> Enum.count() == 50
     end
 
     test "nesting within max_depth/0 is formatted" do
