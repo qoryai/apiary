@@ -367,7 +367,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   # question of `questions`, the page's questions, with a decision that a run of `runs`
   # made (`Apiary.Stages.runs_since_approval/1`) and that records a change
   # (`decision.changed`, any kind), in the questions' order. A line is `%{number:, text:,
-  # path:, change:}`: the question's number; the record's sentence, the decision's
+  # path:, change:}`: the question's number; what changed, the decision's `option`, not its
   # `reason`; `path.(question)`, the address of the decision's row, nil for none; and,
   # where the question's `about` is an item of an acceptance criteria artifact that
   # `compared` has a change of, that item's change, else nil. `compared` is the changes
@@ -381,13 +381,13 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
           (map -> String.t() | nil)
         ) :: [map]
   def note_lines(questions, runs, compared, path) do
-    for %{decision: %{changed: kind, run: run, reason: reason}} = question <- questions,
+    for %{decision: %{changed: kind, run: run, option: option}} = question <- questions,
         is_binary(kind),
         question.state in [:decided, :answered],
         MapSet.member?(runs, run) do
       %{
         number: question.number,
-        text: reason,
+        text: option,
         path: path.(question),
         change: about_change(question, compared)
       }
@@ -412,8 +412,8 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
 
   @doc false
   # note/1 is the list of what runs changed since the last approval by a member, on the tab of
-  # the stage that waits: one line for each change, its reason linked to the decision's row on
-  # the tab of the stage whose run made it, a criterion's with a link to the criterion's row,
+  # the stage that waits: one line for each change, linked to the decision's row on the
+  # tab of the stage whose run made it, a criterion's with a link to the criterion's row,
   # which shows what changed. Every reader sees the same list.
   def note(assigns) do
     ~H"""

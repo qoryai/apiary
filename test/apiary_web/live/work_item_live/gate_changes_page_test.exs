@@ -1012,18 +1012,22 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     number = Repo.get_by!(Apiary.Runs.Run, dispatch_run_id: run.id).number
     asked = %{"run" => number, "at" => "2026-01-05T10:00:00Z"}
     options = for title <- ~w(One All), do: %{"title" => title, "explanation" => "It fits."}
+    changed = "The check of AC-1 uses a booking made today."
 
     decided = %{
       "id" => "q1",
       "question" => "Which booking should the check of AC-1 use?",
       "about" => %{"type" => "acceptance-criteria", "name" => "main", "item" => "ac-1"},
-      "options" => options,
+      "options" => [
+        %{"title" => changed, "explanation" => "The approved booking is in the past."},
+        %{"title" => "As approved", "explanation" => "The check keeps its booking."}
+      ],
       "state" => "decided",
       "asked" => asked,
       "decision" =>
         Map.merge(asked, %{
-          "option" => "All",
-          "reason" => "The check of AC-1 uses a booking made today.",
+          "option" => changed,
+          "reason" => "The approved booking is in the past.",
           "changed" => "check"
         })
     }
