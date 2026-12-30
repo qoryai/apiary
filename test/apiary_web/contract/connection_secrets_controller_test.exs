@@ -212,6 +212,57 @@ defmodule ApiaryWeb.Contract.ConnectionSecretsControllerTest do
     assert json_response(conn, 400) == %{"error" => "invalid_request"}
   end
 
+  describe "an installed adapter that is no longer listed" do
+    # `QORY_INSTALLED_ADAPTERS` lists no adapter here.
+    setup ctx do
+      body = upload(ctx.made, ctx.connection, [{"api-key", @value}])
+      assert send_post(ctx.made, ctx.connection, body).status == 204
+
+      {1, _} =
+        Repo.update_all(from(n in Apiary.Nodes.Node, where: n.id == ^ctx.made.adapter.id),
+          set: [installed_as: "webshop-#{System.unique_integer([:positive])}"]
+        )
+
+      :ok
+    end
+
+    test "stores nothing: 404, before the body and the connection are refused", ctx do
+      unknown = %{public_id: "ac_0000000000000000"}
+
+      for {connection, body} <- [
+            {ctx.connection, upload(ctx.made, ctx.connection, [{"api-key", "second"}])},
+            {ctx.connection, %{"version" => 1}},
+            {unknown, upload(ctx.made, unknown, [{"api-key", "v"}])}
+          ] do
+        conn = send_post(ctx.made, connection, body)
+        assert json_response(conn, 404) == %{"error" => "not_found"}
+        assert signed_answer?(conn)
+      end
+
+      # Its own signature still comes first.
+      forged = %{ctx.made | pair: %{secret: :crypto.strong_rand_bytes(32)}}
+      conn = send_post(forged, ctx.connection, %{"version" => 1})
+      assert json_response(conn, 401) == %{"error" => "unauthorized"}
+      assert unsigned_answer?(conn)
+
+      assert read_keys(ctx.made, ctx.connection) == {:ok, [{"api-key", @value}]}
+    end
+
+    test "reads nothing: 404, before the query and the connection are refused", ctx do
+      for target <- [
+            target(ctx.connection),
+            target(ctx.connection) <> "?name=api-key",
+            target("ac_0000000000000000")
+          ] do
+        conn = send_get(ctx.made, ctx.connection, target: target)
+        assert json_response(conn, 404) == %{"error" => "not_found"}
+        assert signed_answer?(conn)
+      end
+
+      assert Repo.all(from e in Entry, where: e.action == "adapter.connection_secrets_seal") == []
+    end
+  end
+
   test "a member the contract does not define is ignored", ctx do
     body =
       ctx.made

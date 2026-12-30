@@ -2390,23 +2390,25 @@ in Qory Apiary, one set for each connection, with the signed
 Both are of the feature `factory`. Qory Apiary answers the `POST` in this order:
 
 1. `413` `payload_too_large`, unsigned, for a body over 1 MiB.
-2. `400` `invalid_request` for a body that breaks the schema.
-3. `401`, unsigned, for a `time` more than 300 seconds from the clock, either way, and for
+2. `404` `not_found` for an adapter installed with Qory Apiary that
+   `QORY_INSTALLED_ADAPTERS` no longer lists, whatever its body.
+3. `400` `invalid_request` for a body that breaks the schema.
+4. `401`, unsigned, for a `time` more than 300 seconds from the clock, either way, and for
    a request whose signature was accepted before.
-4. `403` `forbidden` for a key that may not store them (`adapter.connection_secrets_set`),
+5. `403` `forbidden` for a key that may not store them (`adapter.connection_secrets_set`),
    then `403` `connection_unknown`, `409` `connection_ended` and `409`
    `connection_suspended`. A pending connection is taken, because the keys come before the
    return that connects it.
-5. `400` `unknown_server_key` for an envelope sealed to a key that the instance does not
+6. `400` `unknown_server_key` for an envelope sealed to a key that the instance does not
    hold. `400` `invalid_request` for one that does not open for this adapter, access key and
    connection, for a plaintext that breaks the contract, and for a name that the adapter's
    latest description does not list in `connection_secrets`.
-6. A signed `204` with no body, or `503` `unavailable`.
+7. A signed `204` with no body, or `503` `unavailable`.
 
 The keys replace the whole set of that connection. A refused request leaves the set as it
 was. The `GET` answers a signed `200` with the set, sealed to the access key that signed the
 request and bound to the connection. With no key stored, it is an empty list. It refuses as
-in 4, and a pending connection is `connection_unknown` to it.
+in 2 and 5, and a pending connection is `connection_unknown` to it.
 
 Qory Apiary deletes a set:
 

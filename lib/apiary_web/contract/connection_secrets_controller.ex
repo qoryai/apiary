@@ -10,25 +10,28 @@ defmodule ApiaryWeb.Contract.ConnectionSecretsController do
   #
   # Then, in order:
   #
-  #   1. a body the contract refuses is `400` `invalid_request`
+  #   1. an adapter installed with Qory Apiary and no longer listed in
+  #      `QORY_INSTALLED_ADAPTERS` is `404` `not_found`, whatever its body
+  #      (`Apiary.Adapters.ConnectionSecrets.listed/1`);
+  #   2. a body the contract refuses is `400` `invalid_request`
   #      (`Apiary.Adapters.Wire.secrets_upload/1`);
-  #   2. a `time` more than 300 seconds from the clock, either way, or a request whose
+  #   3. a `time` more than 300 seconds from the clock, either way, or a request whose
   #      signature was accepted before, is `401`, unsigned
   #      (`ApiaryWeb.Contract.AdapterRequest.accept/2`);
-  #   3. `403` `forbidden` for a key that may not store them
+  #   4. `403` `forbidden` for a key that may not store them
   #      (`adapter.connection_secrets_set`); `403` `connection_unknown`; `409`
   #      `connection_ended`; `409` `connection_suspended`; a pending connection is taken,
   #      as the keys come before the return that connects it;
-  #   4. an envelope sealed to a server key the instance does not hold is `400`
+  #   5. an envelope sealed to a server key the instance does not hold is `400`
   #      `unknown_server_key`; one that does not open, a plaintext the contract refuses, and
   #      a name that `connection_secrets` of the adapter's latest description does not list,
   #      are `400` `invalid_request`;
-  #   5. else the keys replace every key stored for the connection, and the answer is `204`,
+  #   6. else the keys replace every key stored for the connection, and the answer is `204`,
   #      signed, with no body (`Apiary.Adapters.ConnectionSecrets.store/4`).
   #
   # `GET` of the same path, the adapter reading those keys back
   # (`connection-secrets-answer.schema.json`), sealed to the access key the request verified
-  # under: a query is `400` `invalid_request`; then the refusals of 3, for
+  # under: the `404` of 1; a query is `400` `invalid_request`; then the refusals of 4, for
   # `adapter.connection_secrets_seal`, a pending connection `connection_unknown`; else
   # `200`, signed, `{version: 1, revision, sealed}`, `revision` the request's
   # (`X-Qory-Contract-Version`), an empty list sealed for a connection with no key
@@ -53,9 +56,11 @@ defmodule ApiaryWeb.Contract.ConnectionSecretsController do
     raw = conn.assigns.raw_body
     conn = assign(conn, :raw_body, nil)
 
-    with {:ok, upload} <- Wire.secrets_upload(raw),
+    key = conn.assigns.access_key
+
+    with :ok <- ConnectionSecrets.listed(key),
+         {:ok, upload} <- Wire.secrets_upload(raw),
          {:ok, conn} <- AdapterRequest.accept(conn, upload.time),
-         key = conn.assigns.access_key,
          :ok <-
            ConnectionSecrets.store(Scope.for_access_key(key), key, connection_id, upload.sealed) do
       send_resp(conn, 204, "")
@@ -73,8 +78,10 @@ defmodule ApiaryWeb.Contract.ConnectionSecretsController do
 
   @doc false
   def show(conn, %{"connection_id" => connection_id}) do
-    with "" <- conn.query_string,
-         key = conn.assigns.access_key,
+    key = conn.assigns.access_key
+
+    with :ok <- ConnectionSecrets.listed(key),
+         "" <- conn.query_string,
          {:ok, body} <-
            ConnectionSecrets.seal(
              Scope.for_access_key(key),
@@ -95,6 +102,7 @@ defmodule ApiaryWeb.Contract.ConnectionSecretsController do
       refuse(conn, 503, "unavailable")
   end
 
+  defp refuse(conn, :not_found), do: refuse(conn, 404, "not_found")
   defp refuse(conn, :forbidden), do: refuse(conn, 403, "forbidden")
   defp refuse(conn, :unknown), do: refuse(conn, 403, "connection_unknown")
   defp refuse(conn, :ended), do: refuse(conn, 409, "connection_ended")

@@ -44,6 +44,19 @@ defmodule Apiary.Adapters.ConnectionSecrets do
   @unused_after 3600
 
   @doc false
+  # listed/1 is whether the adapter of `key` still has keys here: `{:error, :not_found}`
+  # for one installed with Qory Apiary that `QORY_INSTALLED_ADAPTERS` no longer lists
+  # (`Apiary.Adapters.listed?/1`), as for the secrets it has for itself. It is asked before
+  # `store/4` and `seal/4`, and before the body or the connection is refused, so that such
+  # an adapter learns nothing about a connection.
+  @spec listed(AccessKey.t()) :: :ok | {:error, :not_found}
+  def listed(%AccessKey{node: %Node{kind: :adapter} = adapter}) do
+    if Adapters.installed?(adapter) and not Adapters.listed?(adapter),
+      do: {:error, :not_found},
+      else: :ok
+  end
+
+  @doc false
   # store/4 replaces the set of the connection `public_id` (`ac_…`) with the keys sealed in
   # `sealed`, the decoded `sealed` member of the upload, for the adapter whose key
   # `key_scope` carries, `key` the access key the request verified under. The connection may
