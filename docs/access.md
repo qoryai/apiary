@@ -255,6 +255,9 @@ release command. The last column shows which actions also need a recent sign-in.
 | `instance.rename` | `Apiary.ProductName.rename/2` | none | no |
 | `instance.configure` | `Apiary.InstanceConfig.save/3`, and `Apiary.MachineTypes.create/2`, `update/3`, `make_default/2` and `delete/2` | none | yes |
 | `instance.support_save` | `Apiary.SupportAddress.save/2` | none | no |
+| `connected_application.create` | `Apiary.ConnectedApplications.create/2` | none | yes |
+| `connected_application.edit` | `Apiary.ConnectedApplications.update/3` | none | yes |
+| `connected_application.delete` | `Apiary.ConnectedApplications.delete/2` | none | yes |
 | `instance.features_save` | `Apiary.Features.Saved.save/3` | none | no |
 | `account.password_link` | `Apiary.Accounts.build_password_link/3` | none | yes, for a person |
 | `member_key.revoke` | `Apiary.AccessKeys.revoke_member_key/2`, for another person's key, and `Apiary.AccessKeys.revoke_account_member_keys/2` | none | no |

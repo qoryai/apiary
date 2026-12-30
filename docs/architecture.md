@@ -240,7 +240,8 @@ Each organisation's data is kept apart by the schema, not by the pages:
 
 - Every table except the account tables (`users`, `users_tokens`) and the instance's tables
   (`purged_organisations`, `instance_settings`, the ledger of access keys' public keys
-  `access_key_public_keys`, the model lists `model_lists`, Oban's) carries
+  `access_key_public_keys`, the model lists `model_lists`, the connected applications
+  `connected_applications` with their `application_signing_keys`, Oban's) carries
   `organisation_id`, and
   every table that belongs to a workspace carries `workspace_id` beside it with the
   composite foreign key `(organisation_id, workspace_id)` against `workspaces`, so no row
@@ -558,10 +559,12 @@ gateways, which the `node.*` and `access_key.*` actions belong to.
 with, and nothing is encrypted or keyed under the secret's bytes: every key is derived from it
 with HKDF-SHA256 (`Apiary.KeyDerivation`), salt `apiary/kdf/v1`, one info string per
 purpose: `apiary integrity v1` for integrity
-codes, `apiary check v1` for the check value the boot compares (`Apiary.KeyCheck`) and
+codes, `apiary check v1` for the check value the boot compares (`Apiary.KeyCheck`),
 `apiary mail v1` for the SMTP password saved in Instance settings › Mail
 (`Apiary.Mail.Password`, AES-256-GCM with associated data binding it to its row, its
-field, the relay, the port, TLS and the username). Each derived key
+field, the relay, the port, TLS and the username) and `apiary application signing v1` for
+the key that signs what a connected application reads of a person
+(`Apiary.ConnectedApplications.SigningKey`, AES-256-GCM bound to its row). Each derived key
 has a key id, a truncated SHA-256 of a label and the key, stored beside what it made, so a
 rotation of the secret can keep the previous one to read with and tell the two apart.
 

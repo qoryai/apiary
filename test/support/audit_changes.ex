@@ -10,6 +10,9 @@ defmodule Apiary.AuditChanges do
   import Apiary.AccountsFixtures, only: [unique_user_email: 0, valid_user_attributes: 1]
   import Apiary.AuditCase, only: [entries: 0, old!: 1, refuse_as_member: 4, refute_personal: 2]
 
+  import Apiary.ConnectedApplicationsFixtures,
+    only: [application_attrs: 0, application_fixture: 0]
+
   import Apiary.DispatchedRunsFixtures, only: [handover_place_fixture: 1]
 
   import Apiary.NodesFixtures
@@ -24,6 +27,7 @@ defmodule Apiary.AuditChanges do
     Accounts,
     Adapters,
     Audit,
+    ConnectedApplications,
     Deletion,
     Harnesses,
     Nodes,
@@ -111,6 +115,9 @@ defmodule Apiary.AuditChanges do
       :"instance.rename",
       :"instance.configure",
       :"instance.support_save",
+      :"connected_application.create",
+      :"connected_application.edit",
+      :"connected_application.delete",
       :"instance.features_save",
       :"audit.prune",
       :"workspace.create",
@@ -1142,6 +1149,31 @@ defmodule Apiary.AuditChanges do
     %{scope: scope, subject: {"model_choice", choice.id}, before: before, secret: value}
   end
 
+  # An instance admin's, after a recent sign-in, in the trail of the instance's
+  # organisation, about the organisation.
+  def make(:"connected_application.create", _ctx) do
+    admin = password_link_admin() |> mail_signed_in(0)
+    before = entries()
+    {:ok, _application} = ConnectedApplications.create(admin, application_attrs())
+    connected_application_change(admin, before)
+  end
+
+  def make(:"connected_application.edit", _ctx) do
+    admin = password_link_admin() |> mail_signed_in(0)
+    application = application_fixture()
+    before = entries()
+    {:ok, _updated} = ConnectedApplications.update(admin, application, %{name: "Ledger"})
+    connected_application_change(admin, before)
+  end
+
+  def make(:"connected_application.delete", _ctx) do
+    admin = password_link_admin() |> mail_signed_in(0)
+    application = application_fixture()
+    before = entries()
+    {:ok, _deleted} = ConnectedApplications.delete(admin, application)
+    connected_application_change(admin, before)
+  end
+
   # An instance admin's change of a machine type's key, in the trail of the instance's
   # organisation, about the organisation, beside the change's `instance.configure` entry.
   def make(:"machine_type.rekey", %{scope: scope}) do
@@ -1326,6 +1358,27 @@ defmodule Apiary.AuditChanges do
     before = entries()
 
     {before, Apiary.MachineTypes.update(admin, type, %{"key" => "large-builds"})}
+  end
+
+  # The same, for the connected applications.
+  def refuse(:"connected_application.create", _ctx) do
+    admin = password_link_admin() |> mail_signed_in(-21)
+    before = entries()
+    {before, ConnectedApplications.create(admin, application_attrs())}
+  end
+
+  def refuse(:"connected_application.edit", _ctx) do
+    admin = password_link_admin() |> mail_signed_in(-21)
+    application = application_fixture()
+    before = entries()
+    {before, ConnectedApplications.update(admin, application, %{name: "Ledger"})}
+  end
+
+  def refuse(:"connected_application.delete", _ctx) do
+    admin = password_link_admin() |> mail_signed_in(-21)
+    application = application_fixture()
+    before = entries()
+    {before, ConnectedApplications.delete(admin, application)}
   end
 
   # An instance admin whose sign-in is no longer recent signs in again first, for the
@@ -2133,6 +2186,16 @@ defmodule Apiary.AuditChanges do
       )
 
     :ok
+  end
+
+  defp connected_application_change(admin, before) do
+    instance = instance_organisation()
+
+    %{
+      scope: Scope.in_organisation(admin, instance),
+      subject: {"organisation", instance.id},
+      before: before
+    }
   end
 
   defp password_link_admin do
