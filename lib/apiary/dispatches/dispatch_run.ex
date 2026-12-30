@@ -74,9 +74,10 @@ defmodule Apiary.Dispatches.DispatchRun do
   # `lost`, a handed-over run the liveness check ended, or, from before, a waiting
   # prebuild of a deleted node pool; `collection_ended`, from before, a prebuild whose
   # collection ended before its handover; `superseded`, a waiting run of a stage that its
-  # work item left, or whose event is open no more (`Apiary.Dispatches.end_waiting/2`), or,
-  # from before, a prebuild that another prebuild of its collection, pool and `environment_ref` replaced, or that was
-  # still live when runs came to build their environment themselves
+  # work item left, or whose event is open no more (`Apiary.Dispatches.end_waiting/2`), one
+  # that a new process version has no place for (`Apiary.Stages.renew_run/1`), or, from
+  # before, a prebuild that another prebuild of its collection, pool and
+  # `environment_ref` replaced, or that was still live when runs came to build their environment themselves
   # (`20261205100000_build_the_environment_in_the_run_that_needs_it`);
   # `variables_invalid`, `ticket_gone` and `inputs_invalid`, a claimed run whose claim
   # could not form its run variables, its work item's ticket, or the step's input

@@ -1312,11 +1312,7 @@ defmodule Apiary.ProcessesEndToEndTest do
       event!(ctx, "change.checks_failed", "open")
       checks = waiting(ctx)
 
-      save!(ctx, fn document ->
-        update_in(document, ["processes", at_id(@deliver), "stages"], fn stages ->
-          Enum.reject(stages, &(&1["id"] == @verify))
-        end)
-      end)
+      save!(ctx, &without_verify/1)
 
       assert %DispatchRun{state: :ended, end_cause: :superseded} = Repo.reload!(checks)
       assert waiting_runs(ctx) == []
@@ -1395,6 +1391,45 @@ defmodule Apiary.ProcessesEndToEndTest do
       assert %{"process" => %{"id" => @checks}, "workflow" => "repair-checks"} = documents(run)
     end
 
+    test "keeps the run queued at a stage that the work item left, and a claim takes it", ctx do
+      {ctx, again} = left_stage!(ctx)
+      version = save!(ctx, &renamed/1)
+      assert_moved!(again, version)
+
+      # Build's run goes first, and asks a person.
+      escalate!(ctx, claim!(ctx, @walk))
+      assert claim!(ctx, @walk).dispatch_run_id == again.id
+      assert_place(reload(ctx.work_item), @build, :escalated, 1)
+    end
+
+    test "without the stage that the work item left ends the run queued there", ctx do
+      {ctx, again} = left_stage!(ctx)
+      save!(ctx, &without_verify/1)
+      assert %DispatchRun{state: :ended, end_cause: :superseded} = Repo.reload!(again)
+      assert [%DispatchRun{stage_id: @build, list_entry_id: nil}] = waiting_runs(ctx)
+    end
+
+    # A run of Fix failed checks began at Verify's gate, a member moved the work item back
+    # to Build, and the run is queued again, as its image was missing: `{ctx, that run}`.
+    defp left_stage!(ctx) do
+      ctx = at_verify!(ctx)
+      event!(ctx, "change.checks_failed", "open")
+      run = claim!(ctx, @walk)
+      work_item = reload(ctx.work_item)
+      {:ok, _moved} = Stages.move(ctx.scope, work_item, @build, nil, expect_stage: @verify)
+
+      {:ok, again} =
+        Repo.transact(fn ->
+          Repo.get!(DispatchRun, run.dispatch_run_id)
+          |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+          |> Repo.update!()
+          |> Dispatches.requeue_for_image()
+        end)
+
+      assert %DispatchRun{state: :waiting, list_entry_id: @checks, stage_id: @verify} = again
+      {ctx, again}
+    end
+
     # The file with `change` saved, current.
     defp save!(%{scope: scope}, change) do
       {:ok, version} = Processes.save(scope, scope.workspace, change.(document()))
@@ -1403,7 +1438,10 @@ defmodule Apiary.ProcessesEndToEndTest do
 
     # `run` waits in `version`, with the fields `changed` and else as it was.
     defp assert_moved!(run, version, changed \\ %{}) do
-      kept = [:stage_id, :stage_entry, :loop_entry, :round, :workflow, :machine_type, :started_by]
+      kept =
+        ~w(stage_id stage_entry loop_entry round workflow machine_type trigger started_by)a ++
+          ~w(queued_at attempt target_id)a
+
       now = Repo.reload!(run)
       assert %DispatchRun{state: :waiting} = now
       assert now.process_version_id == version.id
@@ -1413,6 +1451,12 @@ defmodule Apiary.ProcessesEndToEndTest do
     # No stage changes.
     defp renamed(document),
       do: put_in(document, ["processes", at_id(@update), "name"], "Update the branch")
+
+    defp without_verify(document),
+      do:
+        update_in(document, ["processes", at_id(@deliver), "stages"], fn stages ->
+          Enum.reject(stages, &(&1["id"] == @verify))
+        end)
 
     defp at_id(id), do: Access.filter(&(&1["id"] == id))
   end

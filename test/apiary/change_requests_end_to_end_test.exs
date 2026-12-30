@@ -17,6 +17,8 @@ defmodule Apiary.ChangeRequestsEndToEndTest do
   #   3. The member's Start a run queues one run of Resolve conflicts that names `#42`.
   #      It pushes the fix to `#42`'s branch; a later conflict of `#42` starts nothing.
   #   4. A fork's pull request `#43`, with no `write_path`, is refused at Take in.
+  #   5. A new version of the file is saved while a start run waits: a claim takes the run,
+  #      in the version it was queued on, and the stage it picks starts.
   #
   # Apiary may never change a person's pull request between draft and ready (1207, point
   # 8). It could do so only through a `change_request` entry in the adapter's feed, whose
@@ -280,6 +282,42 @@ defmodule Apiary.ChangeRequestsEndToEndTest do
     {:ok, view, _html} = live(conn, path)
     assert has_element?(view, "#take-in-refused", "Can't take in")
     assert has_element?(view, "#take-in-refused", "Qory can't change this pull request.")
+  end
+
+  test "5. a start run that waits while a new version is saved is claimed, and picks the stage",
+       ctx do
+    row = seen!(ctx, "#44", %{"title" => "Round the tax", "write_path" => "round-tax"})
+    {:ok, taken} = WorkItems.take_in_change_request(ctx.scope, row.public_id)
+    ctx = Map.put(ctx, :work_item, reload(taken))
+    assert [%DispatchRun{state: :waiting, stage_id: nil} = start] = runs(ctx.work_item)
+
+    named = ["processes", Access.filter(&(&1["id"] == @feedback)), "name"]
+
+    {:ok, version} =
+      Processes.save(ctx.scope, ctx.scope.workspace, put_in(document(), named, "Read feedback"))
+
+    run = claim!(ctx, @walk)
+    assert run.dispatch_run_id == start.id
+    assert Repo.reload!(start).process_version_id == start.process_version_id
+
+    assert %{"session" => 1, "workflow" => "analyze-feedback"} =
+             next!(ctx, run, %{"session" => 0, "state" => nil, "reason" => nil})
+
+    stage = %{"id" => @verify, "reason" => "The change is written; it needs testing."}
+    verdict!(ctx, run, %{"verdict" => "passed", "stage" => stage})
+
+    assert next!(ctx, run, %{"session" => 1, "state" => "succeeded", "reason" => nil}) ==
+             %{"next" => "end"}
+
+    end_run!(ctx, run)
+    assert_place(reload(ctx.work_item), @verify, :running, 1)
+
+    # Verify's run goes on in the new version, as a claim renews it.
+    assert %DispatchRun{state: :waiting, stage_id: @verify} = verify = newest_run(ctx.work_item)
+    :ok = Stages.renew_run(verify.id)
+    _run = claim!(ctx, Keyword.put(@walk, :access_level, :write_no_push))
+    assert %DispatchRun{state: :handed_over} = verify = Repo.reload!(verify)
+    assert verify.process_version_id == version.id
   end
 
   ## The way to Release

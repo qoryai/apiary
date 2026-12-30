@@ -1325,7 +1325,8 @@ defmodule Apiary.Stages do
   # not run its workflow any more, the run ends and the stage starts again; where the
   # version has no such stage, the run ends and the work item waits for a person to move
   # it. A run of a process that starts besides at take in changes nothing for the stage: it
-  # moves to the version, or ends where it cannot run there (`renew_process_run/2`). `:ok`.
+  # moves to the version, or ends where it cannot run there (`renew_process_run/2`). A
+  # start run stays on the version it was queued on (`unplaced/2`). `:ok`.
   @doc false
   @spec renew_run(Ecto.UUID.t()) :: :ok
   def renew_run(id) when is_binary(id) do
@@ -1359,9 +1360,13 @@ defmodule Apiary.Stages do
     :ok
   end
 
-  # Every waiting run of the row on a past or dropped version is renewed: each run of a
-  # process that starts besides at take in alone (`renew_process_run/2`), and the stage's
-  # runs, one for each target the stage runs in, in one pass (`renew_waiting/2`).
+  # The waiting runs of the row on a past or dropped version are renewed: each run of a
+  # process that starts besides at take in alone (`renew_process_run/2`), also one queued
+  # at a stage that the work item left (`Dispatches.requeue_for_image/1`), and the runs of
+  # the row's stage, one for each target the stage runs in, in one pass
+  # (`renew_waiting/2`). In no stage, only a start run waits, which is not renewed.
+  defp renew_row(%WorkItem{stage_id: nil}), do: :ok
+
   defp renew_row(work_item) do
     runs =
       Repo.all(
@@ -1369,7 +1374,8 @@ defmodule Apiary.Stages do
           join: v in Processes.Version,
           on: v.id == r.process_version_id,
           where: r.work_item_id == ^work_item.id and r.take_in == ^work_item.take_in,
-          where: r.state == :waiting and r.stage_id == ^work_item.stage_id,
+          where: r.state == :waiting and not is_nil(r.stage_id),
+          where: r.stage_id == ^work_item.stage_id or not is_nil(r.list_entry_id),
           where: ^row_runs(work_item),
           where: v.status in [:past, :dropped],
           order_by: [desc: r.attempt],
@@ -1384,10 +1390,11 @@ defmodule Apiary.Stages do
   # `run`, a run of a process that starts besides at take in, takes from the version what
   # its queue took from the version before (`entry_fields/2`), and the stage stays as it
   # is. The run ends where the version has no such process, no workflow for it, or not the
-  # stage of the work item, as no session of such a run starts there (`session_stage/3`).
-  # Its event stays open.
+  # stage of the work item or the one the run was queued at, as no session of such a run
+  # starts there (`session_stage/3`, `claimed_entries/4`). Its event stays open.
   defp renew_process_run(work_item, %DispatchRun{list_entry_id: id} = run) do
     with {:ok, version, _stage} <- placed(work_item),
+         %{} <- Processes.run_stage(version, run.stage_id),
          entries = Processes.start_entries(version) || [],
          %{} = entry <- Enum.find(entries, &(&1["id"] == id)),
          %{} = entry <-

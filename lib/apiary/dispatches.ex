@@ -88,8 +88,10 @@ defmodule Apiary.Dispatches do
   #
   # `end_waiting(run_ids, now)`, inside the caller's transaction, ends those of the runs
   # that still wait, end cause `superseded`, as their work item left the stage they were
-  # queued for, or the event that started them is open no more (`Apiary.Stages`). `end_left(run_ids, now)` does so for runs back in the
-  # queue from a claim, where their work item left it meanwhile.
+  # queued for, or the event that started them is open no more (`Apiary.Stages`).
+  # `supersede(run)` does so for one that a new process version has no place for.
+  # `end_left(run_ids, now)` does so for runs back in the queue from a claim, where their
+  # work item left it meanwhile.
   #
   # `cancel_for_close(work_item_ids, now)`, inside the caller's transaction, which holds
   # the work items `FOR UPDATE`, is what a close of the work items asks
