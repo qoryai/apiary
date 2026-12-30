@@ -1,9 +1,8 @@
 defmodule ApiaryWeb.RunLive.RunCodePagesTest do
   # The pages that show a run handed over with a run code (`Apiary.Runs.RunCode`) before
   # its code is redeemed: the run has no run key yet. The run page with each tab, the runs list
-  # and the workspace overview show it as they show any run through a gateway not yet
-  # attached; once its code expires unredeemed, the overview shows it lost with the tip of
-  # a run never picked up.
+  # show it as they show any run through a gateway not yet attached; once its code expires
+  # unredeemed, the workspace's Overview asks for a decision on its stage.
   use ApiaryWeb.ConnCase, async: true
 
   import Phoenix.LiveViewTest
@@ -14,8 +13,6 @@ defmodule ApiaryWeb.RunLive.RunCodePagesTest do
   alias Apiary.Runs.{Liveness, Run}
 
   @moduletag needs: :factory
-
-  @never "It never started, and now it can't."
 
   # A workspace's set-up is finished: a link to it leads to its first page.
   setup do
@@ -53,10 +50,12 @@ defmodule ApiaryWeb.RunLive.RunCodePagesTest do
     assert has_element?(view, "#run-#{run.public_id}")
   end
 
-  test "the overview shows the run lost, never picked up, once its code expires",
+  test "the Overview asks for a decision once the run's code expires",
        %{conn: conn, scope: scope, run: run} do
     {:ok, view, _html} = live(conn, workspace_path(scope))
     render_async(view, 5_000)
+    assert has_element?(view, "#progress-1")
+    refute has_element?(view, "#waiting-1")
 
     assert [%Run{state: "lost"}] =
              Liveness.check(DateTime.add(run.run_code_expires_at, 1, :second))
@@ -64,14 +63,7 @@ defmodule ApiaryWeb.RunLive.RunCodePagesTest do
     {:ok, view, _html} = live(conn, workspace_path(scope))
     render_async(view, 5_000)
 
-    assert view
-           |> element("#att-run-#{run.public_id}")
-           |> render() =~ "Lost, end unknown"
-
-    assert view
-           |> render()
-           |> LazyHTML.from_fragment()
-           |> LazyHTML.query("#att-run-#{run.public_id} .q-ar-why")
-           |> LazyHTML.attribute("title") == [@never]
+    assert has_element?(view, "#waiting-1", "Decide on Explore")
+    refute has_element?(view, "#progress-1")
   end
 end

@@ -527,26 +527,37 @@ defmodule Apiary.WorkItems.WorkListTest do
 
       theirs = at!(scope, :confirm, owner_id: member.id)
 
-      for status <- [:queued, :running, :questions, :used_up, :no_result, :shape],
-          do: at!(scope, status)
+      asks =
+        for {status, n} <- Enum.with_index([:questions, :used_up, :no_result]) do
+          at!(scope, status) |> set!(updated_at: DateTime.add(base, n - 20, :second))
+        end
+
+      for status <- [:queued, :running, :shape], do: at!(scope, status)
 
       _closed =
         at!(scope, :confirm)
         |> set!(state: :closed, closed_at: base, closed_by_id: scope.user.id)
 
-      %{member: member, membership: membership, older: older, newer: newer, theirs: theirs}
+      %{
+        member: member,
+        membership: membership,
+        older: older,
+        newer: newer,
+        theirs: theirs,
+        asks: asks
+      }
     end
 
-    test "holds the reader's live work items whose proposal waits at Confirm, oldest first",
+    test "holds the reader's live work items that wait for a person, oldest first",
          ctx do
       page = list(ctx.scope, view: :you)
 
-      assert ids(page) == [ctx.older.public_id, ctx.newer.public_id]
-      assert page.counts.you == 2
+      assert ids(page) == Enum.map([ctx.older, ctx.newer | ctx.asks], & &1.public_id)
+      assert page.counts.you == 5
       assert page.stages.waiting == 3
       assert page.stages.waiting_you == 2
-      assert WorkItems.count_waiting_on(ctx.scope) == 2
-      assert WorkList.waiting_on(ctx.scope) == 2
+      assert WorkItems.count_waiting_on(ctx.scope) == 5
+      assert WorkList.waiting_on(ctx.scope) == 5
     end
 
     test "holds the other member's work items for that member", ctx do

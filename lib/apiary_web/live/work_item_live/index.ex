@@ -21,9 +21,9 @@ defmodule ApiaryWeb.WorkItemLive.Index do
   # Apiary's id for the account, a work item's page by its number in the workspace, and a
   # row by Qory Apiary's id for the work item (`wi_…`).
   #
-  # **Waiting on you** holds the live work items the reader owns whose proposal waits at
-  # Confirm, oldest first whatever the sort, with no Sort; the sidebar counts the same
-  # (`Apiary.WorkItems.count_waiting_on/1`).
+  # **Waiting on you** holds the live work items that wait for the reader
+  # (`Apiary.WorkItems.Standing`), oldest first whatever the sort, with no Sort; the sidebar
+  # (`Apiary.WorkItems.count_waiting_on/1`) and the Overview count the same.
   #
   # **Texts from an external system** (a ticket's title and key, a collection's title) are
   # shown as `ApiaryWeb.ExternalText` shows them.
