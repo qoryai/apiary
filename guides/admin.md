@@ -106,9 +106,9 @@ instance's organisation's activity. Once mail is set, by the test link of **Mail
 start with `SMTP_RELAY`, every such link ends, and the menu has no such item: the person
 asks for a log-in link on the log-in page.
 
-On **Applications**, `/instance/applications`, an instance admin connects the applications
-that people sign in to with their Qory Apiary account, each by its name, its two addresses
-and its public key. The sidebar then links to each one.
+On **Applications**, `/instance/applications`, an instance admin adds the applications that
+people sign in to with their Qory Apiary account: name, two addresses and public key. The
+sidebar then links to each one.
 
 On **Mail**, `/instance/mail`, an instance admin sets the instance's mail; with
 `SMTP_RELAY` set, the environment wins, and the page shows it read only
