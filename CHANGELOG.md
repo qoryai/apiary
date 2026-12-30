@@ -4785,6 +4785,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+- The organisation menu no longer shows the button **Organisations**, a phone's way back, on
+  wide screens.
 <!-- feature: factory, workflow_model -->
 - When a new version of the process is saved while a run of a process beside a stage, such
   as Fix failed checks, is queued, that run stays queued and the stage goes on as it was.
