@@ -73,7 +73,7 @@
   .table tr.row-off td {
     color: var(--q-faint);
   }
-  /* Columns that show from a width of the table's own, not the screen's; and q-to-sm,
+  /* Columns that show from a width of the table, not of the screen; and q-to-sm,
      the opposite, a part shown only below that width, with the display it has. */
   .q-tbl :is(th, td):is(.q-from-sm, .q-from-md, .q-from-lg) {
     display: none;
@@ -406,8 +406,7 @@
     }
   }
 
-  /* ---- A block: one box, a band, then rows or lines; nothing inside it has a border of
-     its own (the overviews) ---- */
+  /* ---- A block: one box, a band, then rows or lines; nothing inside it has a border ---- */
   .q-blk {
     container-type: inline-size;
     min-width: 0;

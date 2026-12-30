@@ -333,8 +333,8 @@ defmodule QoryUI.Lists do
   end
 
   # Whether a slot renders nothing but whitespace: absent, or each of its items left out
-  # by its `:if`. It renders the slot on its own, apart from the template's render, so the
-  # menu's markup keeps its change tracking.
+  # by its `:if`. It renders the slot apart from the template's render, so the menu's
+  # markup keeps its change tracking.
   defp blank_slot?([]), do: true
 
   defp blank_slot?(slot) do
