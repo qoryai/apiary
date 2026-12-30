@@ -1070,6 +1070,33 @@ defmodule ApiaryWeb.RunLive.IndexTest do
       assert to == runs(scope)
     end
 
+    test "workflow: and the Workflow section narrow the list to a workflow's runs", %{
+      conn: conn,
+      scope: scope
+    } do
+      replies = started_run(scope, %{}, ago: 30)
+      queue_run!(scope, replies, queued: [workflow: "write-reply"])
+      checks = started_run(scope, %{}, ago: 20)
+      queue_run!(scope, checks, queued: [workflow: "check-reply"])
+      view = open(conn, scope)
+
+      assert has_element?(view, "#runs-filter-open-workflow", "Workflow")
+      assert text(view, "#filter-workflow-form") =~ "write-reply 1"
+
+      view |> form("#filter-workflow-form") |> render_change(%{"workflow" => "write-reply"})
+      assert_patch(view, runs(scope, "?workflow=write-reply"))
+      render_async(view)
+      assert has_element?(view, row(replies))
+      refute has_element?(view, row(checks))
+      assert token(view, "workflow") == "workflow:write-reply"
+
+      view |> form("#runs-query", %{"q" => "workflow:check-reply"}) |> render_submit()
+      assert_patch(view, runs(scope, "?workflow=check-reply"))
+      render_async(view)
+      assert has_element?(view, row(checks))
+      refute has_element?(view, row(replies))
+    end
+
     test "machine-type: narrows the list to the runs queued on a machine type", %{
       conn: conn,
       scope: scope

@@ -27,10 +27,10 @@ defmodule ApiaryProWeb.PolicyLive.Organisation do
     (`ApiaryWeb.PolicyComponents.rule_form/1`) for the scope `:organisation`, which reads
     a rule back as holding for every workspace, under the breadcrumb Policy › New rule or
     Edit rule, with no mode card and no tabs. New rule takes the host from the address
-    (`?host=`, from Network access and the overview where only the organisation's allows
-    grant) and `?back=`. A rule written there is marked and scrolled to in the list, as a
-    `?rule=` link's is. Only an owner opens them (`may_change`); someone else who reads
-    the policy is sent back to the list, told why, and anyone who doesn't finds no page.
+    (`?host=`, from Network access where only the organisation's allows grant) and
+    `?back=`. A rule written there is marked and scrolled to in the list, as a `?rule=`
+    link's is. Only an owner opens them (`may_change`); someone else who reads the policy
+    is sent back to the list, told why, and anyone who doesn't finds no page.
   - The question of the mode and the switch's confirm, each in place, never over the
     page, say what each changes in every workspace: the workspaces and targets that
     enforce from now on or observe again, the allows left out of force or put back.
@@ -332,12 +332,11 @@ defmodule ApiaryProWeb.PolicyLive.Organisation do
 
   # `?back=` the workspace's page a link to allow a host came from
   # (`c:ApiaryWeb.Edition.above_policy_link/1`), named for the way back: a page of a
-  # workspace of this organisation, its overview or its Network access, the whole list or
-  # narrowed to one target the workspace has (`?target=tg_…`). Any other path is not
-  # offered. The way back is that page's address, built again here, never the link's
-  # text, so nothing the link carries beside the page (the list's other filters, a
-  # fragment) rides along. Kept while the page is open, as the rule list's patches drop it
-  # from the address.
+  # workspace of this organisation, its Network access, the whole list or narrowed to one
+  # target the workspace has (`?target=tg_…`). Any other path is not offered. The way back
+  # is that page's address, built again here, never the link's text, so nothing the link
+  # carries beside the page (the list's other filters, a fragment) rides along. Kept while
+  # the page is open, as the rule list's patches drop it from the address.
   defp assign_back(socket, path) when is_binary(path) do
     case back(path, socket.assigns.current_scope, socket.assigns.workspaces) do
       nil -> socket
@@ -361,9 +360,6 @@ defmodule ApiaryProWeb.PolicyLive.Organisation do
   end
 
   # The names of the page for the way back, and its address as the core writes it.
-  defp page([], _query, %{organisation: organisation, workspace: workspace}),
-    do: {[gettext("Overview")], ~p"/#{organisation}/#{workspace}"}
-
   # Network access, narrowed to a target where the address names one: the target read as
   # the page reads it (`Apiary.Runs.Filters.parse/2`, then the target of the workspace
   # with that id, `Apiary.Targets.get_by_public_id/2`), and its address written as the

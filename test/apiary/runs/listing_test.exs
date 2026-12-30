@@ -383,6 +383,17 @@ defmodule Apiary.Runs.ListingTest do
       assert parse(%{"machine_type" => "large"}).machine_type == "large"
     end
 
+    test "workflow: is a workflow's id" do
+      {f, []} = query("workflow:analyze-ticket")
+      assert f.workflow == "analyze-ticket"
+      assert Filters.to_params(f) == %{"workflow" => "analyze-ticket"}
+      assert [%{key: :workflow, value: "analyze-ticket"} = token] = Filters.tokens(f)
+      assert token.without.workflow == nil
+      assert Filters.any?(f)
+      assert parse(%{"workflow" => "analyze-ticket"}).workflow == "analyze-ticket"
+      assert "workflow" in parse(%{"workflow" => ""}).dropped
+    end
+
     test "item: is a work item's number, typed with or without #, and nothing else" do
       {f, []} = query("item:3")
       assert f.item == 3
@@ -879,15 +890,12 @@ defmodule Apiary.Runs.ListingTest do
       assert Runs.view_counts(scope, parse(%{}), @now) ==
                %{all: 7, alive: 2, ended_badly: 2, with_denials: 0}
 
-      assert [day] = Runs.day_facts(scope, DateTime.add(@now, -3600, :second))
-      assert %{runs: 7, alive: 2, ended_well: 1, cancelled: 1, paused: 1, ended_badly: 2} = day
-      # The five families count every run once.
-      assert day.alive + day.ended_well + day.cancelled + day.paused + day.ended_badly ==
-               day.runs
+      # Each family holds its runs, and together they hold every run once.
+      counts = %{alive: 2, ended_well: 1, cancelled: 1, paused: 1, ended_badly: 2}
 
       for family <- Filters.families() do
         params = %{"state" => Enum.join(family.states, ",")}
-        count = Map.fetch!(day, String.to_existing_atom(family.key))
+        count = Map.fetch!(counts, String.to_existing_atom(family.key))
         assert Runs.count_runs(scope, parse(params), @now) == count
       end
     end

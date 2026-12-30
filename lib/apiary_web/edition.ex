@@ -217,10 +217,8 @@ defmodule ApiaryWeb.Edition do
   (`Apiary.Policy`); for the policy pages' refusals of a click on the mode or a lock; and,
   with `:"security_policy.lock"`, for each sentence that says who may change a locked rule:
   a locked rule's lock on the policy pages, the rule form's refusal, a target's
-  Destinations, the lock hint of a connection's Allow or Deny panel and the workspace
-  overview's hint on a locked rule. The policy pages' mode row, the workspace overview's
-  hint on the mode and the Lock confirm's "Only an owner can unlock." keep the core's
-  words.
+  Destinations, and the lock hint of a connection's Allow or Deny panel. The policy pages'
+  mode row and the Lock confirm's "Only an owner can unlock." keep the core's words.
 
   A reader (`Apiary.Access.reader/1`) is told `c:reader_sentence/2`'s words instead,
   where a page refuses them a change.
@@ -342,8 +340,8 @@ defmodule ApiaryWeb.Edition do
   level, or the reader may not read it. The core's pages draw the level's rows and lines
   from `Apiary.Policy.Effective`'s `above` and link here. A link that asks the level to
   allow a host leads to `new_rule_path`, with the host as `host` and, as `back`, the path
-  of the workspace's page it was followed from (its overview, its Network access or a
-  target's, as filtered), for the level's page to offer the way back once it is done; a
+  of the workspace's page it was followed from (its Network access or a target's, as
+  filtered), for the level's page to offer the way back once it is done; a
   nil `new_rule_path` leaves that link out.
   """
   @callback above_policy_link(Scope.t()) ::

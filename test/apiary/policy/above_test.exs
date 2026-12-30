@@ -220,8 +220,6 @@ defmodule Apiary.Policy.AboveTest do
         "harness_hosts" => ["ads.example", "a.api.example", "new.example"]
       })
 
-      assert %{hosts: 1, targets: 1} = Policy.suggestion_counts(scope)
-
       assert %{
                suggested: [%{host: "new.example"}],
                covered: [%{host: "a.api.example", by: "*.api.example", source: :organisation}]
@@ -414,8 +412,7 @@ defmodule Apiary.Policy.AboveTest do
 
       record = fn ->
         {Policy.denied_destinations(scope, since), Policy.uncovered(scope, since),
-         Policy.rule_activity(scope, nil, since), Policy.suggestion_counts(scope),
-         Policy.declared_hosts(scope, target)}
+         Policy.rule_activity(scope, nil, since), Policy.declared_hosts(scope, target)}
       end
 
       none = record.()
