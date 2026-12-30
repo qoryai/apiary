@@ -349,7 +349,8 @@ later.
 
 1. **Work sources.** **Where does work for Main come from?** shows a card for each
    account that Acme's connections reach. With nothing connected, the step lists the
-   adapters that the instance has set up. Select **Connect** beside one, and follow the
+   adapters that the instance has set up; to set up GitHub, follow [Connect
+   GitHub](github.md). Select **Connect** beside one, and follow the
    steps that **About work sources** lists under its name: the adapter sends you back
    to this step, which shows a card such as “GitHub · acme” with **Choose**. Select
    **Choose**. On “Choose repositories · GitHub · acme”,
@@ -506,6 +507,9 @@ take the work item in again."; connect such an account to Acme.
 - A workspace starts with policy version 1: observe, with no rules. Each machine's runs take
   the workspace's policy, narrowed by the `egress` section of the machine's Forager file.
   Read [The security policy](security-policy.md) before the first rule.
+<!-- /feature -->
+<!-- feature: factory -->
+- To take in GitHub issues and open pull requests, follow [Connect GitHub](github.md).
 <!-- /feature -->
 - `qory run --local` records to files only and does not contact Qory Apiary.
 - To stop the trial: `docker compose down`. The database stays in the volume

@@ -12,6 +12,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Added
 
+<!-- feature: factory -->
+- A new guide for instance admins, Connect GitHub (`guides/github.md`), shows how to set up
+  the GitHub adapter and choose the repositories of a workspace.
+<!-- /feature -->
 <!-- feature: factory, secrets -->
 - **Model** has "Claude Opus (latest)" and the same for every model family of a provider: a
   run uses the newest model of the family when it starts, and every session of the run keeps

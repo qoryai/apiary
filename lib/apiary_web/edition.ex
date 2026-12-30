@@ -360,7 +360,7 @@ defmodule ApiaryWeb.Edition do
 
   @doc """
   The edition's guides that only instance admins read at `/docs`, by file name, such as
-  `"admin.md"`: beyond the core's, `install.md`, `webhook-proxy.md` and
+  `"admin.md"`: beyond the core's, `install.md`, `github.md`, `webhook-proxy.md` and
   `hosting-checklist.md`, which every edition keeps. The list extends the core's and never
   replaces it (`ApiaryWeb.DocsController.admin_guides/0`), so an edition cannot drop one
   of the core's by mistake. `mix docs.all` builds them only into the tree for instance

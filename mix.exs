@@ -218,6 +218,7 @@ defmodule Apiary.MixProject do
       ],
       extras: [
         "guides/quickstart.md",
+        "guides/github.md",
         "guides/install.md",
         "guides/webhook-proxy.md",
         "guides/upgrading.md",
@@ -237,7 +238,7 @@ defmodule Apiary.MixProject do
         "CHANGELOG.md"
       ],
       groups_for_extras: [
-        "Start here": ["guides/quickstart.md"],
+        "Start here": ["guides/quickstart.md", "guides/github.md"],
         "Self-hosting": [
           "guides/install.md",
           "guides/webhook-proxy.md",
@@ -335,7 +336,7 @@ defmodule Apiary.MixProject do
           ]
         ],
         # Adapters belong to `factory`.
-        factory: [extras: ["guides/webhook-proxy.md"]],
+        factory: [extras: ["guides/webhook-proxy.md", "guides/github.md"]],
         # Operators and the workspaces they operate.
         managed_organisations: [
           extras: ["guides/operators.md"],
