@@ -1299,6 +1299,8 @@ defmodule ApiaryWeb.LayoutsTest do
 
         assert text(html, link) == "Reports"
         assert attribute(html, link, "href") == href
+        # Whole on hover where a long name is cut.
+        assert attribute(html, link, "data-title") == "Reports"
         # In the same tab.
         refute has_element?(view, link <> "[target]")
         assert has_element?(view, link <> " + a#nav-settings, " <> link <> " ~ a.q-nav-item")

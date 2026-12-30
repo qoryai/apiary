@@ -132,7 +132,7 @@ page and an Instance page, the one the person came from (Two levels, below).
 - **The sidebar's foot** holds a link to each connected application
   (`#nav-application-<id>`, `counts.applications`,
   `Apiary.ConnectedApplications.list_for/2`), by its name with the arrow of a link that
-  leaves Qory Apiary. It opens the application in the page's organisation, in the same tab.
+  leaves Qory Apiary, a long name cut with an ellipsis and whole on hover. It opens the application in the page's organisation, in the same tab.
   It shows only where the application reads that the person is in that organisation (the
   ID token's `organisations`, by the same query,
   `Apiary.Organisations.list_active_memberships/1`): not in a suspended organisation, not in

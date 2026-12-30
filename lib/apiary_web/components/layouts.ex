@@ -2287,6 +2287,8 @@ defmodule ApiaryWeb.Layouts do
           :for={application <- applications(@place, @counts)}
           id={"nav-application-#{application.id}"}
           href={ConnectedApplications.link(application, @organisation)}
+          title={application.name}
+          data-title={application.name}
           class="q-nav-item"
           phx-mounted={JS.ignore_attributes(["title"])}
         >
@@ -2294,7 +2296,7 @@ defmodule ApiaryWeb.Layouts do
           <span class="q-nav-text">{application.name}</span>
           <.icon
             name="hero-arrow-top-right-on-square-micro"
-            class="q-nav-out ml-auto size-3.5 text-faint"
+            class="q-nav-out ml-auto size-3.5 flex-none text-faint"
           />
         </.link>
         <%!-- The level's settings are current on every page of them; where their sections
