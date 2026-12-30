@@ -12,7 +12,7 @@ defmodule Apiary.ConnectedApplications.RacesTest do
   import Apiary.Races
 
   alias Apiary.{Accounts, ConnectedApplications, Repo}
-  alias Apiary.ConnectedApplications.{Application, SigningKey}
+  alias Apiary.ConnectedApplications.SigningKey
 
   setup_all :clean_up_leftovers
   setup :setup_races
@@ -31,8 +31,7 @@ defmodule Apiary.ConnectedApplications.RacesTest do
     %{user: user} = sign_up()
     session = session_fixture(user)
 
-    application =
-      %Application{} |> Application.changeset(application_attrs()) |> Repo.insert!()
+    application = stored_application_fixture()
 
     code = ConnectedApplications.authorize(application, session.session_id, sign_in_request())
 

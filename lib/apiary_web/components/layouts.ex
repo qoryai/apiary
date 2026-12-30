@@ -2175,9 +2175,9 @@ defmodule ApiaryWeb.Layouts do
 
   # The sidebar: the pages of the page's scope, in their groups, each a `<nav>` with its
   # own name; the targets the person pinned, on a workspace's pages. At the foot a link to
-  # each connected application, the scope's settings, Workspace settings or Organisation settings, the current entry on
-  # every page of them, then the Qory Apiary menu and the control that folds the sidebar to
-  # icons. Its head, in the drawer below 768 px, holds the breadcrumb's menus' places
+  # each connected application, the scope's settings, Workspace settings or Organisation
+  # settings, the current entry on every page of them, then the Qory Apiary menu and the
+  # control that folds the sidebar to icons. Its head, in the drawer below 768 px, holds the breadcrumb's menus' places
   # where there are any menus (`drawer_place/1`), and the close button.
   attr :place, :atom, required: true
   attr :nav, :atom, required: true

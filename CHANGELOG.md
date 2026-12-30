@@ -2834,7 +2834,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   (`docs/contract/sign-in.md`). An application reads the person's id, email address and
   organisations, and nothing else. Its sign-in ends with the person's session.
 - The foot of the sidebar has a link to each connected application, on every page of a
-  workspace and of an organisation. It opens the application in that organisation.
+  workspace and of an organisation, for the organisation's members. It opens the
+  application in that organisation. A suspended organisation has no link.
 
 ### Changed
 

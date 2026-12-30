@@ -111,8 +111,8 @@ page and an Instance page, the one the person came from (Two levels, below).
   `:instance` after the theme. Nothing in it is about Qory Apiary itself, and so not the
   Instance level: Instance settings is the Qory Apiary menu's (below).
 - **The sidebar** holds the scope's pages, in groups, and at its foot the way out of them:
-  the connected applications, the scope's settings and the Qory Apiary menu. Each group is a named
-  `<nav>`: a workspace's Overview, then Record (Runs, Targets, Machines) and Guard
+  the connected applications, the scope's settings and the Qory Apiary menu. Each group is
+  a named `<nav>`: a workspace's Overview, then Record (Runs, Targets, Machines) and Guard
   (Network access, then Policy, which carries the policy's mode word alone, how many
   targets override the mode in its title; without `security` Network access alone, the record
   of it), then the targets the person pinned (`counts.pins`, the first seven in the
@@ -130,11 +130,15 @@ page and an Instance page, the one the person came from (Two levels, below).
   (Invite people). A section's tabs are one page, the section's: the column
   marks it as the page on each.
 - **The sidebar's foot** holds a link to each connected application
-  (`#nav-application-<id>`, `counts.applications`, `Apiary.ConnectedApplications.list/0`), by
-  its name with the arrow of a link that leaves Qory Apiary, for everyone who is signed in:
-  it opens the application in the page's organisation, in the same tab. A person's sidebar,
-  which has no organisation, has none. Then the scope's settings, named after the level: **Workspace
-  settings** (`#nav-settings`) or **Organisation settings** (`#nav-organisation`), never a
+  (`#nav-application-<id>`, `counts.applications`,
+  `Apiary.ConnectedApplications.list_for/2`), by its name with the arrow of a link that
+  leaves Qory Apiary. It opens the application in the page's organisation, in the same tab.
+  It shows only where the application reads that the person is in that organisation (the
+  ID token's `organisations`, by the same query,
+  `Apiary.Organisations.list_active_memberships/1`): not in a suspended organisation, not in
+  one the person opened as its operator, and not in a person's sidebar, which has no
+  organisation. Then the scope's settings, named after the level: **Workspace settings**
+  (`#nav-settings`) or **Organisation settings** (`#nav-organisation`), never a
   bare Settings, and so its tooltip while folded; the current entry on every page of them
   (General, or an entry of the section `:settings`, such as People), marked as their
   parent (The current entry, above),

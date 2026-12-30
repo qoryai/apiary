@@ -53,6 +53,13 @@ defmodule Apiary.ConnectedApplicationsFixtures do
     application
   end
 
+  @doc """
+  stored_application_fixture/1 is an application stored without its entry in the trail of
+  the instance's organisation, which every test shares.
+  """
+  def stored_application_fixture(attrs \\ %{}),
+    do: %Application{} |> Application.changeset(application_attrs(attrs)) |> Repo.insert!()
+
   @doc "application_with_key_fixture/1 is `application_fixture/1` with its key pair."
   def application_with_key_fixture(attrs \\ %{}) do
     key = application_key()

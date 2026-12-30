@@ -4,17 +4,14 @@ defmodule Apiary.ConnectedApplications.IdToken do
   `Apiary.ConnectedApplications.SigningKey`, valid for 5 minutes, whose claims
   docs/contract/sign-in.md lists. It has the person's id; with the scope `email`, their
   email address; and with the scope `organisations`, the organisations they are a member of
-  (`Apiary.Organisations.list_memberships/1`), the one they used last first. An organisation
-  out of use (`c:Apiary.Edition.active_organisations/2`) is left out: Qory Apiary still shows
-  it, read-only, which an application cannot know.
+  (`Apiary.Organisations.list_active_memberships/1`), the one they used last first. An
+  organisation out of use is left out: Qory Apiary still shows it, read-only, which an
+  application cannot know.
   """
 
-  import Ecto.Query, only: [from: 2]
-
-  alias Apiary.{Edition, Organisations, Repo}
   alias Apiary.Accounts.User
   alias Apiary.ConnectedApplications.{Application, Jwt, SigningKey}
-  alias Apiary.Organisations.Organisation
+  alias Apiary.Organisations
 
   @lifetime 300
 
@@ -51,11 +48,8 @@ defmodule Apiary.ConnectedApplications.IdToken do
   defp organisations(user) do
     last_used = Organisations.last_used(user)
 
-    memberships = Organisations.list_memberships(user)
-    in_use = in_use(memberships)
-
-    memberships
-    |> Enum.filter(&(&1.organisation_id in in_use))
+    user
+    |> Organisations.list_active_memberships()
     |> Enum.sort_by(
       &Map.get(last_used, &1.organisation_id, DateTime.from_unix!(0)),
       {:desc, DateTime}
@@ -69,14 +63,5 @@ defmodule Apiary.ConnectedApplications.IdToken do
         {"url", ApiaryWeb.Endpoint.url() <> "/" <> organisation.slug}
       ])
     end)
-  end
-
-  # The ids of the memberships' organisations in use.
-  defp in_use(memberships) do
-    ids = Enum.map(memberships, & &1.organisation_id)
-
-    from(o in Organisation, as: :organisation, where: o.id in ^ids, select: o.id)
-    |> Edition.active_organisations(:organisation)
-    |> Repo.all()
   end
 end

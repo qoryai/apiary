@@ -637,6 +637,25 @@ defmodule Apiary.Organisations do
   end
 
   @doc """
+  list_active_memberships/1 is the memberships of `list_memberships/1` whose organisation is
+  in use (`c:Apiary.Edition.active_organisations/2`), in one read, without the workspaces.
+  """
+  @spec list_active_memberships(%User{}) :: [%Membership{}]
+  def list_active_memberships(%User{} = user),
+    do: user |> active_membership_query() |> Repo.all()
+
+  @doc """
+  active_member?/2 says whether `list_active_memberships/1` of the user has one in the
+  organisation.
+  """
+  @spec active_member?(%User{}, %Organisation{}) :: boolean
+  def active_member?(%User{} = user, %Organisation{id: id}),
+    do: user |> active_membership_query() |> where(organisation_id: ^id) |> Repo.exists?()
+
+  defp active_membership_query(user),
+    do: user |> membership_query() |> Edition.active_organisations(:organisation)
+
+  @doc """
   list_places/1 is every organisation the user reaches from the switcher and their
   organisations page (`c:Apiary.Edition.places/1`): their memberships, as
   `list_memberships/1` has them, and whatever else the edition lets them reach.
@@ -648,6 +667,7 @@ defmodule Apiary.Organisations do
   defp membership_query(%User{id: user_id}) do
     from(m in Membership,
       join: o in assoc(m, :organisation),
+      as: :organisation,
       join: u in assoc(m, :user),
       as: :account,
       where: m.user_id == ^user_id and is_nil(o.deletion_marked_at),

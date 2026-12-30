@@ -37,8 +37,8 @@ defmodule Apiary.ConnectedApplications do
   """
   import Ecto.Query
 
-  alias Apiary.{Access, Accounts, Audit, Repo}
-  alias Apiary.Accounts.{Scope, UserToken}
+  alias Apiary.{Access, Accounts, Audit, Organisations, Repo}
+  alias Apiary.Accounts.{Scope, User, UserToken}
 
   alias Apiary.ConnectedApplications.{
     Application,
@@ -79,6 +79,21 @@ defmodule Apiary.ConnectedApplications do
   @doc "list/0 is every connected application, by name."
   @spec list() :: [Application.t()]
   def list, do: Repo.all(from a in Application, order_by: [asc: a.name, asc: a.id])
+
+  @doc """
+  list_for/2 is the applications that `user` opens in `organisation`: every one where what
+  an application reads of the user has the organisation
+  (`Apiary.Organisations.active_member?/2`), and none elsewhere, such as in a suspended
+  organisation or in one the user is no member of.
+  """
+  @spec list_for(%User{}, %Organisation{} | nil) :: [Application.t()]
+  def list_for(_user, nil), do: []
+
+  def list_for(%User{} = user, %Organisation{} = organisation) do
+    with [_ | _] = applications <- list() do
+      if Organisations.active_member?(user, organisation), do: applications, else: []
+    end
+  end
 
   @doc "get/1 is the application with the id `id`, nil for none."
   @spec get(term) :: Application.t() | nil

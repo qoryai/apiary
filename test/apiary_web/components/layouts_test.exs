@@ -1288,7 +1288,9 @@ defmodule ApiaryWeb.LayoutsTest do
 
     test "are links at the sidebar's foot, above the settings, on a workspace's and an organisation's pages",
          %{conn: conn, scope: %{organisation: organisation, workspace: workspace}} do
-      application = Apiary.ConnectedApplicationsFixtures.application_fixture(%{name: "Reports"})
+      application =
+        Apiary.ConnectedApplicationsFixtures.stored_application_fixture(%{name: "Reports"})
+
       link = "#sidebar .q-sidebar-foot > a#nav-application-#{application.id}"
       href = Apiary.ConnectedApplications.link(application, organisation)
 
@@ -1308,7 +1310,7 @@ defmodule ApiaryWeb.LayoutsTest do
       {:ok, view, _html} = live(conn, ~p"/#{scope.organisation}/#{scope.workspace}")
       refute has_element?(view, "[id^='nav-application-']")
 
-      application = Apiary.ConnectedApplicationsFixtures.application_fixture()
+      application = Apiary.ConnectedApplicationsFixtures.stored_application_fixture()
       counts = %{applications: [application]}
       person = %{scope | organisation: nil, workspace: nil}
       assert shell(scope, :runs, counts) =~ "nav-application-"

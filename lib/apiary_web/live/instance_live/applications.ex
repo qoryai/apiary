@@ -32,13 +32,14 @@ defmodule ApiaryWeb.InstanceLive.Applications do
       else: raise(ApiaryWeb.NotFound)
   end
 
-  # The list, which the foot of the sidebar shows too.
+  # The list, and the links at the foot of the sidebar.
   defp load(socket) do
-    applications = ConnectedApplications.list()
+    %{user: user, organisation: organisation} = socket.assigns.current_scope
+    links = ConnectedApplications.list_for(user, organisation)
 
     socket
-    |> assign(applications: applications)
-    |> update(:nav_counts, &(&1 && Map.put(&1, :applications, applications)))
+    |> assign(applications: ConnectedApplications.list())
+    |> update(:nav_counts, &(&1 && Map.put(&1, :applications, links)))
   end
 
   @impl true

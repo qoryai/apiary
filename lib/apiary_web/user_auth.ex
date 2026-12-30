@@ -7,6 +7,7 @@ defmodule ApiaryWeb.UserAuth do
 
   alias Apiary.Accounts
   alias Apiary.Accounts.Scope
+  alias Apiary.ConnectedApplications
   alias Apiary.LogMetadata
   alias Apiary.Organisations
 
@@ -376,7 +377,8 @@ defmodule ApiaryWeb.UserAuth do
   Apiary menu's Instance settings and the Instance's second column, the workspace's
   set-up while it is not finished, for the sidebar's group Set up (`set_up`,
   `ApiaryWeb.SetUpComponents.workspace_set_up/1`), the connected applications the sidebar's
-  foot links to (`applications`), and the edition's beside its entries
+  foot links to (`applications`, `Apiary.ConnectedApplications.list_for/2`), and the
+  edition's beside its entries
   (`c:ApiaryWeb.Edition.nav_counts/1`).
   """
   def nav_counts(%Scope{organisation: nil}), do: nil
@@ -387,7 +389,7 @@ defmodule ApiaryWeb.UserAuth do
         %{
           members: scope |> Organisations.list_members() |> length(),
           instance: ApiaryWeb.Layouts.instance_sections(scope),
-          applications: Apiary.ConnectedApplications.list()
+          applications: ConnectedApplications.list_for(scope.user, scope.organisation)
         },
         ApiaryWeb.Edition.nav_counts(scope)
       )
@@ -398,7 +400,7 @@ defmodule ApiaryWeb.UserAuth do
       alive: Apiary.Runs.count_alive(scope),
       pins: pins(scope),
       instance: ApiaryWeb.Layouts.instance_sections(scope),
-      applications: Apiary.ConnectedApplications.list(),
+      applications: ConnectedApplications.list_for(scope.user, scope.organisation),
       set_up: ApiaryWeb.SetUpComponents.workspace_set_up(scope)
     }
     |> Map.merge(policy_mode(scope))
