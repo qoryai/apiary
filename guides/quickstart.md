@@ -321,7 +321,7 @@ version.
 <!-- feature: factory -->
 ## 8. Set up Main and run the test
 
-To finish this step, you need three things that the trial does not have:
+To run the test, you need three things that the trial does not have:
 
 - an `https` address for Qory Apiary: [TLS and the reverse
   proxy](install.md#tls-and-the-reverse-proxy)
