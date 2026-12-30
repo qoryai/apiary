@@ -315,7 +315,7 @@ defmodule Apiary.Integrations.DescriptionTest do
                %{"kind" => "change.conflicted"} | _rest
              ] = Description.event_kinds(sending)
 
-      assert length(Description.event_kinds(sending)) == 11
+      assert length(Description.event_kinds(sending)) == 12
 
       for name <- ~w(example-source-change-kinds.json acme-tracker.json unknown-role.json) do
         assert {:ok, description} = parse_fixture(name)
@@ -814,7 +814,7 @@ defmodule Apiary.Integrations.DescriptionTest do
         ])
 
       assert {:ok, description} = parse(document)
-      assert length(Description.event_kinds(description)) == 11
+      assert length(Description.event_kinds(description)) == 12
 
       # A pointer to a member the schema does not define, below an item, is still refused.
       listed =

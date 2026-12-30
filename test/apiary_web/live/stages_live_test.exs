@@ -6253,6 +6253,26 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert Enum.map(processes, & &1["access"]) == [nil, nil, "read"]
     end
 
+    test "Starts does not offer checks that passed", %{conn: conn, path: path, scope: scope} do
+      work_item = Apiary.WorkItemsFixtures.work_item_fixture(scope)
+
+      Apiary.Nodes.Node
+      |> Repo.get!(work_item.adapter_id)
+      |> Ecto.Changeset.change(
+        event_kinds: [
+          %{"kind" => "change.checks_failed", "label" => "When checks fail"},
+          %{"kind" => "change.checks_passed", "label" => "When checks pass"}
+        ]
+      )
+      |> Repo.update!()
+
+      {:ok, view, _html} = live(conn, path)
+      render_async(view)
+      render_hook(view, "select_process", %{"id" => @fix})
+      assert has_element?(view, "#process-when option", "When checks fail")
+      refute has_element?(view, "#process-when option", "When checks pass")
+    end
+
     test "Add process adds a lane with a new id, and a drag or the arrow keys set the rank",
          %{conn: conn, path: path, scope: scope} do
       {:ok, view, _html} = live(conn, path)

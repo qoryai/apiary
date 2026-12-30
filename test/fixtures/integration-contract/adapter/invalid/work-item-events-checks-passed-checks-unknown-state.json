@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "time": "2026-12-01T09:30:00Z",
+  "kind": "change.checks_passed",
+  "key": "3e2d1c0b9a8f",
+  "state": "open",
+  "summary": "The checks of the change request ended, and none failed.",
+  "change_ref": {
+    "collection": "R_1001",
+    "ref": "#34"
+  },
+  "checks": [
+    {
+      "name": "test",
+      "state": "failed"
+    }
+  ]
+}

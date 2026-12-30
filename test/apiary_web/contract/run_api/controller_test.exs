@@ -424,6 +424,8 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert body["verdicts"] == []
       assert body["gaps"] == nil
       assert body["notes"] == []
+      assert body["change_requests"] == []
+      assert ordered.values |> List.last() |> elem(0) == "change_requests"
       refute Map.has_key?(body, "domain")
     end
 
@@ -5666,10 +5668,11 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
         %{"id" => "fix-checks", "workflow" => "fix-checks", "when" => %{"event" => "x.y"}}
       ])
 
-      before = read(ctx, "/work-item").resp_body
-      assert Jason.decode!(before)["notes"] == []
+      assert work_item_answer(ctx)["notes"] == []
 
       change_request = event_change_request!(ctx)
+      before = read(ctx, "/work-item").resp_body
+      assert Jason.decode!(before)["notes"] == []
       event_fact!(change_request, "change.conflicted", state: :cleared)
       assert read(ctx, "/work-item").resp_body == before
     end
@@ -5876,6 +5879,73 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
              ] = work_item_answer(ctx)["notes"]
 
       assert Map.keys(note) |> length() == 8
+    end
+
+    test "checks that passed have no note, also where a process starts on the kind", ctx do
+      starts!(ctx, [
+        %{"id" => "p", "workflow" => "p", "when" => %{"event" => "change.checks_passed"}}
+      ])
+
+      event_fact!(event_change_request!(ctx), "change.checks_passed")
+      assert work_item_answer(ctx)["notes"] == []
+    end
+
+    test "change_requests has each open change request with its checks by name, and no log",
+         ctx do
+      shop = event_change_request!(ctx, collection: "R_1001", external_ref: "#34")
+
+      docs =
+        event_change_request!(ctx,
+          collection: "R_1002",
+          opened_at: ~U[2026-11-21 09:00:00.000000Z]
+        )
+
+      event_change_request!(ctx,
+        collection: "R_1003",
+        opened_at: ~U[2026-11-22 09:00:00.000000Z]
+      )
+
+      passed = [
+        %{"name" => "test", "state" => "passed"},
+        %{"name" => "deploy", "state" => "no_result"}
+      ]
+
+      event_fact!(shop, "change.checks_passed", key: "k1", checks: passed)
+
+      event_fact!(docs, "change.checks_failed",
+        key: "k2",
+        failed_checks: [%{"name" => "links", "log" => "1 link is broken"}]
+      )
+
+      conn = read(ctx, "/work-item")
+
+      assert json_response(conn, 200)["change_requests"] == [
+               %{
+                 "collection" => "R_1001",
+                 "ref" => "#34",
+                 "checks" => %{"version" => "k1", "state" => "passed", "items" => passed}
+               },
+               %{
+                 "collection" => "R_1002",
+                 "ref" => nil,
+                 "checks" => %{
+                   "version" => "k2",
+                   "state" => "failed",
+                   "items" => [%{"name" => "links", "state" => "failed"}]
+                 }
+               },
+               %{
+                 "collection" => "R_1003",
+                 "ref" => nil,
+                 "checks" => %{"version" => nil, "state" => "unknown", "items" => []}
+               }
+             ]
+
+      refute conn.resp_body =~ "1 link is broken"
+
+      [entry | _] = Jason.decode!(conn.resp_body, objects: :ordered_objects)["change_requests"]
+      assert Enum.map(entry.values, &elem(&1, 0)) == ~w(collection ref checks)
+      assert Enum.map(entry["checks"].values, &elem(&1, 0)) == ~w(version state items)
     end
 
     test "another kind has a note only when a process starts on it", ctx do

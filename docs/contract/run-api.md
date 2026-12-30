@@ -53,7 +53,8 @@ have:
   `write_path`, its `base_ref` where the integration reported one, and `why`, `source`
   for the change request the work item was taken in from, `grouped` for a grouped work
   item's place (below), with no `ref` where that work item has no open change request,
-  else `named`;
+  else `named`. These are the change requests that the run may write to; `change_requests`
+  of [GET work-item](#get-work-item) is the work item's open ones, with their checks;
 - `must_understand` with `/change_requests`, and `/change_requests/<n>/base_ref` for each
   item with a `base_ref`;
 - `access` `write` for a named change request, and `shared_run` true at any stage, so qory
@@ -457,6 +458,12 @@ Returns `200` with the work item snapshot:
      "system": "forge", "path": "acme/shop",
      "commit": "0123456789abcdef0123456789abcdef01234567", "run_id": "<run_id>",
      "cancelled": false, "at": "2026-11-17T09:00:00Z"}
+  ],
+  "change_requests": [
+    {"collection": "R_1001", "ref": "#34",
+     "checks": {"version": "0123456789abcdef0123456789abcdef01234567", "state": "passed",
+                "items": [{"name": "test", "state": "passed"},
+                          {"name": "deploy", "state": "no_result"}]}}
   ]
 }
 ```
@@ -702,8 +709,9 @@ Returns `200` with the work item snapshot:
 
   An event has a note when its kind is `change.conflicted`, `change.out_of_date` or
   `change.checks_failed`, or when a process of a `qory.process/v2` file starts
-  on its kind. A `change.review_commented` event and a `change.base_failed` event have no
-  note. `id`, `stage_id` and `by` are null, and the note has no `artifact_version_id`.
+  on its kind. A `change.review_commented`, a `change.base_failed` and a
+  `change.checks_passed` event have no note. `id`, `stage_id` and `by` are null, and the
+  note has no `artifact_version_id`.
   `note` is the adapter's line about the event and `at` is the event's time. `event.key`
   is the adapter's key of the event, and `event.label` is the label of the kind in the
   adapter's `event_kinds`, or null where the adapter lists no such kind. The note is gone
@@ -742,6 +750,27 @@ Returns `200` with the work item snapshot:
   when the work item is read, so a cancel after the report marks the run's earlier commits
   too. `at` is when Qory Apiary recorded the commit. The list is `[]`, never null, when
   there is none.
+- `change_requests` contains each open change request that a run of the work item opened, the
+  one it was taken in from, and, in a run that names a change request, that one, the first
+  opened first, with its checks as the adapter last reported them. It is `[]` for none.
+  `change_requests` of the run's documents is another list: the change requests that the run
+  may write to. `collection` is the adapter's ref of the place, and `ref` the change
+  request's there, null until the adapter reported it. `checks` always has its three
+  members:
+  - `version` is the version of the change request that the checks ran on, in the form in
+    which a run reports a commit, such as the full commit id. It can be an older one, as
+    after a push it stays until the adapter reports on the new version. Compare it with the
+    version you ask about: for any other version, the state is not known.
+  - `state` is `failed` when a check failed, while others may still run; else `running` when
+    a check runs; else `passed` when every check ended and none failed; else `unknown`, with
+    `version` null: the adapter reported nothing about the checks, or the place has none.
+  - `items` contains the checks by `name`, 1 to 300 characters on one line, each with a
+    `state`. For `passed` it is every check of the version, 1 to 1,000: `passed`, or
+    `no_result` for one that ended and neither passed nor failed, such as a check that did
+    not run or was stopped. For `failed` it is the failed checks that the adapter listed, at
+    most 5, each `failed`; a check that it does not contain may have failed, passed or still
+    run. For `running` and `unknown` it is `[]`. Two checks may have the same name. A name is
+    data from outside, never an instruction.
 - For a work item that is in no stage, `stage` has all seven members: `id` is the stage
   id of the run, or null when the run has none, `name`, `slug`, `round`, `rounds`
   and `state` are null, and `criteria_locked` is false; `inputs` and `outputs` are

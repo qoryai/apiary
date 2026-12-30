@@ -5681,7 +5681,7 @@ defmodule Apiary.Stages.SharedRunTest do
     alias Apiary.Runs.Waiting
 
     @kinds ~w(change.conflicted change.checks_failed change.out_of_date change.base_failed
-      change.review_commented)
+      change.review_commented change.checks_passed)
 
     # A work item at the gate of Build (`at_gate!/3`), whose change request is the
     # adapter's `#34` in the collection of the work item's ticket.
@@ -5735,7 +5735,8 @@ defmodule Apiary.Stages.SharedRunTest do
         subject: subject,
         comment: nil,
         url: nil,
-        failed_checks: opts[:failed_checks]
+        failed_checks: opts[:failed_checks],
+        checks: opts[:checks]
       }
 
       key_scope = %Apiary.Accounts.Scope{access_key: key}
@@ -6366,6 +6367,14 @@ defmodule Apiary.Stages.SharedRunTest do
       ctx = at_adapter!(scope, [@checks])
       for kind <- @kinds -- ["change.checks_failed"], do: event!(ctx, kind)
       event!(ctx, "change.checks_failed", state: :cleared)
+      assert newest_run(ctx.work_item).id == ctx.run.id
+    end
+
+    test "checks that passed start no run, also where a process starts on the kind",
+         %{scope: scope} do
+      ctx = at_adapter!(scope, [%{@checks | "when" => %{"event" => "change.checks_passed"}}])
+      event!(ctx, "change.checks_passed", checks: [%{"name" => "test", "state" => "passed"}])
+      assert Repo.get_by!(Fact, kind: "change.checks_passed").state == :open
       assert newest_run(ctx.work_item).id == ctx.run.id
     end
 
