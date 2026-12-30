@@ -206,7 +206,6 @@ defmodule Apiary.MixProject do
         "Apiary.Stages.StopCause",
         # The shared look (`ui/`), which this documentation leaves out.
         "QoryUI.Core",
-        "QoryUI.Frame",
         "QoryUI.Page"
       ],
       extras: [

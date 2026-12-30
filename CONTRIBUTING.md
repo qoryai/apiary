@@ -105,6 +105,8 @@ node --test 'assets/js/test/*.test.mjs' 'ui/test/js/*.test.mjs'  # the browser s
 mix phx.server                     # http://localhost:4100
 ```
 
+Restart `mix phx.server` after a change in `ui/lib`; it does not reload that folder.
+
 The tests tagged `:contract` replay Forager's contract fixtures at the commit in
 `.forager-contract-ref`. They take them from `FORAGER_CONTRACT_DIR`, set to
 `contracts/forager/v1` of a qoryai/forager checkout at that commit. Without it they are
