@@ -381,7 +381,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
 
   describe "note_lines/4" do
     # A page question with a run's decision: `changed` the kind, made by run `run`, its
-    # reason the record's sentence.
+    # `option` what changed and its `reason` why.
     defp decided(number, changed, about, opts \\ []) do
       %{
         number: number,
@@ -390,8 +390,8 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
         follows: [],
         state: Keyword.get(opts, :state, :decided),
         decision: %{
-          option: "A",
-          reason: "Sentence #{number}.",
+          option: Keyword.get(opts, :option, "Change #{number}."),
+          reason: Keyword.get(opts, :reason, "Reason #{number}."),
           run: Keyword.get(opts, :run, 7),
           changed: changed
         }
@@ -408,7 +408,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
       GateChanges.note_lines(questions, MapSet.new([7]), compared, fn q -> "#q#{q.number}" end)
     end
 
-    test "one line per record of the runs given, with its sentence, in the questions' order" do
+    test "one line per record of the runs given, with what changed, in the questions' order" do
       lines =
         note([
           decided(1, "check", @ac3),
@@ -419,14 +419,14 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
         ])
 
       assert Enum.map(lines, &{&1.number, &1.text, &1.path, &1.change}) == [
-               {1, "Sentence 1.", "#q1", nil},
-               {2, "Sentence 2.", "#q2", nil}
+               {1, "Change 1.", "#q1", nil},
+               {2, "Change 2.", "#q2", nil}
              ]
     end
 
     test "the change comes from about, whatever the kind" do
       for kind <- ["criterion", "check", "answer", "already_met", "lock"] do
-        assert [%{text: "Sentence 1.", change: @change}] = note([decided(1, kind, @ac2)])
+        assert [%{text: "Change 1.", change: @change}] = note([decided(1, kind, @ac2)])
         assert [%{change: nil}] = note([decided(1, kind, @ac3)])
       end
     end
@@ -442,20 +442,23 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
                ])
     end
 
-    test "the list has each record's sentence, and a link to the row of a changed criterion" do
+    test "the list has what changed, not why, and a link to the row of a changed criterion" do
+      met = [option: "AC-3 was already met.", reason: "The product already does this."]
+
       html =
         render_component(&GateChanges.note/1,
           id: "note",
-          lines: note([decided(1, "already_met", @ac3), decided(2, "criterion", @ac2)]),
+          lines: note([decided(1, "already_met", @ac3, met), decided(2, "criterion", @ac2)]),
           row: &"#row-#{&1.id}"
         )
 
       doc = LazyHTML.from_fragment(html)
       text = fn id -> doc |> LazyHTML.query(id) |> LazyHTML.text() |> String.split() end
 
-      assert text.("#note-1") == ["Sentence", "1."]
-      assert text.("#note-2") == ["Sentence", "2.", "·", "AC-2"]
+      assert text.("#note-1") == ["AC-3", "was", "already", "met."]
+      assert text.("#note-2") == ["Change", "2.", "·", "AC-2"]
       assert doc |> LazyHTML.query("#note-2-row") |> LazyHTML.attribute("href") == ["#row-ac-2"]
+      refute html =~ "The product already does this."
       refute html =~ "Old."
     end
   end

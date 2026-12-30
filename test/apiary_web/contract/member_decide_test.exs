@@ -398,21 +398,22 @@ defmodule ApiaryWeb.Contract.MemberDecideTest do
     records =
       for {id, n} <- Enum.with_index(ids, 1) do
         shown = String.upcase(id)
+        changed = "A person checks #{shown} by hand."
 
         %{
           "id" => "q#{n}",
           "question" => "What changed for #{shown}?",
           "about" => if(about["type"], do: Map.put(about, "item", id), else: about),
           "options" => [
-            %{"title" => "Check it by hand", "explanation" => "No test can."},
+            %{"title" => changed, "explanation" => "No test can."},
             %{"title" => "Undo this change", "explanation" => "The approved words come back."}
           ],
           "state" => "decided",
           "asked" => made,
           "decision" =>
             Map.merge(made, %{
-              "option" => "Check it by hand",
-              "reason" => "No test can check #{shown}.",
+              "option" => changed,
+              "reason" => "No test can.",
               "changed" => "check"
             })
         }
@@ -1171,7 +1172,7 @@ defmodule ApiaryWeb.Contract.MemberDecideTest do
       decision = decision(ctx, work_item)
 
       assert notices(decision, "qory_changed") == [
-               "No test can check AC-1. · AC-1",
+               "A person checks AC-1 by hand. · AC-1",
                "Changed by Qory: AC-2"
              ]
 
@@ -1184,8 +1185,8 @@ defmodule ApiaryWeb.Contract.MemberDecideTest do
       decision = decision(ctx, work_item)
 
       assert notices(decision, "qory_changed") == [
-               "No test can check AC-1.",
-               "No test can check AC-2."
+               "A person checks AC-1 by hand.",
+               "A person checks AC-2 by hand."
              ]
 
       undo = &"Answer AC-#{&1}: Undo this change"
@@ -1280,7 +1281,7 @@ defmodule ApiaryWeb.Contract.MemberDecideTest do
       assert %{"id" => "change:" <> _rest = id} = Enum.at(decision["acts"], 1)
       approvers!(ctx.owner, [ctx.owner], build())
       theirs = decision(ctx, work_item)
-      assert notices(theirs, "qory_changed") == ["No test can check AC-1."]
+      assert notices(theirs, "qory_changed") == ["A person checks AC-1 by hand."]
       assert labels(theirs) == ["Close work item"]
 
       sent = %{"seen" => theirs["seen"], "act" => id}
@@ -1300,7 +1301,7 @@ defmodule ApiaryWeb.Contract.MemberDecideTest do
         |> passes!(fn _run -> :ok end)
 
       decision = decision(ctx, work_item)
-      assert notices(decision, "qory_changed") == ["No test can check AC-1."]
+      assert notices(decision, "qory_changed") == ["A person checks AC-1 by hand."]
       assert labels(decision) == ["Send", "Move back · Shape", "Close work item"]
     end
 

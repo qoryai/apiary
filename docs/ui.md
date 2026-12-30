@@ -4439,13 +4439,15 @@ stage's gate does not list again a change a member approved at an earlier gate.
 
 A run records each change as a decided question whose `decision.changed` names the kind
 of change, such as `criterion` or `already_met`: any kind a module names, lower-case
-letters, digits and `_`. Each change has one line, the record's sentence, the decision's
-`reason`, such as "AC-3 was already met.". Where the question's `about` is an item of the
+letters, digits and `_`. Each change has one line: what changed, the decision's `option`,
+such as "AC-3 was already met.". Why it changed, the decision's `reason`, such as "The product
+already does this.", is in the decision's row. Where the question's `about` is an item of the
 acceptance criteria whose text or check differs between the version a person approved last
 and the newest version, a link to the criterion's row follows. Qory Apiary reads no kind's
-value: a kind it does not know shows as the others do, with the record's sentence alone. Each line links to the decision's row in the Decisions frame on the tab of the stage whose
-run made it, `#work-item-tab-decisions-decision-<n>`, or
-`#work-item-explore-decisions-decision-<n>` on Explore's tab, `n` the question's number.
+value: a kind it does not know shows as the others do. Each line links to the decision's row
+in the Decisions frame on the tab of the stage whose run made it,
+`#work-item-tab-decisions-decision-<n>`, or `#work-item-explore-decisions-decision-<n>` on
+Explore's tab, `n` the question's number.
 Every reader sees the same list.
 
 A record, of any kind, links the version of the output its `about` names that its run

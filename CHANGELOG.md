@@ -4774,10 +4774,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - When a new version of the process is saved while a run of a process beside a stage, such
   as Fix failed checks, is queued, that run stays queued and the stage goes on as it was.
   The run starts under the new version. It ends only where that version no longer has its
-  process, its stage or the work item's, or, for Update from base, a Resolve conflicts with
-  a workflow. Before, it ended, and the stage ran a second time beside its run. Such a run
-  queued again after the work item moved on, and the run that picks a pull request's first
-  stage, start after a save too: before, they stayed queued for good.
+  process, the stage it was queued at or the work item's stage, or, for Update from base, a
+  Resolve conflicts with a workflow. Before, it ended, and the stage ran a second time
+  beside its run. Such a run queued again after the work item moved on, and the run that
+  picks the stage where a pull request's work starts, start after a save too: before, they
+  stayed queued for good.
 - When Resolve conflicts, Fix failed checks or another process beside a stage stops, the
   stage keeps its gate or its question. While the cause is open and no run of the stage
   works, the work item's page shows why the process stopped in place of them, or "Paused: a
@@ -4796,6 +4797,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   started, and the next run reads your note. Before, nothing showed.
 <!-- /feature -->
 <!-- feature: factory -->
+- Each line under **What Qory changed** shows what changed, such as "AC-3 was already
+  met.", and links to the decision, which has the reason. Before, the line showed only the
+  reason, such as "The product already does this.".
 - A run you started with a comment on a linked pull request, and that is queued again
   because its environment image is missing, works on that pull request and reads your
   comment. Before, it did neither.
