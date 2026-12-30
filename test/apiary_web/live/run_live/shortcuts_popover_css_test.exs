@@ -1,7 +1,7 @@
 defmodule ApiaryWeb.RunLive.ShortcutsPopoverCssTest do
   @moduledoc """
   The layout of the shortcuts popover on a run's Timeline tab and of the policy page's list
-  of keys, read from `app.css` and the pages. The popover is a `div` of class `q-keys` with
+  of keys, read from the styles and the pages. The popover is a `div` of class `q-keys` with
   a heading above a `dl` of keys, in the lane row. The policy page's list of keys is a `dl`
   of class `q-keylist`, a grid of two columns with no box.
   """
@@ -12,13 +12,10 @@ defmodule ApiaryWeb.RunLive.ShortcutsPopoverCssTest do
 
   alias Mix.Tasks.Apiary.Demo
 
-  @css Path.expand("../../../../assets/css/app.css", __DIR__)
-
   # Every rule without a nested block, also inside a media query: its selectors, split at
   # the top-level commas, and its declarations, with the comments removed.
   defp rules do
-    @css
-    |> File.read!()
+    ApiaryWeb.Stylesheet.read()
     |> String.replace(~r{/\*.*?\*/}s, "")
     |> then(&Regex.scan(~r/([^{}]+)\{([^{}]*)\}/, &1, capture: :all_but_first))
     |> Enum.map(fn [selectors, body] ->
