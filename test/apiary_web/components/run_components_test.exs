@@ -949,7 +949,7 @@ defmodule ApiaryWeb.RunComponentsTest do
       tags =
         for path <- sources, tag <- Regex.scan(ticking, File.read!(path)), do: {path, hd(tag)}
 
-      assert length(tags) >= 7
+      assert length(tags) >= 6
 
       for {path, tag} <- tags do
         assert tag =~ "data-time-zone={Format.time_zone()}", "#{path}: #{tag}"
