@@ -1,0 +1,450 @@
+/* ==== Forms (`QoryUI.Form`, `QoryUI.Page.page_form/1`) ==== */
+@layer qory {
+  /* ---- A form as a page (`page_form/1`) ---- */
+  .q-form-page {
+    display: grid;
+    max-width: 45rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .q-form-page-body {
+    display: grid;
+    min-width: 0;
+    gap: 16px;
+  }
+
+  /* ---- A form's parts, its foot and the switch ---- */
+  /* A part of a form or a section: its fields or its list on the page, no card. */
+  .q-part {
+    display: grid;
+    min-width: 0;
+    gap: 16px;
+    align-content: start;
+  }
+  .q-part + .q-part {
+    margin-top: 16px;
+  }
+  .q-part-h {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-weight: 600;
+  }
+  /* On a person's page the part's heading is an h2 over a rule. */
+  .q-part-h2 {
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--q-border-subtle);
+    font-size: 1rem;
+    line-height: 1.5rem;
+  }
+  .q-part-n {
+    color: var(--q-faint);
+    font-size: 0.78125rem;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+  .q-form {
+    display: grid;
+    gap: 18px;
+  }
+  .q-form-two {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  @media (min-width: 600px) {
+    .q-form-two {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+  }
+  /* A form's foot: its button and one muted line beside it. */
+  .q-save {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    color: var(--q-muted);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+  }
+  .q-foot-note {
+    max-width: 80ch;
+    color: var(--q-faint);
+    font-size: 0.78125rem;
+    line-height: 1.125rem;
+  }
+  /* A list on the page between rules, such as the owners. */
+  .q-plain-list {
+    border-top: 1px solid var(--q-border-subtle);
+  }
+  .q-plain-list > li {
+    display: flex;
+    flex-wrap: wrap;
+    min-height: 2.75rem;
+    align-items: center;
+    gap: 4px 10px;
+    padding-block: 6px;
+    border-bottom: 1px solid var(--q-border-subtle);
+  }
+  /* A switch (`<.switch>`): a track with a 3:1 boundary in both states, the knob moving
+     to the right and the track filling with honey when on; its label beside it and the
+     description under both. */
+  .q-toggle-line {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 4px 12px;
+  }
+  .q-toggle {
+    position: relative;
+    width: 2.25rem;
+    height: 1.25rem;
+    flex: none;
+    border: 1px solid var(--q-border-field);
+    border-radius: 999px;
+    background-color: var(--color-base-200);
+    transition: background-color 120ms var(--q-ease-out), border-color 120ms var(--q-ease-out);
+  }
+  .q-toggle::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 0.875rem;
+    height: 0.875rem;
+    border-radius: 999px;
+    background-color: var(--q-muted);
+    transition: transform 120ms var(--q-ease-out), background-color 120ms var(--q-ease-out);
+  }
+  .q-toggle[aria-checked="true"] {
+    border-color: color-mix(in oklab, var(--color-primary) 70%, var(--color-base-content));
+    background-color: var(--color-primary);
+  }
+  .q-toggle[aria-checked="true"]::after {
+    transform: translateX(1rem);
+    background-color: var(--color-primary-content);
+  }
+  .q-toggle:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+  .q-toggle-label {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .q-toggle-description {
+    grid-column: 2;
+    max-width: 72ch;
+    color: var(--q-muted);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+  }
+
+  /* ---- A text input with a prefix ---- */
+  /* The prefix in mono, muted, on the field's border, and the input completing it as one
+     field. */
+  .q-input-prefix {
+    display: flex;
+    align-items: stretch;
+    min-width: 0;
+  }
+  .q-input-prefix > span {
+    display: flex;
+    flex: none;
+    align-items: center;
+    padding-inline: 0.625rem;
+    border: 1px solid var(--q-border-field);
+    border-right: 0;
+    border-radius: var(--radius-field) 0 0 var(--radius-field);
+    background-color: var(--color-base-200);
+    color: var(--q-muted);
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  .q-input-prefix > .input {
+    border-radius: 0 var(--radius-field) var(--radius-field) 0;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+  }
+
+  /* ---- A radio choice as a card ---- */
+  .q-choice {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    align-content: start;
+    gap: 4px 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--q-border-subtle);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-100);
+    cursor: pointer;
+    transition: border-color 120ms var(--q-ease-out);
+  }
+  .q-choice:hover {
+    border-color: var(--q-border-field);
+  }
+  .q-choice:has(:checked) {
+    border-color: var(--q-border-field);
+    box-shadow: var(--q-shadow-xs);
+  }
+  .q-choice-h {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--color-base-content);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 20px;
+  }
+  .q-choice-p {
+    grid-column: 2;
+    color: var(--q-muted);
+    font-size: 0.8125rem;
+    line-height: 19px;
+  }
+
+  /* The same names again, on purpose: what this sets wins over the rules above, and what
+     it leaves out stays. */
+  .q-choice {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 2px 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--q-border-subtle);
+    border-radius: var(--radius-field);
+    background-color: var(--color-base-100);
+    cursor: pointer;
+  }
+  .q-choice:hover,
+  .q-choice:has(:checked) {
+    border-color: var(--q-border-field);
+  }
+  .q-choice:has(:checked) {
+    box-shadow: var(--q-shadow-xs);
+  }
+  fieldset[aria-invalid="true"] .q-choice {
+    border-color: var(--color-error);
+  }
+  .q-choice .radio {
+    margin-top: 2px;
+  }
+  .q-choice-h {
+    color: var(--color-base-content);
+    font-size: 0.84375rem;
+    font-weight: 500;
+    line-height: 20px;
+  }
+  .q-choice-p {
+    grid-column: 2;
+    color: var(--q-muted);
+    font-size: 0.78125rem;
+    line-height: 18px;
+  }
+
+  /* ---- A choice (`type="choice"`) ---- */
+  /* A select's button that shows the chosen
+     option's title and subtitle, and opens its options in place under it, in the flow,
+     as radios. The radio's circle is hidden; a check marks the chosen option, and the row
+     shows the focus. */
+  .q-pick {
+    min-width: 0;
+  }
+  .q-pick-btn {
+    display: grid;
+    width: 100%;
+    min-height: 2.5rem;
+    grid-template-columns: minmax(0, 1fr) 1rem;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px 6px 12px;
+    border: 1px solid var(--q-border-field);
+    border-radius: var(--radius-field);
+    background-color: var(--color-base-100);
+    color: var(--color-base-content);
+    box-shadow: var(--q-shadow-xs);
+    text-align: left;
+    cursor: pointer;
+    transition-property: border-color, box-shadow;
+    transition-duration: 120ms;
+    transition-timing-function: var(--q-ease-out);
+  }
+  .q-pick-btn::after {
+    width: 1rem;
+    height: 1rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23857f7a' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.5 8 10 4.5 13.5 8M6.5 12l3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+    background-size: 1rem;
+    content: "";
+  }
+  .q-pick-btn:hover {
+    border-color: var(--q-muted);
+  }
+  .q-pick-btn:focus-visible,
+  .q-pick-btn[aria-expanded="true"] {
+    outline: none;
+    border-color: var(--q-ring);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--q-ring) 28%, transparent);
+  }
+  .q-pick-btn.q-pick-error {
+    border-color: var(--color-error);
+  }
+  .q-pick-btn.q-pick-error:focus-visible {
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-error) 24%, transparent);
+  }
+  .q-pick-btn:disabled {
+    border-color: var(--q-border-strong);
+    background-color: var(--color-base-200);
+    color: var(--q-muted);
+    box-shadow: none;
+    cursor: not-allowed;
+  }
+  .q-pick-btn.is-prompt .q-pick-t {
+    color: var(--q-faint);
+  }
+  .q-pick-text {
+    display: grid;
+    min-width: 0;
+  }
+  .q-pick-t {
+    font-size: 0.875rem;
+    line-height: 20px;
+  }
+  .q-pick-md .q-pick-t {
+    font-size: 0.9375rem;
+  }
+  .q-pick-s {
+    color: var(--q-muted);
+    font-size: 0.78125rem;
+    line-height: 17px;
+  }
+  .q-pick-t.mono,
+  .q-pick-s.mono {
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+  }
+  .q-pick-s.mono {
+    font-size: 0.75rem;
+  }
+  .q-pick-panel {
+    display: grid;
+    gap: 2px;
+    padding: 4px;
+    border: 1px solid var(--q-border-strong);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-100);
+    box-shadow: var(--q-shadow-pop);
+  }
+  .q-pick-panel[hidden] {
+    display: none;
+  }
+  .q-pick-find {
+    display: grid;
+    gap: 2px;
+    padding: 2px 2px 0;
+  }
+  .q-pick-find label {
+    position: relative;
+    display: block;
+  }
+  .q-pick-find-i {
+    position: absolute;
+    z-index: 1;
+    left: 10px;
+    top: 50%;
+    translate: 0 -50%;
+    color: var(--q-faint);
+    pointer-events: none;
+  }
+  .q-pick-find input {
+    width: 100%;
+    padding-left: 32px;
+  }
+  .q-pick-status {
+    padding: 4px 6px 0;
+    color: var(--q-faint);
+    font-size: 0.75rem;
+    line-height: 16px;
+  }
+  /* Empty, the status keeps its place in the accessibility tree, so its first words are
+     announced. */
+  .q-pick-status:empty {
+    padding: 0;
+  }
+  /* Eight options of two lines show whole; more scroll inside the panel. */
+  .q-pick-options {
+    display: grid;
+    max-height: 26.5rem;
+    gap: 1px;
+    overflow-y: auto;
+  }
+  .q-pick-grp {
+    display: grid;
+    gap: 1px;
+  }
+  .q-pick-group {
+    padding: 10px 8px 4px;
+    color: var(--q-faint);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 16px;
+  }
+  .q-pick-grp:first-child .q-pick-group {
+    padding-top: 6px;
+  }
+  .q-pick-group[hidden] {
+    display: none;
+  }
+  .q-pick-opt {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1rem minmax(0, 1fr);
+    align-items: start;
+    gap: 0 10px;
+    padding: 7px 8px;
+    border-radius: var(--radius-selector);
+    cursor: pointer;
+  }
+  .q-pick-opt[hidden] {
+    display: none;
+  }
+  .q-pick-opt:hover {
+    background-color: var(--color-base-200);
+  }
+  .q-pick-opt:has(:disabled) {
+    color: var(--q-faint);
+    background-color: transparent;
+    cursor: default;
+  }
+  .q-pick-opt:has(:disabled) .q-pick-s {
+    color: var(--q-faint);
+  }
+  .q-pick-opt:has(:focus-visible) {
+    background-color: var(--color-base-300);
+    box-shadow: inset 0 0 0 2px var(--q-ring);
+  }
+  .q-pick-radio {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    opacity: 0;
+  }
+  .q-pick-ck {
+    margin-top: 2px;
+    color: var(--color-accent);
+    visibility: hidden;
+  }
+  .q-pick-opt:has(:checked) .q-pick-ck {
+    visibility: visible;
+  }
+  .q-pick-opt:has(:checked) .q-pick-t {
+    font-weight: 500;
+  }
+}
