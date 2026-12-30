@@ -56,8 +56,8 @@ the developer documentation under [docs/](docs/).
 - **Quality gate.** `mise x -- mix precommit` before a pull request: it compiles with
   warnings as errors, drops unused lock entries, formats, builds the documentation with
   warnings as errors (`mix docs --warnings-as-errors`) and runs the tests. CI runs the
-  same checks plus the browser scripts' tests (`node --test 'assets/js/test/*.test.mjs'`)
-  and `MIX_ENV=prod mix assets.deploy`.
+  same checks plus the browser scripts' tests (`node --test 'assets/js/test/*.test.mjs'
+  'ui/test/js/*.test.mjs'`), `mix test` in `ui/`, and `MIX_ENV=prod mix assets.deploy`.
 - **Editions.** The core names no edition's module and describes no edition's features:
   it asks `Apiary.Edition` and `ApiaryWeb.Edition` at the places an edition may add to
   the core or narrow it ([docs/architecture.md](docs/architecture.md)). The configuration

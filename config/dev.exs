@@ -27,6 +27,7 @@ config :apiary, ApiaryWeb.Endpoint,
   ],
   check_origin: false,
   code_reloader: true,
+  reloadable_apps: [:apiary, :qory_ui],
   debug_errors: true,
   secret_key_base: "wroPm4cozZvsrOgju3043TDTr3sbQTQ8ALNZO3qUYt6pso/HvkzU7KU1aZuE75pH",
   watchers: [

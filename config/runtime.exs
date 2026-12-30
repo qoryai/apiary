@@ -301,6 +301,8 @@ if config_env() == :dev do
         # Router, Controllers, LiveViews and LiveComponents
         ~r"lib/apiary_web/router\.ex$"E,
         ~r"lib/apiary_web/(controllers|live|components)/.*\.(ex|heex)$"E,
+        # The components of the shared look; its styles and scripts are in the built assets
+        ~r"ui/lib/.*\.ex$"E,
         # The edition's router, pages and components, and its Gettext translations
         ~r"lib/apiary_pro_web/.*\.(ex|heex)$"E,
         ~r"lib/apiary_pro_web\.ex$"E,

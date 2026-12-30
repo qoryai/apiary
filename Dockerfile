@@ -43,6 +43,7 @@ ENV MIX_ENV="prod"
 
 # install mix dependencies
 COPY mix.exs mix.lock ./
+COPY ui/mix.exs ui/mix.exs
 RUN mix deps.get --only $MIX_ENV
 
 # rustler_precompiled downloads mdex's NIF with Erlang's httpc, which fails on github.com's
@@ -79,7 +80,8 @@ RUN mkdir config
 # to ensure any relevant config change will trigger the dependencies
 # to be re-compiled.
 COPY config/config.exs config/${MIX_ENV}.exs config/
-RUN mix deps.compile
+# Not the shared look (ui/), which is copied below and compiled with the application.
+RUN mix deps.compile --skip-local-deps
 
 # tailwind's installer also downloads the CLI with httpc and hits the same limit. curl places the
 # CLI 4.3.0 of config/config.exs at the path `tailwind.install --if-missing` checks, and the build
@@ -104,9 +106,9 @@ COPY .integration-contract-ref ./
 
 COPY lib lib
 
-# Qory Apiary's highlight colour is read from the stylesheet when the code compiles
-# (`Apiary.Highlight`).
-COPY assets/css/app.css assets/css/app.css
+# The shared look (ui/README.md). Qory Apiary's highlight colour is read from its stylesheet
+# when the code compiles (`Apiary.Highlight`).
+COPY ui ui
 
 # Compile the release
 RUN mix compile

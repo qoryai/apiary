@@ -79,20 +79,9 @@ defmodule Apiary.MixProject do
       {:phoenix_live_dashboard, "~> 0.9.1"},
       {:esbuild, "~> 0.10", runtime: Mix.env() == :dev},
       {:tailwind, "~> 0.5", runtime: Mix.env() == :dev},
-      {:heroicons,
-       github: "tailwindlabs/heroicons",
-       tag: "v2.2.0",
-       sparse: "optimized",
-       app: false,
-       compile: false,
-       depth: 1},
-      {:daisyui,
-       github: "saadeghi/daisyui",
-       tag: "v5.5.20",
-       sparse: "packages/bundle",
-       app: false,
-       compile: false,
-       depth: 1},
+      # The shared look (ui/README.md): colours, fonts, components and scripts. It brings
+      # Heroicons and daisyUI.
+      {:qory_ui, path: "ui"},
       {:swoosh, "~> 1.16"},
       {:req, "~> 0.5"},
       {:telemetry_metrics, "~> 1.0"},
@@ -214,7 +203,11 @@ defmodule Apiary.MixProject do
         "Apiary.Artifacts.ChangeEntry.refers_to/2",
         "Apiary.OutputVersions.for_run/4",
         # A hidden module, which `Apiary.Runs.Sessions` mentions.
-        "Apiary.Stages.StopCause"
+        "Apiary.Stages.StopCause",
+        # The shared look (`ui/`), which this documentation leaves out.
+        "QoryUI.Core",
+        "QoryUI.Frame",
+        "QoryUI.Page"
       ],
       extras: [
         "guides/quickstart.md",
