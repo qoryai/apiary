@@ -5474,14 +5474,18 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   integrations down, back up, and empty the tables `workspace_connections`,
   `connection_targets`, `integration_releases` and `service_definitions`. Add the
   integrations again after it.
+- A `DATABASE_URL` with `channel_binding=require` and no `sslmode` no longer connects: add
+  `sslmode=require`, or remove `channel_binding`. An empty or unknown `channel_binding`
+  stops the start: remove it.
 - Replace `compose.yaml` with the release's. With the old file, Qory Apiary does not start:
   it cannot read its keys.
 <!-- feature: secrets -->
 - A `pattern` in the `settings` of an integration's description is now read as ECMA-262
   reads it. One with a bare `]` outside a class, such as `^\[[A-Z]+]$`, with `(?x)` or
   `(?#…)`, or over 8192 bytes is refused: write `\]`, and write the pattern without the
-  option or the comment. `\d`, `\w` and `\b` match ASCII only, so write `\p{L}` or `\p{Nd}` for other
-  letters and digits, and `.` no longer matches a carriage return, U+2028 or U+2029.
+  option or the comment. For `[[:alpha:]]` write `[A-Za-z]`, and for `[^]]+` write
+  `[^\]]+`. `\d`, `\w` and `\b` match ASCII only, so write `\p{L}` or `\p{Nd}` for
+  other letters and digits, and `.` no longer matches a carriage return, U+2028 or U+2029.
 <!-- /feature -->
 <!-- feature: workflow_model -->
 - The same goes for a `pattern` in the JSON Schema of an artifact type, except the limit
