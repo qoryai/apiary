@@ -166,6 +166,16 @@ defmodule ApiaryWeb.InstanceLive.ApplicationsTest do
                %{name: "Accounts", public_key: application.public_key}
     end
 
+    test "refuses to empty what an application has", %{conn: conn} do
+      application = application_fixture()
+      {:ok, view, _html} = live(conn, "#{@index}/#{application.id}")
+
+      save(view, %{name: "", address: "", return_address: "", public_key: ""})
+      assert refusal(view, "address") == @wrong_address
+      for field <- ~w(name return_address public_key), do: assert(refusal(view, field) != "")
+      assert ConnectedApplications.list() == [application]
+    end
+
     test "removes an application after a confirmation in place", %{conn: conn} do
       application = application_fixture(%{name: "Reports"})
       {:ok, view, _html} = live(conn, "#{@index}/#{application.id}")

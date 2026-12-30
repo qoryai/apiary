@@ -46,7 +46,7 @@ defmodule Apiary.ConnectedApplications.Application do
   def changeset(application, attrs) do
     application
     |> cast(attrs, [:name, :address, :return_address])
-    |> update_change(:address, &String.trim_trailing(&1, "/"))
+    |> update_change(:address, &(&1 && String.trim_trailing(&1, "/")))
     |> put_public_key(attrs)
     |> validate_required([:name, :address, :return_address, :public_key])
     |> validate_length(:name, max: @max_name, count: :codepoints)
