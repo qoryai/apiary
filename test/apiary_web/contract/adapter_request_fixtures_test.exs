@@ -130,6 +130,16 @@ defmodule ApiaryWeb.Contract.AdapterRequestFixturesTest do
       assert Jason.decode!(replayed.resp_body) == %{"error" => "unauthorized"}
     end
 
+    test "the read of a connection's keys verifies, with the connection in its target", ctx do
+      fixture = fixture("get-connection-secrets.json")
+      conn = call(fixture)
+      refute conn.halted
+      assert conn.assigns.access_key.id == ctx.key.id
+
+      other = String.replace(fixture["target"], "ac_f1xt0re000000000", "ac_f1xt0re000000001")
+      assert call(%{fixture | "target" => other}).status == 401
+    end
+
     test "its timestamp is fresh 300 seconds either way, and not past them", _ctx do
       fixture = fixture("get-changes.json")
 

@@ -220,6 +220,8 @@ defmodule Apiary.AdaptersWithoutFactoryTest do
           :"change_request.report",
           :"work_item_event.report",
           :"work_item.read_changes",
+          :"adapter.connection_secrets_set",
+          :"adapter.connection_secrets_seal",
           :"adapter.disconnect",
           :"adapter.report_grant",
           :"adapter.end_grant",

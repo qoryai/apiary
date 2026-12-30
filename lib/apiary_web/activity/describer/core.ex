@@ -101,6 +101,10 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   def label(:"adapter.setup"), do: gettext("Adapter set-up started")
   def label(:"adapter.app_values_set"), do: gettext("Adapter secrets stored")
   def label(:"adapter.app_values_seal"), do: gettext("Adapter secrets sent")
+  def label(:"adapter.connection_secrets_set"), do: gettext("Integration keys stored")
+  def label(:"adapter.connection_secrets_seal"), do: gettext("Integration keys sent")
+  def label(:"adapter.connection_secrets_delete"), do: gettext("Integration keys deleted")
+  def label(:"adapter.uninstall"), do: gettext("Integration uninstalled")
   def label(:"adapter.end_grant"), do: gettext("Ended a grant")
   def label(:"run_credential.issue"), do: gettext("Run access sent or refused")
   def label(:"gate.approve"), do: gettext("Work item stage decided")
@@ -148,10 +152,11 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   # run, the choosing of what a target's runs also read, the setting of a model choice or
   # a time limit of a workspace or a target, a build of a target's environment asked for,
   # the installing of an adapter, the start of its set-up, the storing and sending of
-  # its secrets, the end of a grant, a run's access sent or refused and a change request
-  # handed over for review or no longer have labels yet, so the filter offers those
-  # alone, where the reader is shown the feature (the page asks it); the others' entries
-  # show as any change. The filter offers `connection.write` alone of the three
+  # its secrets, the storing, sending and deleting of the keys of a connection, the
+  # uninstalling of an integration, the end of a grant, a run's access sent or refused and
+  # a change request handed over for review or no longer have labels yet, so the filter
+  # offers those alone, where the reader is shown the feature (the page asks it); the
+  # others' entries show as any change. The filter offers `connection.write` alone of the three
   # actions that split it (`@connection_writes`), and its entries are those of the three
   # (`Apiary.Audit.list_entries/3`). Nothing writes `dispatch.handover` or
   # `dispatch.prebuilt` any more: the filter offers neither, and their labels and words
@@ -184,6 +189,10 @@ defmodule ApiaryWeb.Activity.Describer.Core do
           :"adapter.setup",
           :"adapter.app_values_set",
           :"adapter.app_values_seal",
+          :"adapter.connection_secrets_set",
+          :"adapter.connection_secrets_seal",
+          :"adapter.connection_secrets_delete",
+          :"adapter.uninstall",
           :"adapter.end_grant",
           :"run_credential.issue",
           :"change_request.hand_over"
@@ -840,6 +849,18 @@ defmodule ApiaryWeb.Activity.Describer.Core do
          gettext("Sent an adapter its secrets, sealed to its access key, revision %{revision}",
            revision: revision
          )
+
+  defp said(:"adapter.connection_secrets_set", %{"integration" => integration}, _actor),
+    do: gettext("Stored the keys of %{integration}", integration: integration)
+
+  defp said(:"adapter.connection_secrets_seal", _details, _actor),
+    do: gettext("Sent an adapter the keys of an organisation, sealed to its access key")
+
+  defp said(:"adapter.connection_secrets_delete", %{"integration" => integration}, _actor),
+    do: gettext("Deleted the keys of %{integration}", integration: integration)
+
+  defp said(:"adapter.uninstall", %{"integration" => integration}, _actor),
+    do: gettext("Uninstalled %{integration}", integration: integration)
 
   defp said(:"adapter.end_grant", _details, _actor), do: gettext("Ended a grant")
 

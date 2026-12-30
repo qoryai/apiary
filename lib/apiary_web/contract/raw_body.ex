@@ -61,8 +61,8 @@ defmodule ApiaryWeb.Contract.RawBody do
   # `POST /v1/source-items`, `POST /v1/sources/disconnect`,
   # `POST /v1/source-items/comments`, `POST /v1/adapter/secrets`, `POST /v1/grants`,
   # `POST /v1/grants/end`, `POST /v1/work-items/changes/failed`,
-  # `POST /v1/work-items/changes/submitted`, `POST /v1/work-item-events` and
-  # `POST /v1/changes-seen`.
+  # `POST /v1/work-items/changes/submitted`, `POST /v1/work-item-events`,
+  # `POST /v1/changes-seen` and `POST /v1/connections/<connection_id>/secrets`.
   @adapter_paths [
     ["v1", "adapter"],
     ["v1", "source-collections"],
@@ -236,6 +236,7 @@ defmodule ApiaryWeb.Contract.RawBody do
   defp kept([_, _, _, _] = path_info) do
     case Enum.map(path_info, &decode/1) do
       path when path in @adapter_four_paths -> :adapter
+      ["v1", "connections", _connection_id, "secrets"] -> :adapter
       ["v1", "work-items", _id, act] when act in ["decide", "hand-back"] -> :member_work_items
       path -> of_a_run(path)
     end

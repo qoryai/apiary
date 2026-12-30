@@ -68,9 +68,9 @@ defmodule Apiary.Adapters.Connections do
   #     Backlog switch (`set_collection_backlog/4` there); a target's Backlog switch and a
   #     workspace's unlink hold the connections of the collections they change
   #     `FOR SHARE`, by id, then the collections (`set_backlog/3`, `unlink_workspace/2`
-  #     there). An end (`end_connection/2`,
+  #     there). An end (`end_connection/2`, `uninstall/2`,
   #     `end_for_organisation/1`) holds the connection, or all of the organisation's,
-  #     then its grants, then its collections, then the adapter's feed counter. A grant
+  #     then its keys, then its grants, then its collections, then the adapter's feed counter. A grant
   #     report holds the connection `FOR UPDATE`, then its linked pass, then the grant,
   #     then the feed counter (`Apiary.Adapters.Grants.report/2`).
   #
@@ -87,7 +87,17 @@ defmodule Apiary.Adapters.Connections do
   alias Apiary.{Access, AccessKeys, Organisations, PublicId, Repo}
   alias Apiary.Accounts.{Scope, User}
   alias Apiary.AccessKeys.AccessKey
-  alias Apiary.Adapters.{Collections, ConnectPass, Connection, Grants, LinkedPass, ReturnToken}
+
+  alias Apiary.Adapters.{
+    Collections,
+    ConnectionSecrets,
+    ConnectPass,
+    Connection,
+    Grants,
+    LinkedPass,
+    ReturnToken
+  }
+
   alias Apiary.Contract.Ed25519
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.Organisation
@@ -610,7 +620,7 @@ defmodule Apiary.Adapters.Connections do
 
   # The connection `public_id` of the adapter `adapter_id`, with its organisation: for
   # `:find`, one that is not pending (connected, or ended from either state, which
-  # `connection_for_key/3` answers `{:error, :ended}`); for `:end`, one in any state, held
+  # `connection_for_key/3` answers `{:error, :ended}`); for `:hold`, one in any state, held
   # `FOR UPDATE`. `{:error, :unknown}` for anything else: an id that names no connection,
   # a connection of another adapter, and, for `:find`, one pending.
   defp key_connection(adapter_id, public_id, mode) do
@@ -630,7 +640,7 @@ defmodule Apiary.Adapters.Connections do
 
     case mode do
       :find -> where(query, [c], c.state != :pending)
-      :end -> lock(query, "FOR UPDATE")
+      :hold -> lock(query, "FOR UPDATE")
     end
   end
 
@@ -658,6 +668,25 @@ defmodule Apiary.Adapters.Connections do
          Access.check(scope, action, organisation) == :ok,
        do: :ok,
        else: {:error, :suspended}
+  end
+
+  @doc false
+  # hold_for_key/3 is `connection_for_key/3` for a change that holds the connection, and
+  # that a pending one takes too, as it comes before the return that connects it: inside
+  # the caller's transaction, the adapter's row held `FOR SHARE`, then the connection
+  # `FOR UPDATE`. `{:ok, adapter, connection}`, the connection with its organisation; the
+  # refusals are `connection_for_key/3`'s, in its order, but `:unknown` for a pending one.
+  @spec hold_for_key(Scope.t() | nil, term, Access.action()) ::
+          {:ok, Node.t(), Connection.t()}
+          | {:error, :forbidden | :unknown | :ended | :suspended}
+  def hold_for_key(key_scope, public_id, action) do
+    with {:ok, adapter_id} <- key_rights(key_scope, action),
+         adapter = Repo.one!(from n in Node, where: n.id == ^adapter_id, lock: "FOR SHARE"),
+         {:ok, connection} <- key_connection(adapter_id, public_id, :hold),
+         :ok <- not_ended(connection),
+         {:ok, _scope} <- in_use(key_scope, connection, action) do
+      {:ok, adapter, connection}
+    end
   end
 
   @doc false
@@ -715,7 +744,7 @@ defmodule Apiary.Adapters.Connections do
     Repo.transact(fn ->
       with {:ok, adapter_id} <- key_adapter(key_scope),
            :ok <- key_may(key_scope, :"adapter.disconnect"),
-           {:ok, connection} <- key_connection(adapter_id, public_id, :end),
+           {:ok, connection} <- key_connection(adapter_id, public_id, :hold),
            :ok <- not_ended(connection) do
         end_live(connection, :adapter_reported, DateTime.utc_now())
       end
@@ -726,8 +755,23 @@ defmodule Apiary.Adapters.Connections do
     end)
   end
 
-  # Ends `connection`, held `FOR UPDATE` and live, for `reason`, and its collections with
-  # it. `{:ok, connection}`, ended.
+  @doc false
+  # uninstall/2 is a person's end of the live connection of the scope's organisation to
+  # `adapter`, inside `Apiary.Adapters.uninstall/2`'s transaction, which asked
+  # `adapter.uninstall` and holds `adapter`'s row `FOR SHARE`: `{:ok, connection, names}`,
+  # ended (`uninstalled`), and the names of the keys it had, which are deleted;
+  # `{:error, :not_found}` for none.
+  @spec uninstall(Scope.t(), Node.t()) ::
+          {:ok, Connection.t(), [String.t()]} | {:error, :not_found}
+  def uninstall(%Scope{organisation: %Organisation{id: organisation_id}}, %Node{id: adapter_id}) do
+    with %Connection{} = live <- lock_live(organisation_id, adapter_id) || {:error, :not_found},
+         names = ConnectionSecrets.delete(live),
+         {:ok, ended} <- end_live(live, :uninstalled, DateTime.utc_now()),
+         do: {:ok, ended, names}
+  end
+
+  # Ends `connection`, held `FOR UPDATE` and live, for `reason`, and its keys and its
+  # collections with it. `{:ok, connection}`, ended.
   defp end_live(%Connection{} = connection, reason, now) do
     with {:ok, ended} <-
            connection
@@ -738,15 +782,19 @@ defmodule Apiary.Adapters.Connections do
              updated_at: now
            )
            |> Repo.update() do
-      :ok = end_with([ended.id], now)
+      :ok = end_with([ended], reason, now)
       {:ok, ended}
     end
   end
 
-  # Ends the grants and the live collections of the connections `connection_ids`, which
-  # the caller's transaction ended and holds, in the lock order: the grants, the
-  # collections with their `unlinked` entries, then the grants' `unlinked` entries.
-  defp end_with(connection_ids, now) do
+  # Ends with `connections`, which the caller's transaction ended for `reason` and holds,
+  # what belongs to them. Every end comes here. First the keys that the adapter stored for
+  # each (`Apiary.Adapters.ConnectionSecrets.delete_for_connections/2`); then, in the lock
+  # order, the grants, the live collections with their `unlinked` entries, and the grants'
+  # `unlinked` entries.
+  defp end_with(connections, reason, now) do
+    :ok = ConnectionSecrets.delete_for_connections(connections, reason)
+    connection_ids = Enum.map(connections, & &1.id)
     grants = Grants.end_for_connections(connection_ids, now)
     _count = Collections.end_for_connections(connection_ids, now)
     Grants.tell_unlinked(grants)
@@ -763,13 +811,13 @@ defmodule Apiary.Adapters.Connections do
       Repo.update_all(
         from(c in Connection,
           where: c.adapter_id == ^adapter_id and is_nil(c.ended_at),
-          select: {c.id, c.public_id}
+          select: c
         ),
         set: [state: :ended, ended_at: now, ended_reason: :integration_deleted, updated_at: now]
       )
 
-    :ok = end_with(Enum.map(ended, &elem(&1, 0)), now)
-    ended |> Enum.map(&elem(&1, 1)) |> Enum.sort()
+    :ok = end_with(ended, :integration_deleted, now)
+    ended |> Enum.map(& &1.public_id) |> Enum.sort()
   end
 
   @doc false
@@ -810,7 +858,7 @@ defmodule Apiary.Adapters.Connections do
             ]
           )
 
-        :ok = end_with(Enum.map(ended, & &1.id), now)
+        :ok = end_with(ended, :organisation_deleted, now)
         {:ok, ended}
       end)
 

@@ -13,6 +13,7 @@ defmodule Apiary.AuditChanges do
   import Apiary.ConnectedApplicationsFixtures,
     only: [application_attrs: 0, application_fixture: 0]
 
+  import Apiary.ConnectionSecretsFixtures
   import Apiary.DispatchedRunsFixtures, only: [handover_place_fixture: 1]
 
   import Apiary.NodesFixtures
@@ -155,6 +156,10 @@ defmodule Apiary.AuditChanges do
       :"adapter.declare",
       :"adapter.app_values_set",
       :"adapter.app_values_seal",
+      :"adapter.connection_secrets_set",
+      :"adapter.connection_secrets_seal",
+      :"adapter.connection_secrets_delete",
+      :"adapter.uninstall",
       :"adapter.report_grant",
       :"adapter.end_grant",
       :"harness.assigned",
@@ -789,6 +794,77 @@ defmodule Apiary.AuditChanges do
       before: before,
       actor: {:access_key, key.id},
       secret: "fixture-signing-key-for-tests-only"
+    }
+  end
+
+  # An adapter's key stores the keys of a connection, in the trail of the connection's
+  # organisation, about the organisation; the entry's actor is the key, and the entry keeps
+  # nothing of a value.
+  def make(:"adapter.connection_secrets_set", %{scope: scope}) do
+    {made, connection} = keyed_connection(scope)
+    before = entries()
+    :ok = store_keys(made, connection, [{"api-key", "fixture-api-key-for-tests-only"}])
+
+    %{
+      scope: scope,
+      subject: {"organisation", scope.organisation.id},
+      before: before,
+      actor: {:access_key, made.access_key.id},
+      secret: "fixture-api-key-for-tests-only"
+    }
+  end
+
+  # An adapter's key reads those keys back, sealed to it, in the trail of the instance's
+  # organisation, about the adapter; the entry keeps nothing of a value.
+  def make(:"adapter.connection_secrets_seal", %{scope: scope}) do
+    {made, connection} = keyed_connection(scope)
+    :ok = store_keys(made, connection, [{"api-key", "fixture-api-key-for-tests-only"}])
+    before = entries()
+    {:ok, [_pair]} = read_keys(made, connection)
+    {:ok, key} = AccessKeys.fetch_for_verification(made.access_key.key_id)
+
+    %{
+      scope: Scope.for_access_key(key),
+      subject: {"node", made.adapter.id},
+      before: before,
+      actor: {:access_key, key.id},
+      secret: "fixture-api-key-for-tests-only"
+    }
+  end
+
+  # The adapter reports the connection gone: the instance deletes its keys, in the trail of
+  # the connection's organisation, about the organisation.
+  def make(:"adapter.connection_secrets_delete", %{scope: scope}) do
+    {made, connection} = keyed_connection(scope)
+    :ok = store_keys(made, connection, [{"api-key", "fixture-api-key-for-tests-only"}])
+    {:ok, key} = AccessKeys.fetch_for_verification(made.access_key.key_id)
+    before = entries()
+
+    {:ok, _ended} =
+      Adapters.Connections.end_connection(Scope.for_access_key(key), connection.public_id)
+
+    %{
+      scope: scope,
+      subject: {"organisation", scope.organisation.id},
+      before: before,
+      actor: :instance,
+      secret: "fixture-api-key-for-tests-only"
+    }
+  end
+
+  # An owner uninstalls an integration whose keys their organisation entered, in the
+  # organisation's trail, about the organisation.
+  def make(:"adapter.uninstall", %{scope: scope}) do
+    {made, connection} = keyed_connection(scope)
+    :ok = store_keys(made, connection, [{"api-key", "fixture-api-key-for-tests-only"}])
+    before = entries()
+    {:ok, _ended} = Adapters.uninstall(scope, made.adapter)
+
+    %{
+      scope: scope,
+      subject: {"organisation", scope.organisation.id},
+      before: before,
+      secret: "fixture-api-key-for-tests-only"
     }
   end
 
@@ -1531,6 +1607,30 @@ defmodule Apiary.AuditChanges do
     {before, Adapters.seal_app_values(key_scope, adapter, key, 1)}
   end
 
+  # A name the adapter's description does not list for a connection stores nothing.
+  def refuse(:"adapter.connection_secrets_set", %{scope: scope}) do
+    {made, connection} = keyed_connection(scope)
+    before = entries()
+    {before, store_keys(made, connection, [{"undeclared", "v"}])}
+  end
+
+  # The keys of a pending connection are not read.
+  def refuse(:"adapter.connection_secrets_seal", %{scope: scope}) do
+    made = keys_adapter_fixture()
+    {connection, _nonce} = connection_fixture(scope, made.adapter, :pending)
+    before = entries()
+    {before, read_keys(made, connection)}
+  end
+
+  # An adapter's key ends no connection it has not, and no keys are deleted.
+  def refuse(:"adapter.connection_secrets_delete", %{scope: scope}) do
+    {made, connection} = keyed_connection(scope)
+    :ok = store_keys(made, connection, [{"api-key", "v"}])
+    {:ok, key} = AccessKeys.fetch_for_verification(keys_adapter_fixture().access_key.key_id)
+    before = entries()
+    {before, Adapters.Connections.end_connection(Scope.for_access_key(key), connection.public_id)}
+  end
+
   # A report under a nonce of no linked pass of the connection adds nothing.
   def refuse(:"adapter.report_grant", %{scope: scope}) do
     {connection, _nonce, key_scope, _key} = granting(scope)
@@ -1676,6 +1776,13 @@ defmodule Apiary.AuditChanges do
     {connection, nonce, Scope.for_access_key(key), key}
   end
 
+  # A connected connection of the scope's organisation to an adapter that keeps keys for it.
+  defp keyed_connection(scope) do
+    made = keys_adapter_fixture()
+    {connection, _nonce} = connection_fixture(scope, made.adapter, :connected)
+    {made, connection}
+  end
+
   # An adapter whose description lists the secret `signing-key`, and its key's scope.
   defp app_values_adapter do
     %{adapter: adapter, access_key: key} = connectable_adapter_fixture()
@@ -1742,6 +1849,11 @@ defmodule Apiary.AuditChanges do
   defp prepare(:"adapter.set_interval", _ctx), do: declared_adapter()
   defp prepare(:"adapter.delete", _ctx), do: adapter_fixture()
   defp prepare(:"adapter.connect", _ctx), do: adapter_fixture()
+
+  defp prepare(:"adapter.uninstall", %{scope: scope}) do
+    {made, _connection} = keyed_connection(scope)
+    made.adapter
+  end
 
   defp prepare(:"adapter.setup", _ctx),
     do: settable_adapter_fixture() |> Map.fetch!(:adapter)
@@ -2004,6 +2116,8 @@ defmodule Apiary.AuditChanges do
 
   defp attempt(:"adapter.connect", scope, adapter),
     do: Adapters.connect(scope, adapter)
+
+  defp attempt(:"adapter.uninstall", scope, adapter), do: Adapters.uninstall(scope, adapter)
 
   defp attempt(:"adapter.setup", scope, adapter), do: Adapters.setup(scope, adapter)
 

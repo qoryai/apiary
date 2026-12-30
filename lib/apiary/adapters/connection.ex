@@ -71,7 +71,13 @@ defmodule Apiary.Adapters.Connection do
     field :ended_at, :utc_datetime_usec
 
     field :ended_reason, Ecto.Enum,
-      values: [:adapter_reported, :organisation_deleted, :integration_deleted, :replaced]
+      values: [
+        :adapter_reported,
+        :organisation_deleted,
+        :integration_deleted,
+        :replaced,
+        :uninstalled
+      ]
 
     belongs_to :organisation, Organisation
     belongs_to :adapter, Node

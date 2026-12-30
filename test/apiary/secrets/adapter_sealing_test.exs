@@ -104,6 +104,78 @@ defmodule Apiary.Secrets.AdapterSealingTest do
     end
   end
 
+  describe "the known answer of a connection's keys" do
+    @adapter Path.expand("../../fixtures/integration-contract/adapter", __DIR__)
+    @connection_id "ac_f1xt0re000000000"
+
+    defp answer(path), do: @adapter |> Path.join(path) |> File.read!() |> Jason.decode!()
+
+    test "the infos and the aad, byte for byte" do
+      known = answer("signed/connection-secrets.json")
+      hex = &Base.encode16(&1, case: :lower)
+
+      assert hex.(AdapterSealing.connection_upload_info(@server_key)) == known["upload_info"]
+
+      assert hex.(AdapterSealing.connection_delivery_info(@access_key_id)) ==
+               known["delivery_info"]
+
+      assert hex.(AdapterSealing.aad(@adapter_id, @access_key_id, @connection_id)) ==
+               known["aad"]
+
+      assert known["plaintext"] == @plaintext
+    end
+
+    test "the upload opens for its connection alone" do
+      %{"sealed" => sealed} = answer("connection-secrets/upload.json")
+
+      open = fn connection_id ->
+        AdapterSealing.open_connection_upload(
+          sealed,
+          @adapter_id,
+          @access_key_id,
+          connection_id,
+          server_key()
+        )
+        |> pairs()
+      end
+
+      assert open.(@connection_id) ==
+               {:ok,
+                [
+                  {"event-secret", "fixture-event-secret-for-tests-only"},
+                  {"signing-key", "fixture-signing-key-for-tests-only\nsecond line"}
+                ]}
+
+      assert open.("ac_f1xt0re000000001") == {:error, :open}
+
+      # Neither kind of upload opens as the other.
+      assert AdapterSealing.open_upload(sealed, @adapter_id, @access_key_id, server_key()) ==
+               {:error, :open}
+
+      assert AdapterSealing.open_connection_upload(
+               @upload,
+               @adapter_id,
+               @access_key_id,
+               @connection_id,
+               server_key()
+             ) == {:error, :open}
+    end
+
+    test "the delivery opens with the fixture access key to the plaintext" do
+      %{"sealed" => sealed} = answer("connection-secrets-answer/delivery.json")
+
+      open = fn info, aad ->
+        Hpke.open(access_private_key(), d(sealed["enc"]), info, aad, d(sealed["ct"]))
+      end
+
+      info = AdapterSealing.connection_delivery_info(@access_key_id)
+      aad = AdapterSealing.aad(@adapter_id, @access_key_id, @connection_id)
+      assert open.(info, aad) == {:ok, @plaintext}
+      assert open.(info, AdapterSealing.aad(@adapter_id, @access_key_id)) == :error
+      assert open.(AdapterSealing.delivery_info(@access_key_id), aad) == :error
+    end
+  end
+
   describe "an upload" do
     test "opens with no other adapter id, access key id or server key" do
       for {adapter_id, access_key_id} <- [

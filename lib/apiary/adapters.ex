@@ -86,6 +86,7 @@ defmodule Apiary.Adapters do
     Connection,
     ConnectPass,
     Connections,
+    ConnectionSecrets,
     Feed,
     Installed,
     SetupPass,
@@ -842,6 +843,38 @@ defmodule Apiary.Adapters do
       {:error, _reason} = error ->
         error
     end
+  end
+
+  @doc false
+  # Ends the connection of the scope's organisation to `adapter` for a person
+  # (`adapter.uninstall`, owners and admins, asked of the organisation), and deletes the
+  # keys that the adapter stored for it, in one transaction with its entry, the
+  # organisation's, about the organisation, with the names of the keys. The adapter is not
+  # called: its next read no longer lists the connection. Only an adapter that stores keys
+  # for a connection is uninstalled here (`connection_keys?/1`).
+  # `{:ok, connection}`, ended; `{:error, :forbidden}`; `{:error, :not_found}` for any other
+  # adapter, and with no connection to end.
+  @spec uninstall(Scope.t(), Node.t()) ::
+          {:ok, Connection.t()} | {:error, Access.reason()}
+  def uninstall(%Scope{} = scope, %Node{id: id}) do
+    Repo.transact(fn ->
+      with :ok <- Access.authorize(scope, :"adapter.uninstall", scope.organisation),
+           %Node{} = current <-
+             live_query() |> where([n], n.id == ^id) |> lock("FOR SHARE") |> Repo.one() ||
+               {:error, :not_found},
+           true <- connection_keys?(current) || {:error, :not_found},
+           {:ok, connection, names} <- Connections.uninstall(scope, current),
+           {:ok, _entry} <-
+             Audit.record(Repo, scope, :"adapter.uninstall", scope.organisation, %{
+               details: ConnectionSecrets.details(current, connection, names)
+             }) do
+        {:ok, connection}
+      end
+    end)
+    |> tap(fn
+      {:ok, ended} -> :ok = Collections.broadcast_connection(ended)
+      _refused -> :ok
+    end)
   end
 
   defp connectable(%Node{connect_url: nil}), do: {:error, :no_connect_url}

@@ -31,6 +31,8 @@ defmodule Apiary.AdaptersTest do
     :"work_item.read_changes",
     :"adapter.app_values_set",
     :"adapter.app_values_seal",
+    :"adapter.connection_secrets_set",
+    :"adapter.connection_secrets_seal",
     :"adapter.disconnect",
     :"adapter.report_grant",
     :"adapter.end_grant",
