@@ -49,6 +49,28 @@ defmodule Apiary.ConnectedApplicationsFixtures do
     {application_fixture(Map.put(attrs, :public_key, Map.delete(key, "d"))), key}
   end
 
+  @code_verifier "a code_verifier of the tests, which is long enough to be one"
+
+  @doc "code_verifier/0 is what `sign_in_request/1` has the challenge of."
+  def code_verifier, do: @code_verifier
+
+  @doc "sign_in_request/1 is what `Apiary.ConnectedApplications.authorize/3` takes."
+  def sign_in_request(attrs \\ %{}) do
+    challenge = Base.url_encode64(:crypto.hash(:sha256, @code_verifier), padding: false)
+
+    Map.merge(
+      %{scopes: ~w(openid email organisations), nonce: "a nonce", code_challenge: challenge},
+      attrs
+    )
+  end
+
+  @doc "session_fixture/1 is a session of `user`: its token and `session_id`."
+  def session_fixture(user) do
+    token = Apiary.Accounts.generate_user_session_token(user)
+    %{session_id: session_id} = Apiary.Accounts.get_session(token)
+    %{token: token, session_id: session_id}
+  end
+
   @doc "assertion_claims/2 is what `application` claims to prove itself to `issuer`, now."
   def assertion_claims(application, issuer) do
     now = System.os_time(:second)

@@ -126,7 +126,8 @@ config :logger, :default_formatter,
 # Mail's test link carry; `invitation` an invitation's token, which the sign-up page's
 # query carries (`/users/register?invitation=…`); `return` what an integration hands back
 # on the link it sends a person to after an install (`/integrations/…?return=…`); `key`
-# a model provider's key, which New model provider sends.
+# a model provider's key, which New model provider sends; `assertion` what a connected
+# application proves itself with (`POST /oauth/token`).
 config :phoenix, :filter_parameters, [
   "password",
   "secret",
@@ -135,7 +136,8 @@ config :phoenix, :filter_parameters, [
   "token",
   "invitation",
   "return",
-  "key"
+  "key",
+  "assertion"
 ]
 
 # Use Jason for JSON parsing in Phoenix

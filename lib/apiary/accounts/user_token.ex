@@ -89,8 +89,17 @@ defmodule Apiary.Accounts.UserToken do
   live_session_tokens_query/1 is `session_tokens_query/1` for the tokens that still sign the
   person in, by the rules of `verify_session_token_query/1`.
   """
-  def live_session_tokens_query(session_id) do
-    from(t in session_tokens_query(session_id),
+  def live_session_tokens_query(session_id),
+    do: live(session_tokens_query(session_id))
+
+  @doc "live_session_ids_query/0 is the query of the id of every session that lasts."
+  def live_session_ids_query do
+    from t in live(from t in UserToken, where: t.context == "session"),
+      select: coalesce(t.session_id, t.id)
+  end
+
+  defp live(session_tokens) do
+    from(t in session_tokens,
       join: user in assoc(t, :user),
       as: :account,
       where: t.inserted_at > ago(@session_validity_in_days, "day"),

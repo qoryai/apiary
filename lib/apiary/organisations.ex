@@ -301,6 +301,22 @@ defmodule Apiary.Organisations do
 
   def remember_workspace(_scope), do: :ok
 
+  @doc """
+  last_used/1 is when the person last changed to each organisation, by its id
+  (`remember_workspace/1`): the latest is of the organisation they used last. One whose
+  workspaces they never opened is not in it.
+  """
+  @spec last_used(%User{}) :: %{Ecto.UUID.t() => DateTime.t()}
+  def last_used(%User{id: user_id}) do
+    Map.new(
+      Repo.all(
+        from l in LastWorkspace,
+          where: l.user_id == ^user_id,
+          select: {l.organisation_id, l.updated_at}
+      )
+    )
+  end
+
   # The one workspace of the query that was created first: where the person has opened
   # none yet, an organisation's pages open its oldest, the one it was made with while it
   # is there, whatever the names of the others.

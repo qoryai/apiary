@@ -14,6 +14,11 @@ defmodule ApiaryWeb.AttemptLimits do
       set-up page (`ApiaryWeb.SetupLive`): 20 per client address, then 1 every 3 seconds,
       the pages together. Each load of the page counts, and so does its live connection.
 
+    * **Signing in to a connected application** (`ApiaryWeb.OauthController`): the page a
+      person comes to (`application_page/1`), 20 per client address, then 1 a second; and
+      the application's requests for tokens (`application_token_wait/1`), 100 per client
+      address, then 10 a second.
+
   The log-in from the terminal (`ApiaryWeb.Contract.LoginController`) spends the same
   buckets: `password_log_in_wait/2` and `link_request_wait/2`.
 
@@ -36,7 +41,8 @@ defmodule ApiaryWeb.AttemptLimits do
 
   The numbers can be changed under `config :apiary, #{inspect(__MODULE__)}`, one keyword
   list of `rate` and `burst` per bucket: `:password_address` and `:password_address_total`,
-  `:password_client`, `:link_address` and `:link_address_total`, and `:link_page_client`.
+  `:password_client`, `:link_address` and `:link_address_total`, `:link_page_client`,
+  `:application_page_client` and `:application_token_client`.
   A bucket lives on its node, so on several nodes each one allows as many.
   """
   use Gettext, backend: ApiaryWeb.Gettext
@@ -50,7 +56,9 @@ defmodule ApiaryWeb.AttemptLimits do
     password_client: [rate: 1 / 3, burst: 20],
     link_address: [rate: 1 / 300, burst: 3],
     link_address_total: [rate: 10 / 300, burst: 30],
-    link_page_client: [rate: 1 / 3, burst: 20]
+    link_page_client: [rate: 1 / 3, burst: 20],
+    application_page_client: [rate: 1, burst: 20],
+    application_token_client: [rate: 10, burst: 100]
   ]
 
   @doc """
@@ -95,6 +103,22 @@ defmodule ApiaryWeb.AttemptLimits do
   """
   @spec link_page(String.t() | nil) :: :ok | :limited
   def link_page(client), do: limited(spend(:link_page_client, client_key(client)))
+
+  @doc """
+  application_page/1 is the page that signs a person in to a connected application, loaded
+  from `client` (`ApiaryWeb.Origin`'s `remote_ip`): `:ok`, or `:limited`.
+  """
+  @spec application_page(String.t() | nil) :: :ok | :limited
+  def application_page(client),
+    do: limited(spend(:application_page_client, client_key(client)))
+
+  @doc """
+  application_token_wait/1 is a connected application's request for a token from `client`:
+  `:ok`, or the seconds until it may ask again.
+  """
+  @spec application_token_wait(String.t() | nil) :: :ok | {:error, pos_integer}
+  def application_token_wait(client),
+    do: spend(:application_token_client, client_key(client))
 
   @doc """
   A LiveView's mount of a page a link opens, counted from where its socket comes from:

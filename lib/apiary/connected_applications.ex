@@ -15,19 +15,64 @@ defmodule Apiary.ConnectedApplications do
   **The keys.** An application proves itself with its key, whose public half alone is kept
   (`Apiary.ConnectedApplications.PublicKey`). What it reads of a person is signed with
   `Apiary.ConnectedApplications.SigningKey`, made with the first application.
+
+  **A sign-in** is one row (`Apiary.ConnectedApplications.SignIn`). `authorize/3` makes it,
+  with a code of 60 seconds that works once; `exchange/3` takes the code, and `refresh/2`
+  each refresh token after it, and both answer with a new
+  `Apiary.ConnectedApplications.IdToken`. The row is read under a lock and by the
+  application that proved itself, so one application's token means nothing to another. A
+  sign-in ends, and its row goes, when
+
+    * the person's session here ends, by logging out, by its age, by a password change or
+      by an account out of use. A suspended membership ends nothing: the organisation is no
+      longer in the next token;
+    * a code is refused, or used again;
+    * a refresh token comes that is neither the newest nor the one before it. That one is
+      taken for 30 seconds after it was replaced, for two pages of the application that
+      refresh at once; it answers with a new token about the person, and no refresh token;
+    * the application is removed, or its address changes.
+
+  `purge/1`, run every ten minutes, deletes the rows of sign-ins that ended unseen, the
+  unused codes and the assertions past their time.
   """
   import Ecto.Query
 
   alias Apiary.{Access, Accounts, Audit, Repo}
-  alias Apiary.Accounts.Scope
-  alias Apiary.ConnectedApplications.{Application, PublicKey, SigningKey}
+  alias Apiary.Accounts.{Scope, UserToken}
+
+  alias Apiary.ConnectedApplications.{
+    Application,
+    Assertion,
+    IdToken,
+    PublicKey,
+    SigningKey,
+    SignIn
+  }
+
   alias Apiary.Organisations.Organisation
+
+  require Logger
+
+  @code_seconds 60
+  # How long the refresh token before the newest is taken after it was replaced.
+  @overlap_seconds 30
 
   # The fields an entry of the audit trail has before and after a change.
   @recorded [:name, :address, :return_address, :public_key]
 
   @typedoc "Why a change is refused."
   @type refusal :: :sudo | :not_found | :forbidden
+
+  @typedoc """
+  What an application gets for a code or a refresh token: the signed token about the person,
+  the scopes it was made with, and the next refresh token, nil where the application keeps
+  the one it has.
+  """
+  @type answer :: %{
+          id_token: String.t(),
+          refresh_token: String.t() | nil,
+          scopes: [String.t()]
+        }
 
   ## The applications
 
@@ -43,6 +88,10 @@ defmodule Apiary.ConnectedApplications do
       :error -> nil
     end
   end
+
+  @doc "any?/0 is whether an application is connected."
+  @spec any?() :: boolean
+  def any?, do: Repo.exists?(Application)
 
   @doc """
   link/2 is the address that opens `application` in `organisation`. It gives no right: it
@@ -76,7 +125,8 @@ defmodule Apiary.ConnectedApplications do
   @doc """
   update/3 changes the name, the addresses and the public key of `application` to `attrs`;
   one that is left out is kept. The results of `create/2`, with `{:error, :not_found}` for
-  an application removed since. A save that changes nothing leaves no entry.
+  an application removed since. A changed address ends every sign-in to the application. A
+  save that changes nothing leaves no entry.
   """
   @spec update(Scope.t() | nil, Application.t(), map) ::
           {:ok, Application.t()} | {:error, Ecto.Changeset.t() | refusal}
@@ -84,6 +134,7 @@ defmodule Apiary.ConnectedApplications do
     change(scope, :"connected_application.edit", fn instance ->
       with {:ok, current} <- locked(application),
            {:ok, updated} <- current |> Application.changeset(attrs) |> Repo.update(),
+           :ok <- signed_out(current, updated),
            :ok <- record(instance, :"connected_application.edit", current, updated),
            do: {:ok, updated}
     end)
@@ -117,6 +168,14 @@ defmodule Apiary.ConnectedApplications do
     end
   end
 
+  # Its people signed in to the application under its old name.
+  defp signed_out(%Application{address: address}, %Application{address: address}), do: :ok
+
+  defp signed_out(%Application{id: id}, _renamed) do
+    Repo.delete_all(from s in SignIn, where: s.application_id == ^id)
+    :ok
+  end
+
   defp record(instance, action, before, after_) do
     application = after_ || before
     details = %{application_id: application.id, application_name: application.name}
@@ -143,4 +202,175 @@ defmodule Apiary.ConnectedApplications do
       public_key: PublicKey.fingerprint(application.public_key)
     }
   end
+
+  ## Signing in
+
+  @doc """
+  authorize/3 starts a sign-in of the person of the session `session_id`
+  (`Apiary.Accounts.get_session/1`) to `application`, and is its code. `request` is what the
+  application sent: `scopes`, `nonce` and `code_challenge`.
+  """
+  @spec authorize(Application.t(), Ecto.UUID.t(), %{
+          scopes: [String.t()],
+          nonce: String.t(),
+          code_challenge: String.t()
+        }) :: String.t()
+  def authorize(%Application{id: application_id}, session_id, request) do
+    id = Ecto.UUID.generate()
+    {code, code_hash} = SignIn.new_token(id)
+
+    Repo.insert!(%SignIn{
+      id: id,
+      application_id: application_id,
+      session_id: session_id,
+      scopes: request.scopes,
+      nonce: request.nonce,
+      code_challenge: request.code_challenge,
+      code_hash: code_hash,
+      code_expires_at: DateTime.add(DateTime.utc_now(), @code_seconds)
+    })
+
+    code
+  end
+
+  @doc """
+  exchange/3 is the answer to `code` from the application that proved itself, with the
+  `return_address` and the `code_verifier` it sent. Any refusal ends the sign-in.
+  """
+  @spec exchange(Application.t(), term, %{return_address: term, code_verifier: term}) ::
+          {:ok, answer} | {:error, :refused}
+  def exchange(%Application{} = application, code, request) do
+    with_sign_in(application, code, fn sign_in, hash ->
+      cond do
+        not SignIn.same?(sign_in.code_hash, hash) ->
+          {:end, "its code was used before"}
+
+        past?(sign_in.code_expires_at) ->
+          {:end, "its code is too old"}
+
+        request.return_address != application.return_address ->
+          {:end, "its code came with another return address"}
+
+        not SignIn.same?(sign_in.code_challenge, challenge(request.code_verifier)) ->
+          {:end, "its code came with a wrong code_verifier"}
+
+        true ->
+          {:ok, sign_in.nonce,
+           code_hash: nil, code_expires_at: nil, code_challenge: nil, nonce: nil}
+      end
+    end)
+  end
+
+  @doc """
+  refresh/2 is the answer to a refresh token from the application that proved itself. A token
+  replaced more than 30 seconds ago, or before the one replaced last, ends the sign-in.
+  """
+  @spec refresh(Application.t(), term) :: {:ok, answer} | {:error, :refused}
+  def refresh(%Application{} = application, token) do
+    with_sign_in(application, token, fn sign_in, hash ->
+      cond do
+        SignIn.same?(sign_in.refresh_hash, hash) ->
+          {:ok, nil, previous_refresh_hash: hash}
+
+        SignIn.same?(sign_in.previous_refresh_hash, hash) and
+            not past?(DateTime.add(sign_in.refreshed_at, @overlap_seconds)) ->
+          :keep
+
+        true ->
+          {:end, "a refresh token was used again"}
+      end
+    end)
+  end
+
+  @doc """
+  purge/1 deletes, at `now`, the sign-ins whose code was never used in time and those whose
+  session has ended, and the assertions past their time: how many rows.
+  """
+  @spec purge(DateTime.t()) :: non_neg_integer
+  def purge(%DateTime{} = now) do
+    {count, _rows} =
+      Repo.delete_all(
+        from s in SignIn,
+          where:
+            (not is_nil(s.code_hash) and s.code_expires_at < ^now) or
+              s.session_id not in subquery(UserToken.live_session_ids_query())
+      )
+
+    count + Assertion.purge(now)
+  end
+
+  # The answer to a code or a refresh token of `application`, once `check` took it: `{:ok,
+  # nonce, changes}` for a new refresh token, `:keep` for none, `{:end, why}` to end the
+  # sign-in. The row is locked until the answer is made, and what ends it is committed.
+  defp with_sign_in(application, token, check) do
+    {:ok, result} =
+      Repo.transact(fn ->
+        with {:ok, id, hash} <- SignIn.read_token(token),
+             %SignIn{} = sign_in <- locked_sign_in(id, application) do
+          {:ok, answered(application, sign_in, check.(sign_in, hash))}
+        else
+          _none -> {:ok, refused(application, "no sign-in has the token")}
+        end
+      end)
+
+    result
+  end
+
+  defp locked_sign_in(id, %Application{id: application_id}) do
+    Repo.one(
+      from s in SignIn,
+        where: s.id == ^id and s.application_id == ^application_id,
+        lock: "FOR UPDATE"
+    )
+  end
+
+  defp answered(application, sign_in, {:end, why}) do
+    Repo.delete!(sign_in)
+    refused(application, why)
+  end
+
+  defp answered(application, sign_in, taken) do
+    case Accounts.get_session_user(sign_in.session_id) do
+      nil -> answered(application, sign_in, {:end, "the person's session has ended"})
+      user -> {:ok, answer(application, user, sign_in, taken)}
+    end
+  end
+
+  defp answer(application, user, sign_in, :keep) do
+    %{
+      id_token: IdToken.issue(application, user, sign_in.scopes, nil),
+      refresh_token: nil,
+      scopes: sign_in.scopes
+    }
+  end
+
+  defp answer(application, user, sign_in, {:ok, nonce, changes}) do
+    {refresh_token, refresh_hash} = SignIn.new_token(sign_in.id)
+
+    sign_in
+    |> Ecto.Changeset.change(changes)
+    |> Ecto.Changeset.change(refresh_hash: refresh_hash, refreshed_at: DateTime.utc_now())
+    |> Repo.update!()
+
+    %{
+      id_token: IdToken.issue(application, user, sign_in.scopes, nonce),
+      refresh_token: refresh_token,
+      scopes: sign_in.scopes
+    }
+  end
+
+  defp refused(application, why) do
+    Logger.warning(
+      "a sign-in to a connected application is refused: #{why}, application=#{application.id}"
+    )
+
+    {:error, :refused}
+  end
+
+  defp past?(time), do: DateTime.after?(DateTime.utc_now(), time)
+
+  defp challenge(verifier) when is_binary(verifier),
+    do: Base.url_encode64(:crypto.hash(:sha256, verifier), padding: false)
+
+  defp challenge(_none), do: ""
 end

@@ -389,6 +389,19 @@ defmodule Apiary.Accounts do
   end
 
   @doc """
+  get_session_user/1 is the person of the session `session_id` (`get_session/1`), nil once
+  the session has ended or the account is out of use.
+  """
+  @spec get_session_user(Ecto.UUID.t()) :: %User{} | nil
+  def get_session_user(session_id) do
+    Repo.one(
+      from [account: user] in UserToken.live_session_tokens_query(session_id),
+        select: user,
+        limit: 1
+    )
+  end
+
+  @doc """
   Gets the user with the given signed token.
 
   If the token is valid `{user, token_inserted_at}` is returned, otherwise `nil` is returned.
