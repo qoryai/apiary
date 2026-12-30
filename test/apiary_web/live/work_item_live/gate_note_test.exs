@@ -199,14 +199,14 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
   defp passed!(run), do: json!(run, "verdict", %{"verdict" => "passed"})
 
   # A decided question about `about`, with `changed` as its `decision.changed` (nil for
-  # none) and `reason` as the record's sentence, following `follows`.
-  defp change(question, about, changed, reason, follows \\ []) do
+  # none), `option` as what changed and `reason` as why, following `follows`.
+  defp change(question, about, changed, option, reason, follows \\ []) do
     %{
       question: question,
       about: about,
       changed: changed,
       follows: follows,
-      option: "As changed",
+      option: option,
       reason: reason
     }
   end
@@ -365,26 +365,30 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
         "What should AC-2 say?",
         criterion("ac-2"),
         "criterion",
-        "AC-2 allows 2 seconds: at once could not be met."
+        "AC-2 allows 2 seconds.",
+        "At once could not be met."
       ),
       change(
         "Which booking should the check for AC-3 use?",
         criterion("ac-3"),
         "check",
-        "The check of AC-3 uses a booking made today."
+        "The check of AC-3 uses a booking made today.",
+        "The booking of the approved check is in the past."
       ),
       change(
         "Where should the cancel button show?",
         %{"work_item" => true},
         "answer",
-        "The answer to question 1 was met another way.",
+        "The cancel button shows on My bookings.",
+        "The booking's page has no room for it.",
         ["q1"]
       ),
       change(
         "Does AC-1 need a change?",
         criterion("ac-1"),
         "already_met",
-        "AC-1 was already met."
+        "AC-1 was already met.",
+        "The product already does this."
       )
     ]
   end
@@ -404,7 +408,8 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
       assert has_element?(view, @note, "What Qory changed")
 
       for {line, n} <- Enum.with_index(changes(), 1) do
-        assert has_element?(view, "#{@note}-#{n}-link", line.reason)
+        assert has_element?(view, "#{@note}-#{n}-link", line.option)
+        refute has_element?(view, "#{@note}-#{n}", line.reason)
       end
 
       # AC-2 changed: a link to its row, which has the changed words, and no line of what a
@@ -433,7 +438,15 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
     test "a session's decision has them, and the criteria changed since a person's approval", %{
       scope: scope
     } do
-      record = change("How fast?", criterion("ac-2"), "criterion", "AC-2 said nothing of time.")
+      record =
+        change(
+          "How fast?",
+          criterion("ac-2"),
+          "criterion",
+          "AC-2 allows 2 seconds.",
+          "AC-2 said nothing of time."
+        )
+
       work_item = at_build!(scope, [record])
 
       [%{versions: versions}] =
@@ -444,7 +457,7 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
       assert %{linked: true, public_id: written} = Enum.find(versions, &(&1.number == 2))
 
       decision = Decision.read(scope, work_item)
-      said = "AC-2 said nothing of time. · AC-2"
+      said = "AC-2 allows 2 seconds. · AC-2"
       assert decision.notices == [%{kind: :qory_changed, text: said}]
       outputs = Map.new(decision.outputs, &{&1.type, &1})
 
@@ -466,7 +479,8 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
       refute has_element?(view, "#work-item-stage-gate-approve-go")
 
       for {line, n} <- Enum.with_index(changes(), 1) do
-        assert has_element?(view, "#{@note}-#{n}-link", line.reason)
+        assert has_element?(view, "#{@note}-#{n}-link", line.option)
+        refute has_element?(view, "#{@note}-#{n}", line.reason)
       end
     end
 
@@ -478,7 +492,7 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
       work_item = at_build!(scope, [%{hd(changes()) | changed: "reworded"}])
       {:ok, view, _html} = live(log_in_user(conn, sam), page(scope, work_item.number))
 
-      assert has_element?(view, "#{@note}-1-link", hd(changes()).reason)
+      assert has_element?(view, "#{@note}-1-link", hd(changes()).option)
       assert has_element?(view, "#{@note}-1-row", "AC-2")
     end
 
@@ -493,6 +507,7 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
             "Which store keeps the baskets?",
             %{"work_item" => true},
             nil,
+            "Redis",
             "The other services keep baskets in Redis."
           )
         ])
@@ -514,7 +529,8 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
           "Where should the cancel button show?",
           %{"work_item" => true},
           "answer",
-          "The button is on My bookings."
+          "The cancel button shows on My bookings.",
+          "The booking's page has no room for it."
         )
 
       work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
@@ -529,7 +545,7 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
 
       assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = work_item
       {:ok, view, _html} = live(log_in_user(conn, sam), page(scope, work_item.number))
-      assert has_element?(view, "#{@note}-1", early.reason)
+      assert has_element?(view, "#{@note}-1", early.option)
 
       {:ok, _at_build} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
 
@@ -544,7 +560,7 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
       {:ok, view, _html} = live(log_in_user(conn, sam), page(scope, work_item.number))
 
       refute has_element?(view, "#{@note}-1")
-      assert has_element?(view, "#{@note}-2-link", hd(changes()).reason)
+      assert has_element?(view, "#{@note}-2-link", hd(changes()).option)
     end
 
     test "leaves out a change made before the gate's last approval by a member", %{
@@ -573,7 +589,7 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
       {:ok, view, _html} = live(log_in_user(conn, sam), page(scope, work_item.number))
 
       refute has_element?(view, "#{@note}-1")
-      assert has_element?(view, "#{@note}-2-link", Enum.at(changes(), 1).reason)
+      assert has_element?(view, "#{@note}-2-link", Enum.at(changes(), 1).option)
     end
   end
 
@@ -759,9 +775,16 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
             "Which store keeps the baskets?",
             %{"work_item" => true},
             nil,
+            "Redis",
             "The other services keep baskets in Redis."
           ),
-          change("What should AC-2 say?", criterion("ac-2"), nil, "AC-2 stays as approved."),
+          change(
+            "What should AC-2 say?",
+            criterion("ac-2"),
+            nil,
+            "AC-2 stays as approved.",
+            "Nothing asks for another text."
+          ),
           Enum.at(changes(), 2)
         ])
 
@@ -779,7 +802,7 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
       newest = newest_criteria(work_item)
 
       {:ok, view, _html} = live(log_in_user(conn, sam), page(scope, work_item.number))
-      assert has_element?(view, "#{@note}-1-link", hd(changes()).reason)
+      assert has_element?(view, "#{@note}-1-link", hd(changes()).option)
       assert has_element?(view, "#work-item-stage-gate-approve-go", "Approve")
       {:ok, _at_verify} = Stages.approve(scope, work_item, nil, expect_stage: @build)
 
@@ -817,7 +840,13 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
 
       work_item =
         build_ran!(scope, [
-          change("What should AC-2 say?", criterion("ac-2"), nil, "AC-2 stays as approved.")
+          change(
+            "What should AC-2 say?",
+            criterion("ac-2"),
+            nil,
+            "AC-2 stays as approved.",
+            "Nothing asks for another text."
+          )
         ])
 
       newest = newest_criteria(work_item)
@@ -919,7 +948,7 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
       assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
 
       {:ok, view, _html} = live(log_in_user(conn, sam), page(scope, work_item.number))
-      assert has_element?(view, @note, hd(changes()).reason)
+      assert has_element?(view, @note, hd(changes()).option)
     end
 
     test "with a questions file that cannot be read: a step at a stage with a condition on an input is refused",
@@ -1128,7 +1157,13 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
     test "Approve does not record a run's version no record links", %{scope: scope} do
       work_item =
         at_build!(scope, [
-          change("What should AC-2 say?", criterion("ac-2"), nil, "AC-2 stays as approved.")
+          change(
+            "What should AC-2 say?",
+            criterion("ac-2"),
+            nil,
+            "AC-2 stays as approved.",
+            "Nothing asks for another text."
+          )
         ])
 
       newest = newest_criteria(work_item)
