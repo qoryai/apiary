@@ -259,8 +259,9 @@ defmodule Apiary.Organisations do
   remember_workspace/1 records the scope's workspace as the one its person last used in
   its organisation (`Apiary.Organisations.LastWorkspace`), which the organisation's page
   opens while they reach it (`resolve_scope/4`): one row per person and organisation,
-  changed only when the workspace differs. A scope without a person or a workspace records
-  nothing.
+  changed only when the workspace differs, or when another organisation's was used since,
+  so that the row changed last is of the organisation used last. A scope without a person
+  or a workspace records nothing.
   """
   @spec remember_workspace(Scope.t() | nil) :: :ok
   def remember_workspace(%Scope{
@@ -282,7 +283,14 @@ defmodule Apiary.Organisations do
       ],
       on_conflict:
         from(l in LastWorkspace,
-          where: l.workspace_id != ^workspace_id,
+          as: :last,
+          where:
+            l.workspace_id != ^workspace_id or
+              exists(
+                from(o in LastWorkspace,
+                  where: o.user_id == ^user_id and o.updated_at > parent_as(:last).updated_at
+                )
+              ),
           update: [set: [workspace_id: ^workspace_id, updated_at: ^now]]
         ),
       conflict_target: [:user_id, :organisation_id]
