@@ -26,6 +26,9 @@ defmodule ApiaryWeb.OauthController do
 
   @scopes ~w(openid email organisations)
   @grants ~w(authorization_code refresh_token)
+  # The page's path and query, as they were sent: they wait in the session's cookie, of at
+  # most 4 KB, while the person logs in.
+  @max_path 2_048
   @assertion_type "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 
   plug :json_errors when action != :authorize
@@ -67,7 +70,7 @@ defmodule ApiaryWeb.OauthController do
   def authorize(conn, params) do
     with :ok <- AttemptLimits.application_page(client(conn)),
          {:ok, application} <- application(params),
-         {:ok, request} <- request(params) do
+         {:ok, request} <- request(conn, params) do
       case Accounts.get_session(get_session(conn, :user_token) || "") do
         nil ->
           UserAuth.require_authenticated_user(conn, [])
@@ -134,7 +137,7 @@ defmodule ApiaryWeb.OauthController do
     end
   end
 
-  defp request(params) do
+  defp request(conn, params) do
     scopes = scopes(params["scope"])
 
     cond do
@@ -144,7 +147,8 @@ defmodule ApiaryWeb.OauthController do
       "openid" not in scopes ->
         {:error, "invalid_scope"}
 
-      not (text?(params["state"]) and text?(params["nonce"]) and challenge?(params)) ->
+      byte_size(current_path(conn)) > @max_path or
+          not (text?(params["state"]) and text?(params["nonce"]) and challenge?(params)) ->
         {:error, "invalid_request"}
 
       true ->
@@ -159,8 +163,7 @@ defmodule ApiaryWeb.OauthController do
 
   defp scopes(_none), do: []
 
-  # At most 512 printable ASCII characters: the address of the page, with both, waits in the
-  # session's cookie, of at most 4 KB, while the person logs in.
+  # At most 512 printable ASCII characters.
   defp text?(value), do: is_binary(value) and value =~ ~r/\A[\x20-\x7e]{1,512}\z/
 
   defp challenge?(params) do

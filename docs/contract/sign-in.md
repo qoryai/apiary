@@ -56,6 +56,8 @@ list, and reads it again when a token has a `kid` it does not know.
 | `state`, `nonce` | both required, 1 to 512 printable ASCII characters each |
 | `code_challenge`, `code_challenge_method` | required, with the method `S256` |
 
+The path and the query together are at most 2,048 bytes, encoded as they are sent.
+
 A person who is signed in to Qory Apiary goes straight back. Anyone else logs in first. They
 come to the return address with `code` and `state`.
 
@@ -66,7 +68,7 @@ sent nowhere. Every other mistake goes back to the return address with `state` a
 |---|---|
 | `unsupported_response_type` | `response_type` is not `code` |
 | `invalid_scope` | `scope` has no `openid` |
-| `invalid_request` | `state`, `nonce` or the code challenge is missing or not as above |
+| `invalid_request` | `state`, `nonce` or the code challenge is missing or not as above, or the address is too long |
 
 `prompt` and `max_age` are not supported and are ignored: with `prompt=none`, a person who is
 signed out sees the log-in page.

@@ -203,6 +203,29 @@ defmodule ApiaryWeb.OauthControllerTest do
       end
     end
 
+    test "waits in the session's cookie up to 2,048 bytes, as it was sent, and is refused above",
+         ctx do
+      path = fn state ->
+        # Each `%` takes three bytes.
+        nonce = String.duplicate("%", 450)
+        query = request(ctx.application, %{"state" => state, "nonce" => nonce})
+        "/oauth/authorize?" <> URI.encode_query(query)
+      end
+
+      state = String.duplicate("a", 2_048 - byte_size(path.("")))
+      longest = path.(state)
+      assert byte_size(longest) == 2_048
+
+      conn = get(ctx.conn, longest)
+      assert redirected_to(conn) == ~p"/users/log-in"
+      assert get_session(conn, :user_return_to) == longest
+
+      for conn <- [ctx.conn, log_in_user(ctx.conn, ctx.user)] do
+        assert {_address, %{"error" => "invalid_request"}} =
+                 conn |> get(path.(state <> "a")) |> sent_to()
+      end
+    end
+
     test "is limited per client", ctx do
       limit(:application_page_client)
       _first = get(ctx.conn, ~p"/oauth/authorize", request(ctx.application))
