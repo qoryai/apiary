@@ -151,12 +151,12 @@ defmodule ApiaryWeb.AdapterRedirectControllerTest do
       end
     end
 
-    test "an adapter whose keys the organisation enters: no message without a change, and words for keys",
+    test "an adapter whose keys the organisation enters: connected once the account is there, no message without a change, and words for keys",
          %{conn: conn, scope: scope} do
       made = Apiary.ConnectionSecretsFixtures.keys_adapter_fixture()
 
       for {opts, kind, message} <- [
-            {[outcome: :linked], :info, "Webshop is connected."},
+            {[outcome: :linked], :info, nil},
             {[outcome: :linked], :info, "Webshop is connected."},
             {[outcome: :cancelled], :info, nil},
             {[outcome: :refused, reason: :connection_held], :error,
@@ -170,6 +170,10 @@ defmodule ApiaryWeb.AdapterRedirectControllerTest do
           ] do
         {:ok, _url, {id, nonce} = session} = Adapters.connect(scope, made.adapter)
         token = return_token(made.pair.secret, id, nonce, opts)
+
+        # The adapter reported the account after the first return.
+        if message == "Webshop is connected.",
+          do: Connection |> Repo.get_by!(public_id: id) |> listing_grant()
 
         answered =
           conn |> ConnectSession.put(session) |> get(~p"/integrations/#{id}?return=#{token}")
