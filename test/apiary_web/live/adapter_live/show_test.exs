@@ -2024,6 +2024,16 @@ defmodule ApiaryWeb.AdapterLive.ShowTest do
       :ok
     end
 
+    defp end_account(made, connection) do
+      {:ok, _grant} =
+        Apiary.Adapters.Grants.end_grant(Apiary.SourcesFixtures.key_scope(made.access_key), %{
+          connection_id: connection.public_id,
+          grant_ref: "shop-1"
+        })
+
+      :ok
+    end
+
     test "says Connecting… until the account is reported, then shows it",
          %{conn: conn, scope: scope, webshop: made, connection: connected} do
       connection = connected.(:connected)
@@ -2109,6 +2119,38 @@ defmodule ApiaryWeb.AdapterLive.ShowTest do
       assert_patch(lv, path)
       assert words(lv, "#integration-status") == "Not installed."
       assert Repo.reload!(connection).ended_reason == :uninstalled
+    end
+
+    test "an open page whose account ends later says Connecting…, with Install", ctx do
+      connection = ctx.connection.(:connected)
+      {:ok, lv, _html} = live(ctx.conn, page(ctx.scope, ctx.webshop.adapter))
+      :ok = report_account(ctx.webshop, connection)
+
+      # The minute passes while the account is there.
+      send(lv.pid, :late)
+      assert has_element?(lv, "#integration-account")
+
+      earlier = DateTime.add(DateTime.utc_now(), -61, :second)
+      set(connection, connected_at: earlier, pass_nonce_used_at: earlier)
+      :ok = end_account(ctx.webshop, connection)
+
+      assert words(lv, "#integration-connecting") == "Connecting…"
+      assert has_element?(lv, "#integration-late button", "Install")
+    end
+
+    test "Install shows at once over a minute after the latest return, and not before", ctx do
+      connection = ctx.connection.(:connected)
+      path = page(ctx.scope, ctx.webshop.adapter)
+      earlier = DateTime.add(DateTime.utc_now(), -61, :second)
+
+      set(connection, connected_at: earlier)
+      {:ok, lv, _html} = live(ctx.conn, path)
+      refute has_element?(lv, "#integration-late")
+
+      # Another pass is out, so there is no return but the one that connected it.
+      set(connection, pass_nonce_used_at: nil)
+      {:ok, lv, _html} = live(ctx.conn, path)
+      assert has_element?(lv, "#integration-late button", "Install")
     end
 
     test "a member sees the account alone, also at the confirmation's path", ctx do

@@ -25,8 +25,8 @@ defmodule ApiaryWeb.AdapterLive.Show do
   #     one, and has no Install, reads not installed;
   #   * installed: who installed it and when, then its collections, the section's heading
   #     in the adapter's words. Until the adapter's first listing names the connection, a
-  #     line says the page waits for the integration to send them; a minute after the page
-  #     opened so, it says to install again if nothing appears, beside Install.
+  #     line says the page waits for the integration to send them; a minute after the
+  #     return, it says to install again if nothing appears, beside Install.
   #
   # An adapter that has no collections (`Apiary.Adapters.collections?/1`), such as one of a
   # connected application, has none of what follows about them. Once installed, the page
@@ -130,7 +130,8 @@ defmodule ApiaryWeb.AdapterLive.Show do
     SourceComponents
   }
 
-  # How long the page waits for the first listing before it says to install again.
+  # How long after the return the page waits for the first listing, or the account, before
+  # it says to install again.
   @late_after :timer.minutes(1)
 
   @impl true
@@ -238,18 +239,24 @@ defmodule ApiaryWeb.AdapterLive.Show do
 
   defp connected_account(_connection), do: nil
 
-  # Starts the minute the page waits for the first listing, or for the account, once, as
-  # the page opens in that state or comes to it; `timer` keeps the minute's timer.
-  defp wait(%{assigns: %{state: state, timer: nil}} = socket)
-       when state in [:waiting, :connecting] do
-    if connected?(socket) do
-      assign(socket, :timer, Process.send_after(self(), :late, @late_after))
-    else
-      socket
+  # While the page waits for the first listing, or for the account: late at once when the
+  # person came back from the adapter over a minute ago; else a minute's timer, which
+  # `timer` keeps until it fires.
+  defp wait(%{assigns: %{state: state}} = socket) when state in [:waiting, :connecting] do
+    cond do
+      over_a_minute?(socket.assigns.connection) -> assign(socket, :late, true)
+      socket.assigns.timer != nil or not connected?(socket) -> socket
+      true -> assign(socket, :timer, Process.send_after(self(), :late, @late_after))
     end
   end
 
-  defp wait(socket), do: socket
+  defp wait(socket), do: assign(socket, :late, false)
+
+  # The latest return, or, while another pass is out, the one that connected it.
+  defp over_a_minute?(%Connection{} = connection) do
+    since = connection.pass_nonce_used_at || connection.connected_at
+    DateTime.diff(DateTime.utc_now(), since, :millisecond) >= @late_after
+  end
 
   # The organisation's latest connection to the adapter, once connected, ended because
   # the adapter said the installation was gone.
@@ -556,7 +563,7 @@ defmodule ApiaryWeb.AdapterLive.Show do
 
   @impl true
   def handle_info(:late, socket) do
-    {:noreply, assign(socket, :late, socket.assigns.state in [:waiting, :connecting])}
+    {:noreply, assign(socket, timer: nil, late: socket.assigns.state in [:waiting, :connecting])}
   end
 
   def handle_info({:connection_changed, %{adapter_id: id}}, socket)
@@ -1165,7 +1172,7 @@ defmodule ApiaryWeb.AdapterLive.Show do
   attr :sending, :boolean, required: true
   attr :class, :any, default: nil
 
-  # The line to install again, a minute after the page opened while it waits.
+  # The line to install again, a minute after the return, while the page waits.
   defp install_again(assigns) do
     ~H"""
     <div

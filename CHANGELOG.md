@@ -2857,6 +2857,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - Organisation settings › Integrations names the integrations that serve workspaces
   through collections, in place of "An integration installed here".
 - Instance settings › Adapters says that adapters connect Qory Apiary to other systems.
+- The page of an integration that has sent nothing offers **Install** as you open it, if
+  you installed it over a minute ago. Before, the page had to be open for a minute.
 <!-- /feature -->
 - `DATABASE_URL` takes `channel_binding=require`, `prefer` or `disable`, as libpq does.
   Before, it had no effect.
