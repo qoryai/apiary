@@ -780,87 +780,57 @@ defmodule ApiaryWeb.Layouts do
       )
 
     ~H"""
-    <QoryUI.Frame.skip_link />
-
-    <div id="shell" class="min-h-dvh min-w-0 bg-base-100" phx-hook="NavDrawer">
-      <.top_bar
-        scope={@scope}
-        user={@user}
-        organisation={@organisation}
-        workspace={@workspace}
-        memberships={@memberships}
-        place={@place}
-        nav={@nav}
-        nav_entries={@nav_entries}
-        crumb={@crumb}
-        trail={@trail}
-        sidebar={@sidebar}
-        instance={@instance}
-        instance_path={@instance_path}
-        section={@section}
-        second={@second}
-        menus={@menus}
-      />
-
-      <div :if={@sidebar} class="drawer md:drawer-open">
-        <input
-          id="nav-drawer"
-          type="checkbox"
-          class="drawer-toggle"
-          phx-update="ignore"
-          tabindex="-1"
-          aria-hidden="true"
+    <QoryUI.Frame.shell width={@width}>
+      <:bar>
+        <.top_bar
+          scope={@scope}
+          user={@user}
+          organisation={@organisation}
+          workspace={@workspace}
+          memberships={@memberships}
+          place={@place}
+          nav={@nav}
+          nav_entries={@nav_entries}
+          crumb={@crumb}
+          trail={@trail}
+          sidebar={@sidebar}
+          instance={@instance}
+          instance_path={@instance_path}
+          section={@section}
+          second={@second}
+          menus={@menus}
         />
-
-        <div class="drawer-side z-50 md:top-12 md:z-20 md:h-[calc(100dvh-3rem)]">
-          <label for="nav-drawer" class="drawer-overlay" aria-hidden="true"></label>
-          <.sidebar
-            place={@level}
-            nav={@nav}
-            groups={@groups}
-            foot={@foot}
-            settings_page={@settings_page}
-            pins={@pins}
-            target={@target}
-            counts={@counts}
-            second={@second}
-            instance_path={@instance_path}
-            organisation={@organisation}
-            menus={@menus}
-            set_up={@set_up}
-            set_up_step={@set_up_step}
-          />
-        </div>
-
-        <div
-          id="shell-content"
-          class={[
-            "drawer-content flex min-h-[calc(100dvh-3rem)] min-w-0 flex-col",
-            @second && "q-has-second"
-          ]}
-          phx-mounted={JS.ignore_attributes(["inert"])}
-        >
-          <.second_column :if={@second} second={@second} counts={@counts} />
-          <QoryUI.Page.content width={@width}>
-            <%!-- The notices sit above the page's title, which takes the focus on a live
-               navigation: the script describes the title by them (`#shell-notices`), so
-               a screen reader reads them. No box of its own: the page's grid is theirs. --%>
-            <div :if={@show_notices} id="shell-notices" class="contents">
-              <.notices scope={@scope} organisation={@organisation} counts={@counts} />
-            </div>
-            {render_slot(@inner_block)}
-          </QoryUI.Page.content>
-        </div>
+      </:bar>
+      <:side :if={@sidebar}>
+        <.sidebar
+          place={@level}
+          nav={@nav}
+          groups={@groups}
+          foot={@foot}
+          settings_page={@settings_page}
+          pins={@pins}
+          target={@target}
+          counts={@counts}
+          second={@second}
+          instance_path={@instance_path}
+          organisation={@organisation}
+          menus={@menus}
+          set_up={@set_up}
+          set_up_step={@set_up_step}
+        />
+      </:side>
+      <:column :if={@second}><.second_column second={@second} counts={@counts} /></:column>
+      <%!-- The notices sit above the page's title, which takes the focus on a live
+           navigation: the script describes the title by them (`#shell-notices`), so
+           a screen reader reads them. No box of its own: the page's grid is theirs. --%>
+      <div :if={@sidebar && @show_notices} id="shell-notices" class="contents">
+        <.notices scope={@scope} organisation={@organisation} counts={@counts} />
       </div>
-
-      <div :if={!@sidebar} id="shell-content" class="flex min-w-0 flex-col">
-        <QoryUI.Page.content width={@width}>{render_slot(@inner_block)}</QoryUI.Page.content>
-      </div>
-
+      {render_slot(@inner_block)}
       <%!-- The palette asks the sidebar's level: on a person's own page or an Instance
            page shown with a workspace's sidebar, that workspace, as the frame shows. --%>
-      <.palette :if={@organisation} scope={@scope} place={@level} />
-    </div>
+      <:overlay :if={@organisation}><.palette scope={@scope} place={@level} /></:overlay>
+    </QoryUI.Frame.shell>
 
     <%!-- One announcer for the copies of a page's many rows, which have none of their own. --%>
     <p id="copy-announcer" class="sr-only" role="status" phx-update="ignore"></p>
@@ -1043,32 +1013,15 @@ defmodule ApiaryWeb.Layouts do
 
     ~H"""
     <QoryUI.Frame.top_bar
+      drawer={@sidebar}
       crumbs={@crumbs}
       page_base={
         @menus && @menus.workspace && (@menus.organisation_menu? || @menus.workspace_menu?) &&
           ~p"/#{@organisation}/#{@menus.workspace}"
       }
     >
-      <:start>
-        <button
-          :if={@sidebar}
-          id="nav-drawer-open"
-          type="button"
-          data-drawer-open
-          class="btn btn-ghost btn-square btn-sm md:hidden"
-          aria-label={gettext("Open menu")}
-          aria-controls="sidebar"
-          aria-expanded="false"
-          phx-mounted={JS.ignore_attributes(["aria-expanded"])}
-        >
-          <.icon name="hero-bars-3" class="size-5" />
-        </button>
-        <.brand_menu
-          :if={!@sidebar}
-          version={version()}
-          direction="down"
-          instance_path={@instance_path}
-        />
+      <:start :if={!@sidebar}>
+        <.brand_menu version={version()} direction="down" instance_path={@instance_path} />
       </:start>
       <:menu :if={@menus && @menus.organisation_menu?}>
         <.organisation_menu
@@ -1723,32 +1676,46 @@ defmodule ApiaryWeb.Layouts do
   attr :set_up_step, :atom, default: nil
 
   defp sidebar(assigns) do
-    assigns = assign(assigns, :version, version())
+    %{nav: nav, counts: counts, settings_page: settings_page, second: second} = assigns
+    # On a pinned target's page its pin is the current entry.
+    pinned? = Enum.any?(assigns.pins, &(&1.id == assigns.target))
+
+    menu =
+      for {section, heading, items} <- assigns.groups do
+        %{
+          key: section,
+          heading: heading,
+          # The first group has no heading.
+          label: if(section == :home and is_nil(heading), do: gettext("Main")),
+          items:
+            for {entry, path, carried} <- items do
+              menu_entry(entry, path, counts, nav == entry.key and not pinned?, carried)
+            end
+        }
+      end
+
+    # The level's settings are current on every page of them; where their sections are the
+    # second column, the page is the column's entry and this its parent.
+    settings_current =
+      settings_page and if(second != nil and second.kind == :settings, do: :parent, else: true)
+
+    foot =
+      for {entry, path} <- List.wrap(assigns.foot),
+          do: menu_entry(entry, path, counts, settings_current)
+
+    assigns = assign(assigns, version: version(), menu: menu, foot: foot)
 
     ~H"""
-    <aside
-      id="sidebar"
-      aria-label={sidebar_label(@place)}
-      class="q-sidebar"
-      phx-mounted={JS.ignore_attributes(["role", "aria-modal"])}
+    <QoryUI.Frame.side_menu
+      label={sidebar_label(@place)}
+      groups={@menu}
+      foot={@foot}
+      shortcut="["
     >
-      <div class="q-drawer-head">
-        <.drawer_place
-          :if={@menus && (@menus.organisation_menu? or @menus.workspace_menu?)}
-          organisation={@organisation}
-          menus={@menus}
-        />
-        <button
-          type="button"
-          data-drawer-close
-          class="btn btn-ghost btn-square"
-          aria-label={gettext("Close menu")}
-        >
-          <.icon name="hero-x-mark" class="size-5" />
-        </button>
-      </div>
-
-      <div class="q-sidebar-body">
+      <:head :if={@menus && (@menus.organisation_menu? or @menus.workspace_menu?)}>
+        <.drawer_place organisation={@organisation} menus={@menus} />
+      </:head>
+      <:above>
         <%!-- On a workspace's page, the way up to its organisation's overview. --%>
         <.link
           :if={@place == :workspace and @organisation != nil}
@@ -1763,24 +1730,8 @@ defmodule ApiaryWeb.Layouts do
         </.link>
 
         <.set_up_group :if={@set_up} set_up={@set_up} current={@set_up_step} />
-
-        <nav
-          :for={{section, heading, items} <- @groups}
-          class="q-nav-group"
-          aria-label={group_name(section, heading, items)}
-          id={"nav-group-#{section}"}
-        >
-          <p :if={heading} class="q-nav-heading" aria-hidden="true">{heading}</p>
-          <.nav_item
-            :for={{entry, path, carried} <- items}
-            entry={entry}
-            path={path}
-            carried={carried}
-            current={@nav == entry.key and not Enum.any?(@pins, &(&1.id == @target))}
-            counts={@counts}
-          />
-        </nav>
-
+      </:above>
+      <:below>
         <nav
           :if={@pins != []}
           id="nav-group-pinned"
@@ -1794,7 +1745,8 @@ defmodule ApiaryWeb.Layouts do
             navigate={pin.href}
             aria-current={pin.id == @target && "page"}
             class="q-nav-item"
-            title={ApiaryWeb.TargetComponents.target_label(pin.system, pin.path, true)}
+            title={pin.title}
+            data-title={pin.title}
             phx-mounted={JS.ignore_attributes(["title"])}
           >
             <.icon name="hero-folder" class="q-nav-icon size-[18px]" />
@@ -1805,42 +1757,15 @@ defmodule ApiaryWeb.Layouts do
             </span>
           </.link>
         </nav>
-      </div>
-
-      <div class="q-sidebar-foot">
-        <%!-- The level's settings are current on every page of them; where their sections
-             are the second column, the page is the column's entry and this its parent. --%>
-        <.nav_item
-          :if={@foot}
-          entry={elem(@foot, 0)}
-          path={elem(@foot, 1)}
-          current={@settings_page}
-          parent={@second != nil and @second.kind == :settings}
-          counts={@counts}
-        />
-        <div id="brand-foot" class="q-brand-row">
-          <.brand_menu version={@version} direction="up" instance_path={@instance_path} />
-          <button
-            id="sidebar-collapse"
-            type="button"
-            class="q-collapse tooltip tooltip-right"
-            data-sidebar-collapse
-            data-tip={gettext("Collapse sidebar")}
-            data-label={gettext("Collapse sidebar")}
-            data-label-folded={gettext("Expand sidebar")}
-            aria-label={gettext("Collapse sidebar")}
-            aria-keyshortcuts="["
-            phx-mounted={JS.ignore_attributes(["aria-label", "data-tip"])}
-          >
-            <.icon name="hero-chevron-double-left-micro" class="q-collapse-icon size-4" />
-          </button>
-        </div>
-        <%!-- Beside a name an instance admin set; folded, the menu says it instead. --%>
-        <p :if={Apiary.ProductName.powered_by?()} id="powered-by" class="q-brand-powered">
-          {gettext("Powered by Qory Apiary")}
-        </p>
-      </div>
-    </aside>
+      </:below>
+      <:brand>
+        <.brand_menu version={@version} direction="up" instance_path={@instance_path} />
+      </:brand>
+      <%!-- Beside a name an instance admin set; folded, the menu says it instead. --%>
+      <:under :if={Apiary.ProductName.powered_by?()}>
+        <p id="powered-by" class="q-brand-powered">{gettext("Powered by Qory Apiary")}</p>
+      </:under>
+    </QoryUI.Frame.side_menu>
     """
   end
 
@@ -1955,61 +1880,32 @@ defmodule ApiaryWeb.Layouts do
 
   defp second_count(_counts, _entry), do: nil
 
-  attr :entry, :any, required: true
-  attr :path, :string, required: true
-  attr :current, :boolean, required: true
+  # An entry as the package's menu takes it. `carried` is its name where it carries a
+  # narrowing, its tooltip and accessible name.
+  defp menu_entry(entry, path, counts, current, carried \\ nil) do
+    %{
+      key: entry.key,
+      label: entry.label,
+      icon: entry.icon,
+      navigate: path,
+      current: current,
+      title: carried,
+      end: entry_end(entry, counts)
+    }
+  end
 
-  attr :parent, :boolean,
-    default: false,
-    doc:
-      "current as the page's parent, not the page itself: `aria-current=\"true\"`, drawn lighter in the drawer"
+  # What stands at an entry's end: the runs alive now, the policy's mode, or its count.
+  defp entry_end(%Entry{key: :runs}, %{alive: n}) when is_integer(n) and n > 0,
+    do: %{text: Format.number(n), title: alive_title(n), dot: true, id: "nav-runs-alive"}
 
-  attr :counts, :any, required: true
+  defp entry_end(%Entry{key: :policy}, counts) do
+    if mode = policy_mode(counts),
+      do: %{text: mode, title: policy_mode_title(counts), id: "nav-policy-mode"}
+  end
 
-  attr :carried, :string,
-    default: nil,
-    doc: "the entry's name where it carries a narrowing, its tooltip and accessible name"
-
-  defp nav_item(assigns) do
-    ~H"""
-    <.link
-      id={"nav-#{@entry.key}"}
-      navigate={@path}
-      aria-current={@current && if(@parent, do: "true", else: "page")}
-      aria-label={@carried}
-      title={@carried}
-      data-title={@carried}
-      class={["q-nav-item", @current && @parent && "q-nav-parent"]}
-      phx-mounted={JS.ignore_attributes(["title"])}
-    >
-      <.icon name={@entry.icon} class="q-nav-icon size-[18px]" />
-      <span class="q-nav-text">{@entry.label}</span>
-      <span
-        :if={@entry.key == :runs && alive_count(@counts) > 0}
-        id="nav-runs-alive"
-        class="q-nav-count text-info-soft-content"
-        title={alive_title(alive_count(@counts))}
-      >
-        <span class="q-dot q-ripple !size-1.5" aria-hidden="true"></span>
-        {Format.number(alive_count(@counts))}
-      </span>
-      <span
-        :if={@entry.key == :policy && policy_mode(@counts)}
-        id="nav-policy-mode"
-        class="q-nav-count"
-        title={policy_mode_title(@counts)}
-      >
-        {policy_mode(@counts)}
-      </span>
-      <span
-        :if={count = nav_count(@counts, @entry)}
-        class="q-nav-count"
-        title={nav_count_title(@entry, count)}
-      >
-        {Format.number(count)}
-      </span>
-    </.link>
-    """
+  defp entry_end(entry, counts) do
+    if count = nav_count(counts, entry),
+      do: %{text: Format.number(count), title: nav_count_title(entry, count)}
   end
 
   @doc """
@@ -2084,14 +1980,13 @@ defmodule ApiaryWeb.Layouts do
   defp sidebar_label(:organisation), do: gettext("Organisation")
   defp sidebar_label(_person), do: gettext("Your account")
 
-  # The pinned targets, each with the path of its page.
+  # The pinned targets, each with the path of its page and its whole name.
   defp pins(%{pins: pins}, organisation, workspace) when is_list(pins) do
     for pin <- Enum.take(pins, @pins) do
-      Map.put(
-        pin,
-        :href,
-        ApiaryWeb.TargetComponents.target_path(organisation, workspace, pin, [])
-      )
+      Map.merge(pin, %{
+        href: ApiaryWeb.TargetComponents.target_path(organisation, workspace, pin, []),
+        title: ApiaryWeb.TargetComponents.target_label(pin.system, pin.path, true)
+      })
     end
   end
 
@@ -2149,13 +2044,6 @@ defmodule ApiaryWeb.Layouts do
     do: {entry, carried_path(path, carry), carried_label(key, narrowed_name(carry))}
 
   defp carried(entry, path, _carry), do: {entry, path, nil}
-
-  # A group's navigation is named by its heading; the first group, which has none, is
-  # Main, and any other group without a heading takes its first entry's name, so no two
-  # navigations of the sidebar share a name.
-  defp group_name(_section, heading, _items) when is_binary(heading), do: heading
-  defp group_name(:home, nil, _items), do: gettext("Main")
-  defp group_name(_section, nil, [{entry, _path, _label} | _]), do: entry.label
 
   # Settings at the sidebar's foot: the scope's.
   defp foot(scope, place, entries) do
@@ -2320,9 +2208,6 @@ defmodule ApiaryWeb.Layouts do
         length(modes),
         number: Format.number(length(modes))
       )
-
-  defp alive_count(%{alive: n}) when is_integer(n), do: n
-  defp alive_count(_counts), do: 0
 
   defp alive_title(n),
     do:

@@ -8599,11 +8599,6 @@ msgstr ""
 msgid "Close"
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Close menu"
-msgstr ""
-
 #: lib/apiary_web/components/backlog_components.ex
 #, elixir-autogen, elixir-format
 msgid "Close the %{item}"
@@ -8695,11 +8690,6 @@ msgstr ""
 #: lib/apiary_web/components/transcript_components.ex
 #, elixir-autogen, elixir-format
 msgid "Collapse all"
-msgstr ""
-
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Collapse sidebar"
 msgstr ""
 
 #: lib/apiary_web/live/adapter_live/access_key.ex
@@ -10816,11 +10806,6 @@ msgstr ""
 #: lib/apiary_web/components/transcript_components.ex
 #, elixir-autogen, elixir-format
 msgid "Expand all"
-msgstr ""
-
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Expand sidebar"
 msgstr ""
 
 #: lib/apiary_web/components/artifact_components.ex
@@ -17046,11 +17031,6 @@ msgstr ""
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "Open it"
-msgstr ""
-
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Open menu"
 msgstr ""
 
 #: lib/apiary_web/components/backlog_components.ex
