@@ -7,7 +7,8 @@ defmodule Apiary.Adapters.Connection do
   #
   # `state` is where it stands: `:pending` from the start, `:connected` since
   # `connected_at`, once the person who started it came back with a return that says it
-  # is linked, `:ended` from either, for `ended_reason`, which is final: `:replaced` when
+  # is linked, `:ended` from either, for `ended_reason`, which is final: `:uninstalled` when
+  # a person uninstalled the integration (`Apiary.Adapters.uninstall/2`), `:replaced` when
   # a press of Install ended it and made a new connection in its place, while it was
   # pending and its next pass would have expired more than
   # `Apiary.Adapters.ConnectPass.validity/0` seconds ahead
@@ -52,7 +53,11 @@ defmodule Apiary.Adapters.Connection do
 
   @typedoc "Why a connection ended."
   @type ended_reason ::
-          :adapter_reported | :organisation_deleted | :integration_deleted | :replaced
+          :adapter_reported
+          | :organisation_deleted
+          | :integration_deleted
+          | :replaced
+          | :uninstalled
 
   @prefix "ac"
 

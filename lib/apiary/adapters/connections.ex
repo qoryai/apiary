@@ -27,6 +27,7 @@ defmodule Apiary.Adapters.Connections do
   # organisation (`Apiary.Accounts.Scope.for_connection/2`).
   #
   # A connection ends for good: when the adapter says it is gone (`end_connection/2`),
+  # when a person uninstalls the integration (`uninstall/2`, `Apiary.Adapters.uninstall/2`),
   # when a press of Install replaces it (`start/3`), while pending when its next pass
   # would expire too far ahead,
   # when the adapter is deleted (`end_for_adapter/2`, `Apiary.Adapters.delete_adapter/2`),
