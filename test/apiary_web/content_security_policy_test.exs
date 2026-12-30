@@ -441,6 +441,9 @@ defmodule ApiaryWeb.ContentSecurityPolicyTest do
   defp query("/:org/:workspace/settings/choose", p),
     do: "?" <> URI.encode_query(step: "sources", grant: p.grant_id)
 
+  # The sign-in that a connected application asks for.
+  defp query("/oauth/authorize", p), do: "?" <> URI.encode_query(p.sign_in_request)
+
   defp query(path, _p), do: Map.get(@query, path, "")
 
   # A parameter's values: most mean one thing wherever they are; `:id`, `:token`,
@@ -607,6 +610,9 @@ defmodule ApiaryWeb.ContentSecurityPolicyTest do
 
     {stories, component_stories} = stories()
 
+    # Instance settings › Applications: a connected application.
+    application = Apiary.ConnectedApplicationsFixtures.application_fixture()
+
     base = %{
       org: scope.organisation.slug,
       workspace: scope.workspace.slug,
@@ -619,8 +625,17 @@ defmodule ApiaryWeb.ContentSecurityPolicyTest do
       instance: "i_1",
       # Instance settings › Workspace types: the software type's stages.
       workspace_type: "qory.software",
-      # Instance settings › Applications: a connected application's page.
-      application_id: Apiary.ConnectedApplicationsFixtures.application_fixture().id,
+      application_id: application.id,
+      sign_in_request: %{
+        client_id: application.address,
+        redirect_uri: application.return_address,
+        response_type: "code",
+        scope: "openid",
+        state: "a state",
+        nonce: "a nonce",
+        code_challenge: Apiary.ConnectedApplicationsFixtures.sign_in_request().code_challenge,
+        code_challenge_method: "S256"
+      },
       key_id: key.key_id,
       code_id: code.id,
       run_id: run.public_id,
