@@ -1324,7 +1324,9 @@ defmodule Apiary.Stages do
   # machine type and its harness are those of that version. Where the version's stage does
   # not run its workflow any more, the run ends and the stage starts again; where the
   # version has no such stage, the run ends and the work item waits for a person to move
-  # it. `:ok`.
+  # it. A run of a process that starts besides at take in changes nothing for the stage: it
+  # moves to the version, or ends where it cannot run there (`renew_process_run/2`). A
+  # start run stays on the version it was queued on (`unplaced/2`). `:ok`.
   @doc false
   @spec renew_run(Ecto.UUID.t()) :: :ok
   def renew_run(id) when is_binary(id) do
@@ -1358,8 +1360,13 @@ defmodule Apiary.Stages do
     :ok
   end
 
-  # Every waiting run of the row on a past or dropped version, one for each target the
-  # stage runs in, is renewed in one pass (`renew_waiting/2`).
+  # The waiting runs of the row on a past or dropped version are renewed: each run of a
+  # process that starts besides at take in alone (`renew_process_run/2`), also one queued
+  # at a stage that the work item left (`Dispatches.requeue_for_image/1`), and the runs of
+  # the row's stage, one for each target the stage runs in, in one pass
+  # (`renew_waiting/2`). In no stage, only a start run waits, which is not renewed.
+  defp renew_row(%WorkItem{stage_id: nil}), do: :ok
+
   defp renew_row(work_item) do
     runs =
       Repo.all(
@@ -1367,22 +1374,43 @@ defmodule Apiary.Stages do
           join: v in Processes.Version,
           on: v.id == r.process_version_id,
           where: r.work_item_id == ^work_item.id and r.take_in == ^work_item.take_in,
-          where: r.state == :waiting and r.stage_id == ^work_item.stage_id,
+          where: r.state == :waiting and not is_nil(r.stage_id),
+          where: r.stage_id == ^work_item.stage_id or not is_nil(r.list_entry_id),
           where: ^row_runs(work_item),
           where: v.status in [:past, :dropped],
           order_by: [desc: r.attempt],
           lock: fragment("FOR UPDATE OF ?", r)
       )
 
-    if runs == [], do: :ok, else: renew_waiting(work_item, runs)
+    {process_runs, stage_runs} = Enum.split_with(runs, & &1.list_entry_id)
+    Enum.each(process_runs, &(:ok = renew_process_run(work_item, &1)))
+    if stage_runs == [], do: :ok, else: renew_waiting(work_item, stage_runs)
   end
 
-  # The work item is placed at its runs' place only while its stage runs them: a run
-  # that waits beside a stage that waits for a person, such as the continuation of a
-  # paused run, moves only itself, and where the version does not run its workflow it is
-  # superseded, with the stage left as it is. While the stage runs, a run whose workflow
-  # the version does not run supersedes them all, and the stage starts again once
-  # (`restart/4`), which queues each target's run again.
+  # `run`, a run of a process that starts besides at take in, takes from the version what
+  # its queue took from the version before (`entry_fields/2`), and the stage stays as it
+  # is. The run ends where the version has no such process, no workflow for it, or not the
+  # stage of the work item or the one the run was queued at, as no session of such a run
+  # starts there (`session_stage/3`, `claimed_entries/4`). Its event stays open.
+  defp renew_process_run(work_item, %DispatchRun{list_entry_id: id} = run) do
+    with {:ok, version, _stage} <- placed(work_item),
+         %{} <- Processes.run_stage(version, run.stage_id),
+         entries = Processes.start_entries(version) || [],
+         %{} = entry <- Enum.find(entries, &(&1["id"] == id)),
+         %{} = entry <-
+           if(entry["workflow"], do: entry, else: merge_entry(entry, conflict_entry(entries))) do
+      Dispatches.renew_stage(run, entry_fields(version, entry))
+    else
+      _none -> Dispatches.supersede(run)
+    end
+  end
+
+  # `runs` are runs of the stage. The work item is placed at their place only while its
+  # stage runs them: a run that waits beside a stage that waits for a person, such as the
+  # continuation of a paused run, moves only itself, and where the version does not run
+  # its workflow it is superseded, with the stage left as it is. While the stage runs, a
+  # run whose workflow the version does not run supersedes them all, and the stage starts
+  # again once (`restart/4`), which queues each target's run again.
   defp renew_waiting(work_item, runs) do
     running? = work_item.stage_state == :running
     placed = for run <- runs, do: {run, renew_place(work_item, run)}
@@ -8682,17 +8710,15 @@ defmodule Apiary.Stages do
   defp queue_entry!(work_item, version, stage_id, entry, opts \\ []) do
     {trigger, started_by} = opts[:cause] || {nil, nil}
 
-    stage = %{
-      process_version_id: version.id,
-      stage_id: stage_id,
-      round: max(work_item.stage_round || 1, 1),
-      list_entry_id: entry["id"],
-      named_change_request_id: opts[:named],
-      trigger: trigger,
-      started_by: started_by,
-      workflow: entry["workflow"],
-      machine_type: MachineTypes.run_key(entry["machine"], version.document["machine"])
-    }
+    stage =
+      Map.merge(entry_fields(version, entry), %{
+        stage_id: stage_id,
+        round: max(work_item.stage_round || 1, 1),
+        list_entry_id: entry["id"],
+        named_change_request_id: opts[:named],
+        trigger: trigger,
+        started_by: started_by
+      })
 
     stage =
       if Keyword.has_key?(opts, :target),
@@ -8705,13 +8731,21 @@ defmodule Apiary.Stages do
     run
   end
 
+  # What a run of the process `entry` has of `version`, at its queue (`queue_entry!/5`) and
+  # when it moves to that version (`renew_process_run/2`).
+  defp entry_fields(version, entry) do
+    %{
+      process_version_id: version.id,
+      workflow: entry["workflow"],
+      machine_type: MachineTypes.run_key(entry["machine"], version.document["machine"])
+    }
+  end
+
   # A process with no workflow runs as itself, with the workflow of the entry for a
   # conflict with the base, so that qory takes its documents: its run merges the base and
   # runs no session of it.
-  defp list_run_entry(work_item, {:merge, entry}) do
-    with %{"workflow" => name} <- list_run_entry(work_item, []),
-         do: Map.put(entry, "workflow", name)
-  end
+  defp list_run_entry(work_item, {:merge, entry}),
+    do: merge_entry(entry, list_run_entry(work_item, []))
 
   defp list_run_entry(work_item, ids) do
     entries =
@@ -8721,6 +8755,11 @@ defmodule Apiary.Stages do
       do: Enum.find(entries, &(&1["when"] == %{"event" => "change.conflicted"})),
       else: Enum.find(entries, &(&1["id"] in ids))
   end
+
+  # `entry`, a process with no workflow, with the workflow of `conflict`, the entry for a
+  # conflict with the base; nil where there is none.
+  defp merge_entry(_entry, nil), do: nil
+  defp merge_entry(entry, %{"workflow" => name}), do: Map.put(entry, "workflow", name)
 
   # close_escalation/2 resolves the open escalation of `work_item`, which the caller holds
   # under its lock in its transaction, as a close by the person, with no note, and records

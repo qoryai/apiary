@@ -51,6 +51,9 @@ defmodule Apiary.ProcessesEndToEndTest do
   #   9. Resolve conflicts ends `changes-requested` with a `go_back` point: its `then` moves
   #      the work item back to Build, never forward, and Build's runs read that verdict
   #      until Build's gate passes.
+  #  10. A new version of the file is saved while a run of Fix failed checks waits: the run
+  #      waits on in the new version, and the stage goes on as it was. It ends where the
+  #      new version has no Fix failed checks, or not the stage of the work item.
   #
   # The harness walk is not under test: each run's walk is written resolved, as its job
   # writes it after reading the target's harness file (`@walk`). The type `pull-request`
@@ -1229,6 +1232,233 @@ defmodule Apiary.ProcessesEndToEndTest do
       validator = JSV.build!(%{"$ref" => schema}, resolver: {Resolver, roots}, formats: true)
       assert {:ok, _documents} = JSV.validate(documents, validator)
     end
+  end
+
+  describe "10. a new version of the file while a run of Fix failed checks waits" do
+    test "keeps the run, and Verify's run that works steps the stage", ctx do
+      ctx = ctx |> Map.put(:stop, :running) |> at_verify!()
+      verify = claim!(ctx, @verify_walk)
+      assert %{"workflow" => "verify-implementation"} = next!(ctx, verify, merge("merged"))
+      event!(ctx, "change.checks_failed", "open")
+      checks = waiting(ctx)
+      assert %DispatchRun{list_entry_id: @checks, stage_id: @verify, trigger: :event} = checks
+
+      version = save!(ctx, &renamed/1)
+
+      assert for(run <- runs(ctx.work_item), do: {run.workflow, run.state}) == [
+               {"implement-plan", :ended},
+               {"verify-implementation", :handed_over},
+               {"fix-failed-checks", :waiting}
+             ]
+
+      assert_moved!(checks, version)
+
+      verdict!(ctx, verify, %{"verdict" => "passed"})
+      assert next!(ctx, verify, ended(1)) == %{"next" => "end"}
+      end_run!(ctx, verify)
+      assert_place(reload(ctx.work_item), @verify, :at_gate, 1)
+      assert claim!(ctx, @walk).dispatch_run_id == checks.id
+    end
+
+    test "with no Fix failed checks ends the run alone", ctx do
+      ctx = ctx |> Map.put(:stop, :running) |> at_verify!()
+      verify = claim!(ctx, @verify_walk)
+      assert %{"workflow" => "verify-implementation"} = next!(ctx, verify, merge("merged"))
+      event!(ctx, "change.checks_failed", "open")
+      checks = waiting(ctx)
+
+      save!(ctx, fn document ->
+        update_in(document["processes"], &Enum.reject(&1, fn p -> p["id"] == @checks end))
+      end)
+
+      assert %DispatchRun{state: :ended, end_cause: :superseded} = Repo.reload!(checks)
+      assert waiting_runs(ctx) == []
+      assert_place(reload(ctx.work_item), @verify, :running, 1)
+
+      verdict!(ctx, verify, %{"verdict" => "passed"})
+      assert next!(ctx, verify, ended(1)) == %{"next" => "end"}
+      end_run!(ctx, verify)
+      assert_place(reload(ctx.work_item), @verify, :at_gate, 1)
+    end
+
+    test "keeps the run beside a gate", ctx do
+      ctx = at_verify!(ctx)
+      event!(ctx, "change.checks_failed", "open")
+      checks = waiting(ctx)
+
+      # Update from base has no workflow: its run has the one of Resolve conflicts.
+      event!(ctx, "change.out_of_date", "open")
+      update = waiting(ctx)
+      assert %DispatchRun{list_entry_id: @update, workflow: "resolve-conflicts"} = update
+      stage_runs = stage_runs(ctx.work_item, @verify)
+
+      version = save!(ctx, &renamed/1)
+      for run <- [checks, update], do: assert_moved!(run, version)
+      assert stage_runs(ctx.work_item, @verify) == stage_runs
+      assert_place(reload(ctx.work_item), @verify, :at_gate, 1)
+
+      run = claim!(ctx, @walk)
+      assert run.dispatch_run_id == checks.id
+      assert %{"workflow" => "fix-failed-checks"} = first_session!(ctx, run)
+      verdict!(ctx, run, %{"verdict" => "passed"})
+      assert next!(ctx, run, ended(1)) == %{"next" => "end"}
+      end_run!(ctx, run)
+      assert_place(reload(ctx.work_item), @verify, :at_gate, 1)
+    end
+
+    test "without the stage ends the run alone, and the checks start one after the next stage's run",
+         ctx do
+      ctx = at_verify!(ctx)
+      event!(ctx, "change.checks_failed", "open")
+      checks = waiting(ctx)
+
+      save!(ctx, &without_verify/1)
+
+      assert %DispatchRun{state: :ended, end_cause: :superseded} = Repo.reload!(checks)
+      assert waiting_runs(ctx) == []
+      assert_place(reload(ctx.work_item), @verify, :at_gate, 1)
+
+      work_item = reload(ctx.work_item)
+      {:ok, _moved} = Stages.move(ctx.scope, work_item, @build, nil, expect_stage: @verify)
+      pass!(ctx)
+      assert %DispatchRun{list_entry_id: @checks} = waiting(ctx)
+    end
+
+    test "keeps the run beside Verify's that waits, which starts again only with another workflow",
+         ctx do
+      ctx = ctx |> Map.put(:stop, :running) |> at_verify!()
+      verify = waiting(ctx)
+      event!(ctx, "change.checks_failed", "open")
+      checks = waiting(ctx)
+
+      version = save!(ctx, &renamed/1)
+      assert_moved!(verify, version)
+      assert_moved!(checks, version)
+      assert length(waiting_runs(ctx)) == 2
+
+      version =
+        save!(ctx, fn document ->
+          update_in(
+            document,
+            ["processes", at_id(@deliver), "stages", at_id(@verify), "sequence"],
+            fn
+              [entry] -> [%{entry | "workflow" => "verify-the-change"}]
+            end
+          )
+        end)
+
+      assert %DispatchRun{state: :ended, end_cause: :superseded} = Repo.reload!(verify)
+      assert_moved!(checks, version)
+
+      assert [%DispatchRun{workflow: "verify-the-change", list_entry_id: nil}] =
+               waiting_runs(ctx) |> Enum.reject(&(&1.id == checks.id))
+
+      assert_place(reload(ctx.work_item), @verify, :running, 1)
+    end
+
+    test "gives the run the version's machine type and workflow, at the save and at a claim",
+         ctx do
+      large = Apiary.MachineTypesFixtures.machine_type_fixture(key: "large")
+      ctx = at_verify!(ctx)
+      event!(ctx, "change.checks_failed", "open")
+      checks = waiting(ctx)
+      assert %DispatchRun{machine_type_was_default: true} = checks
+
+      version =
+        save!(ctx, fn document ->
+          document
+          |> put_in(["processes", at_id(@checks), "machine"], "large")
+          |> put_in(
+            ["processes", at_id(@checks), "stages", Access.at(0), "sequence"],
+            [%{"workflow" => "repair-checks"}]
+          )
+        end)
+
+      new = %{machine_type: "large", workflow: "repair-checks"}
+      assert_moved!(checks, version, new)
+
+      # As a run that the save passed over: the claim renews it.
+      old = Map.take(checks, [:process_version_id, :machine_type, :machine_spec, :workflow])
+      Repo.update_all(from(r in DispatchRun, where: r.id == ^checks.id), set: Map.to_list(old))
+      no_claim!(ctx)
+      assert_moved!(checks, version, new)
+
+      # The test's pool takes the default type alone.
+      Apiary.MachineTypesFixtures.make_default!(large)
+
+      run = claim!(ctx, Keyword.put(@walk, :workflow_levels, %{"repair-checks" => :write}))
+      assert run.dispatch_run_id == checks.id
+      assert %{"process" => %{"id" => @checks}, "workflow" => "repair-checks"} = documents(run)
+    end
+
+    test "keeps the run queued at a stage that the work item left, and a claim takes it", ctx do
+      {ctx, again} = left_stage!(ctx)
+      version = save!(ctx, &renamed/1)
+      assert_moved!(again, version)
+
+      # Build's run goes first, and asks a person.
+      escalate!(ctx, claim!(ctx, @walk))
+      assert claim!(ctx, @walk).dispatch_run_id == again.id
+      assert_place(reload(ctx.work_item), @build, :escalated, 1)
+    end
+
+    test "without the stage that the work item left ends the run queued there", ctx do
+      {ctx, again} = left_stage!(ctx)
+      save!(ctx, &without_verify/1)
+      assert %DispatchRun{state: :ended, end_cause: :superseded} = Repo.reload!(again)
+      assert [%DispatchRun{stage_id: @build, list_entry_id: nil}] = waiting_runs(ctx)
+    end
+
+    # A run of Fix failed checks began at Verify's gate, a member moved the work item back
+    # to Build, and the run is queued again, as its image was missing: `{ctx, that run}`.
+    defp left_stage!(ctx) do
+      ctx = at_verify!(ctx)
+      event!(ctx, "change.checks_failed", "open")
+      run = claim!(ctx, @walk)
+      work_item = reload(ctx.work_item)
+      {:ok, _moved} = Stages.move(ctx.scope, work_item, @build, nil, expect_stage: @verify)
+
+      {:ok, again} =
+        Repo.transact(fn ->
+          Repo.get!(DispatchRun, run.dispatch_run_id)
+          |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+          |> Repo.update!()
+          |> Dispatches.requeue_for_image()
+        end)
+
+      assert %DispatchRun{state: :waiting, list_entry_id: @checks, stage_id: @verify} = again
+      {ctx, again}
+    end
+
+    # The file with `change` saved, current.
+    defp save!(%{scope: scope}, change) do
+      {:ok, version} = Processes.save(scope, scope.workspace, change.(document()))
+      version
+    end
+
+    # `run` waits in `version`, with the fields `changed` and else as it was.
+    defp assert_moved!(run, version, changed \\ %{}) do
+      kept =
+        ~w(stage_id stage_entry loop_entry round workflow machine_type trigger started_by)a ++
+          ~w(queued_at attempt target_id)a
+
+      now = Repo.reload!(run)
+      assert %DispatchRun{state: :waiting} = now
+      assert now.process_version_id == version.id
+      assert Map.take(now, kept) == run |> Map.take(kept) |> Map.merge(changed)
+    end
+
+    # No stage changes.
+    defp renamed(document),
+      do: put_in(document, ["processes", at_id(@update), "name"], "Update the branch")
+
+    defp without_verify(document),
+      do:
+        update_in(document, ["processes", at_id(@deliver), "stages"], fn stages ->
+          Enum.reject(stages, &(&1["id"] == @verify))
+        end)
+
+    defp at_id(id), do: Access.filter(&(&1["id"] == id))
   end
 
   # A work item whose change is sent and handed over: the adapter lists the change kind

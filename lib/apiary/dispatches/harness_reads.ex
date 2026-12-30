@@ -23,8 +23,8 @@ defmodule Apiary.Dispatches.HarnessReads do
   # **The process first.** Before the transaction, `prefetch/3` also saves the harness's
   # process as a version of each workspace that keeps its process at the latest, where
   # the branch moved (`Apiary.Processes.HarnessUpdate.follow_head/3`), and renews each
-  # run it may take that waits on a version that is past (`Apiary.Stages.renew_run/1`).
-  # So a run starts under the newest process, and a run of a process that fails its
+  # run it may take that waits on a version that is past (`Apiary.Stages.renew_run/1`),
+  # but a start run, which runs on the version it was queued on. So a run starts under the newest process, and a run of a process that fails its
   # checks starts at the newest commit under the version that passed. A run that waits
   # while a comment on its work item's change requests came or changed picks the first
   # entry of its stage again (`Apiary.Stages.pick_first/1`): where that is another entry,
@@ -318,11 +318,14 @@ defmodule Apiary.Dispatches.HarnessReads do
   defp composed(_run, _failed), do: nil
 
   # Whether the run waits on a version that is past or dropped, which became so after
-  # `prefetch/3` renewed the claim's runs.
+  # `prefetch/3` renewed the claim's runs. A start run is not renewed: it runs on the
+  # version it was queued on.
   defp stale?(%DispatchRun{process_version_id: nil}), do: false
 
-  defp stale?(%DispatchRun{process_version_id: id}),
-    do: Repo.exists?(from v in Version, where: v.id == ^id and v.status in [:past, :dropped])
+  defp stale?(%DispatchRun{process_version_id: id} = run) do
+    not Apiary.Stages.start_run?(run) and
+      Repo.exists?(from v in Version, where: v.id == ^id and v.status in [:past, :dropped])
+  end
 
   # A run of a harness repository: its walk's pin, where that is the branch's newest
   # commit; else its harness is walked again.
