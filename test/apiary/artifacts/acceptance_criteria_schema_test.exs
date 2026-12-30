@@ -2,7 +2,7 @@ defmodule Apiary.Artifacts.AcceptanceCriteriaSchemaTest do
   # The schema of the type acceptance-criteria,
   # `priv/schemas/artifacts/acceptance-criteria.schema.json`, is a byte copy of qory's
   # acceptance criteria format, `contracts/harness/v1/acceptance-criteria.schema.json`, at
-  # qory commit a0cad186. The test pins the file's SHA-256: update the hash and the commit
+  # qory commit eed2f288. The test pins the file's SHA-256: update the hash and the commit
   # with the file.
   use ExUnit.Case, async: true
 
