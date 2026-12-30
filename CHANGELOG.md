@@ -5435,6 +5435,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   that no session sent, which Forager's wall refuses with 403 and the rule
   `wall:run-api`, shows on the run's page as any denied request to the run API.
 <!-- /feature -->
+- **Log out** ends the whole session. While a person stays logged in, a newer token takes
+  the place of the session's token, after 7 days and at each new log-in. Before, a log-out
+  ended the newest token alone: an older one stayed valid for up to 14 days from when it
+  was made, and the pages opened with it stayed open. Logging in as someone else in the
+  same browser ends the session before it.
 
 ### Upgrading
 
@@ -6567,6 +6572,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   has no such target, such as one moved by a take in again, gets none. A migration up
   again then leaves it with no adapter or collection.
 <!-- /feature -->
+- `20270101090000` adds the column `session_id` to `users_tokens`, and a partial index on
+  it: the first token of the session, in each token that takes its place. It rewrites no
+  row. A session's tokens from before the upgrade count as one session each.
 
 ## [0.1.0] - 2026-10-13
 

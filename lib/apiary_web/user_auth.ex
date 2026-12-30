@@ -57,11 +57,12 @@ defmodule ApiaryWeb.UserAuth do
   @doc """
   Logs the user out.
 
-  It clears all session data for safety. See renew_session.
+  It ends every token of the session, those replaced while the person stayed logged in
+  too, and disconnects the pages opened with each. It clears all session data for safety.
+  See renew_session.
   """
   def log_out_user(conn) do
-    user_token = get_session(conn, :user_token)
-    user_token && Accounts.delete_user_session_token(user_token)
+    end_session(conn)
 
     if live_socket_id = get_session(conn, :live_socket_id) do
       ApiaryWeb.Endpoint.broadcast(live_socket_id, "disconnect", %{})
@@ -126,14 +127,25 @@ defmodule ApiaryWeb.UserAuth do
   # When the session is created, rather than extended, the renew_session
   # function will clear the session to avoid fixation attacks. See the
   # renew_session function to customize this behaviour.
+  #
+  # A token that replaces the person's goes on their session. Someone else's session in the
+  # browser ends: its tokens would otherwise stay valid with no one to log them out.
   defp create_or_extend_session(conn, user, params) do
-    token = Accounts.generate_user_session_token(user)
+    with %{current_scope: %Scope{user: %{id: id}}} when id != user.id <- conn.assigns,
+         do: end_session(conn)
+
+    token = Accounts.generate_user_session_token(user, get_session(conn, :user_token))
     remember_me = get_session(conn, :user_remember_me)
 
     conn
     |> renew_session(user)
     |> put_token_in_session(token)
     |> maybe_write_remember_me_cookie(token, params, remember_me)
+  end
+
+  defp end_session(conn) do
+    if token = get_session(conn, :user_token),
+      do: token |> Accounts.end_session() |> disconnect_sessions()
   end
 
   # Do not renew session if the user is already logged in

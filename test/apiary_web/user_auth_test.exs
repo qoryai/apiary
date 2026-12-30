@@ -45,6 +45,18 @@ defmodule ApiaryWeb.UserAuthTest do
       refute get_session(conn, :to_be_removed)
     end
 
+    test "ends the session of someone else logged in in the browser", %{conn: conn, user: user} do
+      other = user_fixture()
+      token = Accounts.generate_user_session_token(other)
+
+      conn
+      |> put_session(:user_token, token)
+      |> assign(:current_scope, Scope.for_user(other))
+      |> UserAuth.log_in_user(user)
+
+      refute Accounts.get_user_by_session_token(token)
+    end
+
     test "keeps session when re-authenticating", %{conn: conn, user: user} do
       conn =
         conn
@@ -205,6 +217,15 @@ defmodule ApiaryWeb.UserAuthTest do
     end
   end
 
+  # The next request of the browser: a fresh request with what the last one left in the
+  # session.
+  defp recycle_session(conn) do
+    build_conn()
+    |> Map.replace!(:secret_key_base, ApiaryWeb.Endpoint.config(:secret_key_base))
+    |> init_test_session(get_session(conn))
+    |> fetch_cookies()
+  end
+
   describe "logout_user/1" do
     test "erases session and cookies", %{conn: conn, user: user} do
       user_token = Accounts.generate_user_session_token(user)
@@ -232,6 +253,29 @@ defmodule ApiaryWeb.UserAuthTest do
       |> UserAuth.log_out_user()
 
       assert_receive %Phoenix.Socket.Broadcast{event: "disconnect", topic: ^live_socket_id}
+    end
+
+    test "ends the tokens the session had before, and closes the pages opened with them",
+         %{conn: conn, user: user} do
+      first = Accounts.generate_user_session_token(user)
+      ApiaryWeb.Endpoint.subscribe("users_sessions:#{Base.url_encode64(first)}")
+
+      # Logged in again, as a recent sign-in asks: the session goes on with a new token.
+      conn =
+        conn
+        |> put_session(:user_token, first)
+        |> assign(:current_scope, Scope.for_user(user))
+        |> UserAuth.log_in_user(user)
+
+      second = get_session(conn, :user_token)
+      refute second == first
+      assert Accounts.get_user_by_session_token(first)
+
+      conn |> recycle_session() |> UserAuth.log_out_user()
+
+      refute Accounts.get_user_by_session_token(first)
+      refute Accounts.get_user_by_session_token(second)
+      assert_receive %Phoenix.Socket.Broadcast{event: "disconnect"}
     end
 
     test "works even if user is already logged out", %{conn: conn} do

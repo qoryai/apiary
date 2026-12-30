@@ -29,6 +29,8 @@ defmodule Apiary.Accounts.UserToken do
     field :context, :string
     field :sent_to, :string
     field :authenticated_at, :utc_datetime
+    # In a session's token, the id of the session's first token; nil in the first.
+    field :session_id, :binary_id
     belongs_to :user, Apiary.Accounts.User
 
     timestamps(type: :utc_datetime, updated_at: false)
@@ -52,11 +54,49 @@ defmodule Apiary.Accounts.UserToken do
   You could then use this information to display all valid sessions
   and devices in the UI and allow users to explicitly expire any
   session they deem invalid.
+
+  `session_id` is the session the token goes on, when it replaces one of its tokens
+  (`session_id/1`); nil starts a session.
   """
-  def build_session_token(user) do
+  def build_session_token(user, session_id \\ nil) do
     token = :crypto.strong_rand_bytes(@rand_size)
     dt = user.authenticated_at || DateTime.utc_now(:second)
-    {token, %UserToken{token: token, context: "session", user_id: user.id, authenticated_at: dt}}
+
+    {token,
+     %UserToken{
+       token: token,
+       context: "session",
+       user_id: user.id,
+       authenticated_at: dt,
+       session_id: session_id
+     }}
+  end
+
+  @doc """
+  session_id/1 is the id of the session of a session's token: the id of the session's
+  first token, which each token that replaced it contains.
+  """
+  def session_id(%UserToken{context: "session", id: id, session_id: session_id}),
+    do: session_id || id
+
+  @doc "session_tokens_query/1 is the query of every token of the session `session_id`."
+  def session_tokens_query(session_id) do
+    from t in UserToken,
+      where: t.context == "session" and (t.id == ^session_id or t.session_id == ^session_id)
+  end
+
+  @doc """
+  live_session_tokens_query/1 is `session_tokens_query/1` for the tokens that still sign the
+  person in, by the rules of `verify_session_token_query/1`.
+  """
+  def live_session_tokens_query(session_id) do
+    from(t in session_tokens_query(session_id),
+      join: user in assoc(t, :user),
+      as: :account,
+      where: t.inserted_at > ago(@session_validity_in_days, "day"),
+      where: is_nil(user.deleted_at)
+    )
+    |> Apiary.Edition.active_accounts(:account)
   end
 
   @doc """
