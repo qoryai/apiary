@@ -4,7 +4,7 @@ Qory's look as a package for Phoenix LiveView: colours, fonts, light and dark, a
 components. It has no scope, route, right or product name: the application gives them as
 attributes and slots. `QoryUI.Core` has the mark, messages, buttons, the theme choice and
 icons; `QoryUI.Page` the theme's script, the main column and the page's header; `QoryUI.Frame`
-the top bar, the breadcrumb's switchers, the account menu and the product's menu.
+the frame of a page: the top bar with its menus, and the side menu.
 
 ## Use it in an application
 
@@ -50,7 +50,23 @@ the top bar, the breadcrumb's switchers, the account menu and the product's menu
 
    Browsers keep a font for a year, so a changed font gets a new file name.
 6. Put `<QoryUI.Page.theme_script nonce={@csp_nonce} />` in the root layout's `<head>`, and
-   `import QoryUI.Core` and `import QoryUI.Page` in the pages' helpers. `QoryUI.Frame` has an example.
+   `import QoryUI.Core` and `import QoryUI.Page` in the pages' helpers.
+7. Start with the frame. `QoryUI.Frame.shell` takes the bar (`top_bar`, with `drawer`) and the
+   side menu (`side_menu`), whose groups and entries are lists of maps; the page goes inside:
+
+   ```heex
+   <QoryUI.Frame.shell width="list">
+     <:bar><QoryUI.Frame.top_bar drawer crumbs={@crumbs}>…</QoryUI.Frame.top_bar></:bar>
+     <:side>
+       <QoryUI.Frame.side_menu label="Main menu" groups={@groups} foot={@foot}>
+         <:brand><QoryUI.Frame.brand_menu name="My app" direction="up" /></:brand>
+       </QoryUI.Frame.side_menu>
+     </:side>
+     {render_slot(@inner_block)}
+   </QoryUI.Frame.shell>
+   ```
+
+   The documentation of `QoryUI.Frame` has it whole, with a page under an entry.
 
 ## Change it
 
