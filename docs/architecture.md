@@ -13,6 +13,9 @@ beside it:
   caller: the user, the organisation, the membership, how they reach it (`reach`), the
   workspace, what the edition says of their place there (`edition`), what the person is
   not shown (`hidden`) and the origin.
+- `Apiary.ConnectedApplications`: the applications people sign in to with their account, by
+  OpenID Connect: the applications an instance admin connects, the sign-ins and the key that
+  signs what an application reads of a person ([contract/sign-in.md](contract/sign-in.md)).
 - `Apiary.Access`: who may do what, the one way every context function and page checks
   it. [access.md](access.md) lists what stays outside it: authentication, data rules and
   the last-owner rule among them.

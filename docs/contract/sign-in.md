@@ -165,6 +165,9 @@ A refresh is refused with `invalid_grant` once
 The application then sends the person to sign in again. Someone who is still signed in to
 Qory Apiary comes back with no page to fill in.
 
+An application that an instance admin removed gets `401` with `invalid_client`, or `404` at
+every address when no other is connected. It then signs its people out.
+
 ## Opening the application from Qory Apiary
 
 Qory Apiary opens the application's address with `?organisation=<id>`, the id of the

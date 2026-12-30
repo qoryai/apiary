@@ -5494,6 +5494,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+- `users_tokens` (20270101090000): a nullable column `session_id`, empty on every row, and a
+  partial index on it, built in one pass over the table, which takes no writes meanwhile. No
+  row changes. A rollback drops both.
+- `connected_applications` and `application_signing_keys` (20270101090100), and
+  `application_sign_ins` and `application_assertions` (20270101090200): new tables, of the
+  connected applications, the keys that sign what they read, the sign-ins, and the
+  assertions already used. They start empty. A rollback drops them.
 - `runs` (20261231170000, 20261231170100 and 20261231170200): the nullable columns
   `member_id`, `member_since` and `member_program`, empty on every row, with the check
   `runs_member_check`. The first migration adds them without a scan, the second validates
