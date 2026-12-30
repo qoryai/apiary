@@ -8,7 +8,8 @@ defmodule ApiaryWeb.OauthController do
     * `authorize/2`, `GET /oauth/authorize`: where the application sends a person. Whoever is
       signed in goes back at once with a code; anyone else logs in first;
     * `token/2`, `POST /oauth/token`: where the application proves itself and gets the token
-      about the person.
+      about the person;
+    * `revoke/2`, `POST /oauth/revoke`: where the application logs the person out.
 
   While no application is connected, each is a path the instance does not know.
 
@@ -32,6 +33,7 @@ defmodule ApiaryWeb.OauthController do
   @assertion_type "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 
   plug :json_errors when action != :authorize
+  plug :no_store when action in [:token, :revoke]
   plug :connected
 
   @doc "configuration/2 is the discovery document."
@@ -45,6 +47,7 @@ defmodule ApiaryWeb.OauthController do
         issuer: issuer,
         authorization_endpoint: issuer <> "/oauth/authorize",
         token_endpoint: issuer <> "/oauth/token",
+        revocation_endpoint: issuer <> "/oauth/revoke",
         jwks_uri: issuer <> "/oauth/keys",
         response_types_supported: ["code"],
         response_modes_supported: ["query"],
@@ -55,6 +58,8 @@ defmodule ApiaryWeb.OauthController do
         claims_supported: ~w(iss sub aud exp iat nonce email email_verified organisations),
         token_endpoint_auth_methods_supported: ["private_key_jwt"],
         token_endpoint_auth_signing_alg_values_supported: ["ES256"],
+        revocation_endpoint_auth_methods_supported: ["private_key_jwt"],
+        revocation_endpoint_auth_signing_alg_values_supported: ["ES256"],
         code_challenge_methods_supported: ["S256"],
         request_uri_parameter_supported: false
       )
@@ -101,19 +106,30 @@ defmodule ApiaryWeb.OauthController do
 
   @doc "token/2 is the token about the person, for a code or a refresh token."
   def token(conn, params) do
-    conn = put_resp_header(conn, "cache-control", "no-store")
-
     with {:ok, application} <- proven(params),
          {:ok, answer} <- answer(application, params) do
       json(conn, body(answer))
     else
-      {:error, "invalid_client"} -> not_proven(conn)
-      {:error, error} -> conn |> put_status(400) |> json(%{error: error})
+      {:error, error} -> refused(conn, error)
+    end
+  end
+
+  @doc """
+  revoke/2 logs the person of a refresh token out, here and so in every application, and
+  closes their open pages. A token that ends nothing gets the same answer.
+  """
+  def revoke(conn, params) do
+    with {:ok, application} <- proven(params),
+         {:ok, token} <- refresh_token(params) do
+      application |> ConnectedApplications.log_out(token) |> UserAuth.disconnect_sessions()
+      send_resp(conn, 200, "")
+    else
+      {:error, error} -> refused(conn, error)
     end
   end
 
   # Only a request whose proof failed counts towards the limit.
-  defp not_proven(conn) do
+  defp refused(conn, "invalid_client") do
     case AttemptLimits.application_token_wait(client(conn)) do
       :ok ->
         conn |> put_status(401) |> json(%{error: "invalid_client"})
@@ -125,6 +141,8 @@ defmodule ApiaryWeb.OauthController do
         |> json(%{error: "temporarily_unavailable"})
     end
   end
+
+  defp refused(conn, error), do: conn |> put_status(400) |> json(%{error: error})
 
   ## The request to authorize
 
@@ -185,7 +203,7 @@ defmodule ApiaryWeb.OauthController do
     SendOn.send_on(conn, address <> joint <> URI.encode_query(query))
   end
 
-  ## The request for a token
+  ## The application's requests
 
   defp proven(params) do
     case params["client_assertion_type"] == @assertion_type &&
@@ -212,6 +230,9 @@ defmodule ApiaryWeb.OauthController do
     Logger.warning("a connected application did not prove itself: #{reason}#{named}")
     {:error, "invalid_client"}
   end
+
+  defp refresh_token(%{"token" => token}) when is_binary(token), do: {:ok, token}
+  defp refresh_token(_params), do: {:error, "invalid_request"}
 
   defp answer(application, %{"grant_type" => "authorization_code", "code" => code} = params) do
     granted(
@@ -254,6 +275,8 @@ defmodule ApiaryWeb.OauthController do
 
   # An application may accept other types than JSON alone: no `accepts` refuses it.
   defp json_errors(conn, _opts), do: put_format(conn, "json")
+
+  defp no_store(conn, _opts), do: put_resp_header(conn, "cache-control", "no-store")
 
   defp connected(conn, _opts) do
     if ConnectedApplications.any?(), do: conn, else: raise(ApiaryWeb.NotFound)
