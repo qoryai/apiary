@@ -22,12 +22,16 @@ defmodule ApiaryWeb.InstanceLive.General do
   address or an email address. Empty, "Contact support" shows as plain text. Where
   `SUPPORT_ADDRESS` sets it, the page shows the variable's address, read only, in place of
   the form. Saving it shows a toast and keeps the page.
+
+  Above the forms, a warning shows the day of the server's last backup, only when it is
+  more than 48 hours old (`Apiary.LastBackup`), read once per mount.
   """
   use ApiaryWeb, :live_view
 
   on_mount {ApiaryWeb.Access, :instance}
 
-  alias Apiary.{Access, ProductName, SupportAddress}
+  alias Apiary.{Access, LastBackup, ProductName, SupportAddress}
+  alias ApiaryWeb.Format
   alias ApiaryWeb.InstanceLive.ConfigurationComponents
   alias ApiaryWeb.SettingsComponents
 
@@ -48,6 +52,12 @@ defmodule ApiaryWeb.InstanceLive.General do
             "The name this instance shows on its pages and in its email, and where “Contact support” leads."
           )}
         </:subtitle>
+
+        <div :if={@last_backup} id="instance-last-backup">
+          <.notice kind={:warning}>
+            {gettext("Last backup: %{day}", day: Format.day(@last_backup))}
+          </.notice>
+        </div>
 
         <SettingsComponents.part id="instance-name">
           <.form for={@form} id="instance-name-form" phx-submit="save" class="q-form" novalidate>
@@ -136,6 +146,7 @@ defmodule ApiaryWeb.InstanceLive.General do
            ]),
          default: ProductName.edition_name(),
          attribution: Apiary.Edition.attribution?(),
+         last_backup: LastBackup.too_old(),
          form: to_form(ProductName.change(), as: "instance")
        )
        |> assign_support()}

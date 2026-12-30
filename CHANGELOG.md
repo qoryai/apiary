@@ -2840,6 +2840,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The foot of the sidebar has a link to each connected application, on every page of a
   workspace and of an organisation, for the organisation's members. It opens the
   application in that organisation. A suspended organisation has no link.
+- Instance settings › **General** shows "Last backup: 27 Dec" when the server's last
+  backup is more than 48 hours old. Set `QORY_LAST_BACKUP_FILE` to the file your backup
+  writes the time to.
 
 ### Changed
 

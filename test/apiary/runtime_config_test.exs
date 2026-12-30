@@ -10,7 +10,8 @@ defmodule Apiary.RuntimeConfigTest do
     "PUBLIC_URL" => "https://qory.example"
   }
   @mail ~w(SMTP_RELAY SMTP_PORT SMTP_USERNAME SMTP_PASSWORD SMTP_TLS MAIL_TO_LOG MAIL_FROM)
-  @unset ["APIARY_KEYS_DIR", "DATABASE_PASSWORD", "QORY_BUILTIN_HARNESS_URL" | @mail]
+  @unset ~w(APIARY_KEYS_DIR DATABASE_PASSWORD QORY_BUILTIN_HARNESS_URL QORY_LAST_BACKUP_FILE) ++
+           @mail
 
   setup do
     names = Map.keys(@base) ++ @unset
@@ -57,6 +58,14 @@ defmodule Apiary.RuntimeConfigTest do
   end
 
   defp prod_config, do: Config.Reader.read!("config/runtime.exs", env: :prod, target: :host)
+
+  test "QORY_LAST_BACKUP_FILE is the path of the last backup's file, none when unset" do
+    assert get_in(prod_config(), [:apiary, :last_backup_file]) == nil
+
+    System.put_env("QORY_LAST_BACKUP_FILE", "/var/backups/qory/last-backup")
+
+    assert get_in(prod_config(), [:apiary, :last_backup_file]) == "/var/backups/qory/last-backup"
+  end
 
   describe "DATABASE_URL" do
     defp prod_repo, do: get_in(prod_config(), [:apiary, Apiary.Repo])
