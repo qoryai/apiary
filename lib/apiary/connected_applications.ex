@@ -97,7 +97,7 @@ defmodule Apiary.ConnectedApplications do
   link/2 is the address that opens `application` in `organisation`. It gives no right: it
   only says which organisation to open.
   """
-  @spec link(Application.t(), Organisation.t()) :: String.t()
+  @spec link(Application.t(), %Organisation{}) :: String.t()
   def link(%Application{address: address}, %Organisation{id: id}),
     do: address <> "?organisation=" <> id
 

@@ -21,7 +21,7 @@ defmodule Apiary.ConnectedApplications.IdToken do
   issue/4 is the token about `user` for `application`, with `scopes`, issued now. `nonce` is
   the application's, in the first token of a sign-in alone; nil leaves it out.
   """
-  @spec issue(Application.t(), User.t(), [String.t()], String.t() | nil) :: String.t()
+  @spec issue(Application.t(), %User{}, [String.t()], String.t() | nil) :: String.t()
   def issue(%Application{} = application, %User{} = user, scopes, nonce) do
     now = System.os_time(:second)
 
