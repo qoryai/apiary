@@ -24,18 +24,18 @@ defmodule Apiary.Secrets.Cipher do
 
       lp("qory-secret-v3") ‖ lp(adapter id) ‖ lp(secret id) ‖ lp(value id)
 
-  **A key that an adapter stores for one connection** (`Apiary.Adapters.ConnectionSecrets`)
-  is encrypted under its organisation's data key, with the associated data
+  **A key that an adapter stores for one connection** is encrypted under its organisation's
+  data key, with the associated data
 
       lp("qory-secret-v4") ‖ lp(organisation id) ‖ lp(adapter id) ‖ lp(connection id) ‖ lp(name)
 
   The workspace id and the organisation id are UUIDs in their canonical string form, the
   adapter id the adapter's public `na_` id, the connection id the connection's public `ac_`
-  id, the secret id the secret's public `sec_` id,
-  and the value id the value's, or the empty string for a secret's one value without one;
-  an instance's secret's every value has one. A value copied to another workspace,
-  organisation, adapter or connection, another secret, another value id or another level does not
-  decrypt there, so the database alone cannot move a value.
+  id, the secret id the secret's public `sec_` id, and the value id the value's, or the
+  empty string for a secret's one value without one; an instance's secret's every value has
+  one. A value copied to another workspace, organisation, adapter or connection, another
+  secret, another value id or another level does not decrypt there, so the database alone
+  cannot move a value.
 
   **A data key**, 32 random bytes per workspace, per organisation and one for the
   instance, is encrypted
