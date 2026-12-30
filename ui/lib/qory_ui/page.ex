@@ -12,7 +12,7 @@ defmodule QoryUI.Page do
 
       <QoryUI.Page.theme_script nonce={@csp_nonce} />
   """
-  attr(:nonce, :string, default: nil)
+  attr :nonce, :string, default: nil
 
   def theme_script(assigns) do
     ~H"""
@@ -71,8 +71,8 @@ defmodule QoryUI.Page do
   it (24 below 1024 px, 16 below 768); nothing is centred in the space beside it. The `width` is
   `list` (up to 1680 px), `read` (forms and prose, 720 px) or `work` (all of the space).
   """
-  attr(:width, :string, required: true)
-  slot(:inner_block, required: true)
+  attr :width, :string, required: true
+  slot :inner_block, required: true
 
   def content(assigns) do
     ~H"""
@@ -101,13 +101,13 @@ defmodule QoryUI.Page do
         </:actions>
       </.page_header>
   """
-  attr(:id, :string, default: "page-header")
-  attr(:title, :string, required: true)
-  attr(:class, :any, default: nil)
-  slot(:badge, doc: "beside the title: a state or a tag")
-  slot(:description, doc: "one line: what the page is for")
-  slot(:actions, doc: "at most one primary and one default action")
-  slot(:inner_block, doc: "under the description, before the page's content")
+  attr :id, :string, default: "page-header"
+  attr :title, :string, required: true
+  attr :class, :any, default: nil
+  slot :badge, doc: "beside the title: a state or a tag"
+  slot :description, doc: "one line: what the page is for"
+  slot :actions, doc: "at most one primary and one default action"
+  slot :inner_block, doc: "under the description, before the page's content"
 
   def page_header(assigns) do
     ~H"""

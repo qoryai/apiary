@@ -19,7 +19,7 @@ defmodule QoryUI.Core do
   The mark: one cell of comb with a tail, a hexagon that reads as a Q. The body
   takes `primary` and the tail `base-content`, so it is right in both themes.
   """
-  attr(:class, :any, default: "size-[22px]")
+  attr :class, :any, default: "size-[22px]"
 
   def logo_mark(assigns) do
     ~H"""
@@ -39,10 +39,10 @@ defmodule QoryUI.Core do
   place ends in an ellipsis and shows whole on hover. `sm` has a 22 px mark, `lg` a 28 px
   mark; `xs` is an 18 px mark with a grey wordmark, a signature rather than a heading.
   """
-  attr(:class, :any, default: nil)
-  attr(:href, :string, default: "/")
-  attr(:size, :string, default: "sm", values: ~w(xs sm lg))
-  attr(:name, :string, required: true, doc: "the product's name")
+  attr :class, :any, default: nil
+  attr :href, :string, default: "/"
+  attr :size, :string, default: "sm", values: ~w(xs sm lg)
+  attr :name, :string, required: true, doc: "the product's name"
 
   def brand(assigns) do
     ~H"""
@@ -95,14 +95,14 @@ defmodule QoryUI.Core do
         Reconnecting.
       </.flash>
   """
-  attr(:id, :string, doc: "the optional id of flash container")
-  attr(:flash, :map, default: %{}, doc: "the map of flash messages to display")
-  attr(:title, :string, default: nil)
-  attr(:kind, :atom, values: [:info, :error], doc: "used for styling and flash lookup")
-  attr(:spinner, :boolean, default: false, doc: "a spinner in place of the dismiss button")
-  attr(:rest, :global, doc: "the arbitrary HTML attributes to add to the flash container")
+  attr :id, :string, doc: "the optional id of flash container"
+  attr :flash, :map, default: %{}, doc: "the map of flash messages to display"
+  attr :title, :string, default: nil
+  attr :kind, :atom, values: [:info, :error], doc: "used for styling and flash lookup"
+  attr :spinner, :boolean, default: false, doc: "a spinner in place of the dismiss button"
+  attr :rest, :global, doc: "the arbitrary HTML attributes to add to the flash container"
 
-  slot(:inner_block, doc: "the optional inner block that renders the flash message")
+  slot :inner_block, doc: "the optional inner block that renders the flash message"
 
   def flash(assigns) do
     assigns = assign_new(assigns, :id, fn -> "flash-#{assigns.kind}" end)
@@ -177,8 +177,8 @@ defmodule QoryUI.Core do
 
       <.flash_group flash={@flash} />
   """
-  attr(:flash, :map, required: true, doc: "the map of flash messages")
-  attr(:id, :string, default: "flash-group", doc: "the optional id of flash container")
+  attr :flash, :map, required: true, doc: "the map of flash messages"
+  attr :id, :string, default: "flash-group", doc: "the optional id of flash container"
 
   def flash_group(assigns) do
     ~H"""
@@ -227,9 +227,9 @@ defmodule QoryUI.Core do
   An inline notice: a soft fill, an icon, no close button. `:success` says a thing the
   reader waited for has happened.
   """
-  attr(:kind, :atom, default: :info, values: [:info, :warning, :error, :success])
-  attr(:class, :any, default: nil)
-  slot(:inner_block, required: true)
+  attr :kind, :atom, default: :info, values: [:info, :warning, :error, :success]
+  attr :class, :any, default: nil
+  slot :inner_block, required: true
 
   def notice(assigns) do
     ~H"""
@@ -264,17 +264,16 @@ defmodule QoryUI.Core do
   A tooltip around an icon-only control. Never holds essential information:
   the control's `aria-label` carries the same words.
   """
-  attr(:tip, :string, required: true)
+  attr :tip, :string, required: true
 
-  attr(:done, :string,
+  attr :done, :string,
     default: nil,
     doc:
       "what the tooltip reads while the copy button inside it confirms a copy (`data-tip-done`)"
-  )
 
-  attr(:placement, :string, default: "top", values: ~w(top bottom left right))
-  attr(:class, :any, default: nil)
-  slot(:inner_block, required: true)
+  attr :placement, :string, default: "top", values: ~w(top bottom left right)
+  attr :class, :any, default: nil
+  slot :inner_block, required: true
 
   def tooltip(assigns) do
     ~H"""
@@ -309,20 +308,18 @@ defmodule QoryUI.Core do
       <.button navigate="/">Back</.button>
       <.button variant="danger" phx-click="revoke" loading_text="Revoking">Revoke key</.button>
   """
-  attr(:rest, :global,
+  attr :rest, :global,
     include: ~w(href navigate patch method download name value disabled type form)
-  )
 
-  attr(:class, :any, default: nil)
+  attr :class, :any, default: nil
 
-  attr(:variant, :string,
+  attr :variant, :string,
     default: "default",
     values: ~w(primary default ghost danger danger-ghost link)
-  )
 
-  attr(:size, :string, default: "sm", values: ~w(xs sm md))
-  attr(:loading_text, :string, default: nil)
-  slot(:inner_block, required: true)
+  attr :size, :string, default: "sm", values: ~w(xs sm md)
+  attr :loading_text, :string, default: nil
+  slot :inner_block, required: true
 
   def button(%{rest: rest} = assigns) do
     assigns = assign(assigns, :classes, button_classes(assigns))
@@ -391,7 +388,7 @@ defmodule QoryUI.Core do
   the three-way menu (Auto, Light, Dark). Its tooltip opens to the left, or below, as
   in a top bar.
   """
-  attr(:tooltip, :string, default: "tooltip-left", values: ~w(tooltip-left tooltip-bottom))
+  attr :tooltip, :string, default: "tooltip-left", values: ~w(tooltip-left tooltip-bottom)
 
   def theme_menu(assigns) do
     ~H"""
@@ -465,8 +462,8 @@ defmodule QoryUI.Core do
       <.icon name="hero-arrow-path" class="ml-1 size-3 motion-safe:animate-spin" />
       <.icon name="lucide-git-merge" />
   """
-  attr(:name, :string, required: true)
-  attr(:class, :any, default: "size-4")
+  attr :name, :string, required: true
+  attr :class, :any, default: "size-4"
 
   def icon(%{name: "hero-" <> _} = assigns) do
     ~H"""
