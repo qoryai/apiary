@@ -16,7 +16,7 @@ defmodule QoryUI.AssetsTest do
     css = Path.join(@priv, "css/*.css") |> Path.wildcard() |> Enum.map_join(&File.read!/1)
 
     # Set on an element beside the rules that read them, not by a theme.
-    local = ~w(--q-gutter)
+    local = ~w(--q-gutter --q-bar --q-switcher-x)
 
     read = Regex.scan(~r/var\((--q-[a-z-]+)\)/, css, capture: :all_but_first)
 

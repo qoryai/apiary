@@ -11,7 +11,33 @@
 msgid ""
 msgstr ""
 
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "%{count} organisations match."
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "%{product} menu"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "1 organisation matches."
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Account"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Account menu, %{email}"
+msgstr ""
+
 #: lib/qory_ui/core.ex
+#: lib/qory_ui/frame.ex
 #, elixir-autogen, elixir-format
 msgid "Auto"
 msgstr ""
@@ -22,6 +48,7 @@ msgid "Connection lost."
 msgstr ""
 
 #: lib/qory_ui/core.ex
+#: lib/qory_ui/frame.ex
 #, elixir-autogen, elixir-format
 msgid "Dark"
 msgstr ""
@@ -31,9 +58,30 @@ msgstr ""
 msgid "Dismiss"
 msgstr ""
 
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Find an organisation"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Find an organisation…"
+msgstr ""
+
 #: lib/qory_ui/core.ex
+#: lib/qory_ui/frame.ex
 #, elixir-autogen, elixir-format
 msgid "Light"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Log out"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "No organisation matches."
 msgstr ""
 
 #: lib/qory_ui/core.ex
@@ -46,12 +94,48 @@ msgstr ""
 msgid "Reconnecting. Your changes are safe."
 msgstr ""
 
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Skip to content"
+msgstr ""
+
 #: lib/qory_ui/core.ex
 #, elixir-autogen, elixir-format
 msgid "Something went wrong on our side."
 msgstr ""
 
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Switch organisation"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Switch organisation, current: %{name}"
+msgstr ""
+
 #: lib/qory_ui/core.ex
+#: lib/qory_ui/frame.ex
 #, elixir-autogen, elixir-format
 msgid "Theme"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Top bar"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Where you are"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Your organisations"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Your personal account"
 msgstr ""

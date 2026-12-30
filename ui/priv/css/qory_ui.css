@@ -4,6 +4,7 @@
 @import "./base.css";
 @import "./daisy.css";
 @import "./parts.css";
+@import "./frame.css";
 
 @source "../../lib";
 @source "../js";

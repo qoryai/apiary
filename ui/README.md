@@ -3,17 +3,13 @@
 Qory's look as a package for Phoenix LiveView: colours, fonts, light and dark, and the shared
 components. It has no scope, route, right or product name: the application gives them as
 attributes and slots. `QoryUI.Core` has the mark, messages, buttons, the theme choice and
-icons; `QoryUI.Page` has the theme's script, the main column and the page's header.
+icons; `QoryUI.Page` the theme's script, the main column and the page's header; `QoryUI.Frame`
+the top bar, the breadcrumb's switchers, the account menu and the product's menu.
 
 ## Use it in an application
 
-1. Add the package to `mix.exs`. In this repository:
-
-   ```elixir
-   {:qory_ui, path: "ui"}
-   ```
-
-   In another repository, at a full commit id of this one:
+1. Add the package to `mix.exs`: here `{:qory_ui, path: "ui"}`, in another repository at a full
+   commit id of this one:
 
    ```elixir
    {:qory_ui, github: "qoryai/apiary", ref: "<commit>", sparse: "/ui", depth: 1}
@@ -47,16 +43,13 @@ icons; `QoryUI.Page` has the theme's script, the main column and the page's head
 5. Serve the fonts, in the endpoint, before the application's `Plug.Static`:
 
    ```elixir
-   plug Plug.Static,
-     at: "/qory_ui",
-     from: {:qory_ui, "priv/static"},
-     only: ~w(fonts),
+   plug Plug.Static, at: "/qory_ui", from: {:qory_ui, "priv/static"}, only: ~w(fonts),
      cache_control_for_etags: "public, max-age=31536000, immutable"
    ```
 
    Browsers keep a font for a year, so a changed font gets a new file name.
 6. Put `<QoryUI.Page.theme_script nonce={@csp_nonce} />` in the root layout's `<head>`, and
-   `import QoryUI.Core` and `import QoryUI.Page` where the pages' helpers are.
+   `import QoryUI.Core` and `import QoryUI.Page` in the pages' helpers. `QoryUI.Frame` has an example.
 
 ## Change it
 
