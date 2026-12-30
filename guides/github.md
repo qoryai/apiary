@@ -1,8 +1,8 @@
 # Connect GitHub
 
-After this guide, Qory Apiary lists the open issues of your GitHub repositories, and runs
-can open pull requests there. The GitHub adapter, a program that runs beside Qory Apiary,
-connects the two.
+After this guide, Qory Apiary lists the open issues of your GitHub repositories, and the
+runs of your workspace may open pull requests there. The GitHub adapter, a program that runs
+beside Qory Apiary, connects the two.
 
 ## What you need
 
@@ -110,5 +110,6 @@ repositories you chose in **Work sources**.
 
 ## Next
 
-[Set up Main and run the test](quickstart.md#8-set-up-main-and-run-the-test): do the steps
-from **Model** to **Test run**.
+Runs also need a model and a machine. [Set up Main and run the
+test](quickstart.md#8-set-up-main-and-run-the-test): do the steps from **Model** to **Test
+run**.
