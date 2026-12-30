@@ -33,6 +33,7 @@ the top bar, the breadcrumb's switchers, the account menu and the product's menu
 4. Add the hooks and start the page's scripts in `app.js`:
 
    ```js
+   import "phoenix_html"
    import {hooks} from "lib/qory_ui/priv/js/hooks.js"
    import * as page from "lib/qory_ui/priv/js/page.js"
 
@@ -57,4 +58,5 @@ In `ui/`: `mix format`, `mix compile --warnings-as-errors`, `mix test`, `mix get
 `node --test 'test/js/*.test.mjs'`. It runs on `../mix.lock`: never `mix deps.unlock --unused` here.
 
 The fonts are Geist, under [OFL.txt](priv/static/fonts/OFL.txt). The rest is under
-[LICENSE](LICENSE); the mark is a trademark ([NOTICE](NOTICE)).
+[LICENSE](LICENSE); the mark is a trademark
+([NOTICE](NOTICE), [its rules](https://github.com/qoryai/apiary/blob/main/TRADEMARKS.md)).

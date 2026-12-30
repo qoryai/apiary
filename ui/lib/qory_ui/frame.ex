@@ -460,17 +460,13 @@ defmodule QoryUI.Frame do
   end
 
   @doc """
-  The account menu at the right end of the top bar: the person's address over `note`, the
-  links of the account, the theme, further links, and Log out.
+  The account menu at the right end of the top bar: the person's address, the links
+  of the account, the theme, further links, and Log out.
 
   `links` and `more_links` are `%{key:, label:, icon:, href:}`; a link's id is `user-menu-`
   and its key.
   """
   attr :email, :string, required: true
-
-  attr :note, :string,
-    default: nil,
-    doc: "the line under the address, by default \"Your personal account\""
 
   attr :links, :list, default: [], doc: "after the address"
   attr :more_links, :list, default: [], doc: "after the theme"
@@ -504,7 +500,7 @@ defmodule QoryUI.Frame do
           <div class="grid cursor-default grid-flow-row gap-0 px-2 pb-2 pt-1.5 hover:bg-transparent">
             <span class="truncate font-medium" title={@email}>{@email}</span>
             <span id="user-menu-account" class="truncate text-xs/4 text-faint">
-              {@note || gettext("Your personal account")}
+              {gettext("Your personal account")}
             </span>
           </div>
         </li>

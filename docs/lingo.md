@@ -207,7 +207,7 @@ parts are bindings, and `<.rich>` renders the result.
   Mark the string with `gettext_noop("Overview")` and translate it at render with
   `Gettext.gettext(ApiaryWeb.Gettext, msgid)`. `ApiaryWeb.Layouts` does this for the
   navigation.
-- **Scripts** under `assets/js` hold no words. The server hands them their words in the
+- **Scripts** under `assets/js` and `ui/priv/js` hold no words. The server hands them their words in the
   domain's language, as a data attribute of the hook's element or of the page's `<body>`:
   `RunComponents.clock_words/0` for the ticking clocks, `RunPageComponents.terminal_words/0`
   for the log, and `data-copied-words` for the copy button. A template with bindings is

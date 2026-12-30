@@ -2055,7 +2055,7 @@ needs becomes a component, or an attribute of one, not a copy.
   is the one landmark with the section's name.
 - **Tooltips** (`.tooltip` with `data-tip`) take no box while hidden, so a right-hand one
   never widens a phone's page; shown, they wrap at 36ch or the window. Escape hides the
-  one under the pointer or focus until the pointer leaves or focus moves (`app.js`).
+  one under the pointer or focus until the pointer leaves or focus moves (`ui/priv/js/page.js`).
 - **`<.avatar>`** draws a first letter on a circle. In a list of people it sits beside the
   person's address, decorative and hidden from screen readers. In a line of text it stands
   for the person (`email`): the first character of the address, upper case, as an `<abbr>`
@@ -2229,8 +2229,8 @@ in), else the body's, so the server never re-renders for a clock. The full time 
 `title`. Everything else a person reads as a date, time or number goes through
 `ApiaryWeb.Format`.
 
-**Scripts.** A hook lives under `assets/js/hooks/` and is registered in `hooks.js`, the
-collection `app.js` and an edition's bundle import. It holds no words (see
+**Scripts.** A hook lives under `assets/js/hooks/`, or, as `Menu`, `Switcher` and `Toast`, under
+`ui/priv/js/hooks/`, and is registered in `assets/js/hooks.js`, the collection `app.js` and an edition's bundle import. It holds no words (see
 [lingo.md](lingo.md)), and keeps in `localStorage` only a reading preference, such as
 the theme, the sidebar's fold or the keyboard shortcuts; filters, the order, the page and
 a chosen row are query parameters.

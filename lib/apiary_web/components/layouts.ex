@@ -1549,7 +1549,6 @@ defmodule ApiaryWeb.Layouts do
     ~H"""
     <QoryUI.Frame.account_menu
       email={@user.email}
-      note={gettext("Your personal account")}
       links={Enum.filter(@links, &(&1.section == :account))}
       more_links={Enum.filter(@links, &(&1.section == :instance))}
       log_out={~p"/users/log-out"}

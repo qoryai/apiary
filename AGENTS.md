@@ -108,7 +108,7 @@ custom classes must fully style the input
 
 - **Always use and maintain this import syntax** in the app.css file
 - **Never** use `@apply` when writing raw css
-- daisyUI **is** used here (the `:daisyui` dependency in `mix.exs`), with two custom themes,
+- daisyUI **is** used here (the `:daisyui` dependency in `ui/mix.exs`), with two custom themes,
   `qory` and `qory-dark`, defined in `ui/priv/css/theme.css`. Do not add a third theme or
   restyle a daisyUI component ad hoc; extend the theme. Components come from
   `ui/lib/qory_ui` and `lib/apiary_web/components/core_components.ex`: a page composes them and does not write

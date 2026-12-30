@@ -27712,11 +27712,6 @@ msgstr ""
 msgid "Your password is updated."
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Your personal account"
-msgstr ""
-
 #: lib/apiary_web/components/member_components.ex
 #, elixir-autogen, elixir-format
 msgid "Your run is cancelled."
