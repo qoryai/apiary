@@ -64,6 +64,9 @@ defmodule Apiary.MixProject do
       # mockup version are checked as a browser reads them (Apiary.Artifacts.Mockup).
       {:lazy_html, ">= 0.1.0"},
       {:stream_data, "~> 1.0", only: [:dev, :test]},
+      # The OpenID Connect client that the tests sign in to a connected application with
+      # (ApiaryWeb.OauthClientTest). Never in a release.
+      {:oidcc, "~> 3.9", only: :test},
       # The component storybook at /dev/storybook (docs/ui.md), in development; in test
       # too, where every story is rendered. Never in a release.
       {:phoenix_storybook, "~> 1.5", only: [:dev, :test]},

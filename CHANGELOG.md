@@ -2833,6 +2833,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the log-in of qory. While they have it, no machine starts a run for it. They hand it back,
   or a member frees it, and a machine goes on from there.
 <!-- /feature -->
+- An instance admin can connect other applications in Instance settings › **Applications**.
+  People then sign in to them with their Qory Apiary account, by OpenID Connect
+  (`docs/contract/sign-in.md`). An application reads the person's id, email address and
+  organisations, and nothing else. Its sign-in ends with the person's session.
+- The foot of the sidebar has a link to each connected application, on every page of a
+  workspace and of an organisation, for the organisation's members. It opens the
+  application in that organisation. A suspended organisation has no link.
 
 ### Changed
 
@@ -4742,6 +4749,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   shows only the title, the link and the description, formatted.
 - A gate no longer says "Read the inputs below, then approve."
 <!-- /feature -->
+- The organisation slug `oauth` is reserved, for the addresses that sign people in to
+  connected applications.
 
 ### Removed
 
@@ -4802,6 +4811,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+- The organisation menu no longer shows the button **Organisations**, a phone's way back, on
+  wide screens.
 <!-- feature: factory, workflow_model -->
 - The page of a run of several workflows shows the workflow that runs now, or ran last, in
   its header and as **Kind** in Details. Before, it showed the first one.
@@ -5482,6 +5493,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   that no session sent, which Forager's wall refuses with 403 and the rule
   `wall:run-api`, shows on the run's page as any denied request to the run API.
 <!-- /feature -->
+- **Log out** ends the whole session. While a person stays logged in, a newer token takes
+  the place of the session's token, after 7 days and at each new log-in. Before, a log-out
+  ended the newest token alone: an older one stayed valid for up to 14 days from when it
+  was made, and the pages opened with it stayed open. Logging in as someone else in the
+  same browser ends the session before it.
 
 ### Upgrading
 
@@ -5544,6 +5560,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+- `users_tokens` (20270101090000): a nullable column `session_id`, empty on every row, and a
+  partial index on it, built in one pass over the table, which takes no writes meanwhile. No
+  row changes. A rollback drops both.
+- `connected_applications` and `application_signing_keys` (20270101090100), and
+  `application_sign_ins` and `application_assertions` (20270101090200): new tables, of the
+  connected applications, the keys that sign what they read, the sign-ins, and the
+  assertions already used. They start empty. A rollback drops them.
 - `runs` (20261231170000, 20261231170100 and 20261231170200): the nullable columns
   `member_id`, `member_since` and `member_program`, empty on every row, with the check
   `runs_member_check`. The first migration adds them without a scan, the second validates
@@ -6630,6 +6653,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   has no such target, such as one moved by a take in again, gets none. A migration up
   again then leaves it with no adapter or collection.
 <!-- /feature -->
+- `20270101090000` adds the column `session_id` to `users_tokens`, and a partial index on
+  it: the first token of the session, in each token that takes its place. It rewrites no
+  row. A session's tokens from before the upgrade count as one session each.
+- `connected_applications` and `application_signing_keys` (20270101090100),
+  `application_assertions` and `application_sign_ins` (20270101090200): new tables, empty. A
+  rollback drops them.
 
 ## [0.1.0] - 2026-10-13
 

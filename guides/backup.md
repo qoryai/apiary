@@ -190,6 +190,9 @@ those settings is off, and the page and the log say so, until an instance admin 
 password again there. Mail set by `SMTP_RELAY` and the variables beside it does not depend
 on it.
 
+It also encrypts the key that signs people in to connected applications. Where that key
+cannot be read, Qory Apiary makes a new one at the next sign-in.
+
 <!-- feature: secrets -->
 **Losing `APIARY_ENCRYPTION_SECRET` loses every stored secret value.** There is no other
 copy and no way to recover them: each value has to be entered again, in the secret it

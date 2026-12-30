@@ -305,7 +305,7 @@ defmodule ApiaryProWeb.Edition do
   # Other names reserved at the top level. Not `organisation`: it is the slug a name
   # with no letter or digit gets.
   @instance_reserved ~w(
-    about account accounts app auth billing blog help home login logout oauth operator
+    about account accounts app auth billing blog help home login logout operator
     register signin signout signup static status support workspaces www
   )
 
