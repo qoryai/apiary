@@ -90,8 +90,8 @@ the developer documentation under [docs/](docs/).
 - Anytime you run into errors with no `current_scope` assign:
   - You failed to follow the Authenticated Routes guidelines, or you failed to pass `current_scope` to `<Layouts.app>`
   - **Always** fix the `current_scope` error by moving your routes to the proper `live_session` and ensure you pass `current_scope` as needed
-- Phoenix v1.8 moved the `<.flash_group>` component to the `Layouts` module. You are **forbidden** from calling `<.flash_group>` outside of the `layouts.ex` module
-- Out of the box, `core_components.ex` imports an `<.icon name="hero-x-mark" class="w-5 h-5"/>` component for hero icons. **Always** use the `<.icon>` component for icons, **never** use `Heroicons` modules or similar
+- The `<.flash_group>` component is in `QoryUI.Core` (`ui/`) and the layouts render it. You are **forbidden** from calling `<.flash_group>` outside of the `layouts.ex` module
+- `QoryUI.Core` (`ui/`) has an `<.icon name="hero-x-mark" class="w-5 h-5"/>` component for hero icons. **Always** use the `<.icon>` component for icons, **never** use `Heroicons` modules or similar
 - **Always** use the imported `<.input>` component for form inputs from `core_components.ex` when available. `<.input>` is imported and using it will save steps and prevent errors
 - If you override the default input classes (`<.input class="myclass px-2 py-1 rounded-lg">)`) class with your own values, no default classes are inherited, so your
 custom classes must fully style the input
@@ -111,7 +111,7 @@ custom classes must fully style the input
 - daisyUI **is** used here (the `:daisyui` dependency in `mix.exs`), with two custom themes,
   `qory` and `qory-dark`, defined in `ui/priv/css/theme.css`. Do not add a third theme or
   restyle a daisyUI component ad hoc; extend the theme. Components come from
-  `lib/apiary_web/components/core_components.ex`: a page composes them and does not write
+  `ui/lib/qory_ui` and `lib/apiary_web/components/core_components.ex`: a page composes them and does not write
   its own button, table or modal.
 - Out of the box **only the app.js and app.css bundles are supported**
   - You cannot reference an external vendor'd script `src` or link `href` in the layouts

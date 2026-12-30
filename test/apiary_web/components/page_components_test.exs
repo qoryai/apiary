@@ -4,7 +4,8 @@ defmodule ApiaryWeb.PageComponentsTest do
   import Phoenix.LiveViewTest
   import Phoenix.Component, only: [sigil_H: 2]
   import ApiaryWeb.PageComponents
-  import ApiaryWeb.CoreComponents, only: [button: 1]
+  import QoryUI.Page, only: [page_header: 1]
+  import QoryUI.Core, only: [button: 1]
 
   defp attribute(html, selector, name) do
     html

@@ -32,16 +32,8 @@ defmodule ApiaryWeb.RunComponents do
   import ApiaryWeb.RichText
   import ApiaryWeb.ExternalText, only: [external_text: 1]
 
-  import ApiaryWeb.CoreComponents,
-    only: [
-      avatar: 1,
-      badge: 1,
-      button: 1,
-      icon: 1,
-      mono: 1,
-      notice: 1,
-      term: 1
-    ]
+  import ApiaryWeb.CoreComponents, only: [avatar: 1, badge: 1, mono: 1, term: 1]
+  import QoryUI.Core, only: [button: 1, icon: 1, notice: 1]
 
   alias ApiaryWeb.Format
   # Called by its full name below: `PolicyComponents` imports this module.

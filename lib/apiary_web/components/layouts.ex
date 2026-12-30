@@ -848,7 +848,7 @@ defmodule ApiaryWeb.Layouts do
           phx-mounted={JS.ignore_attributes(["inert"])}
         >
           <.second_column :if={@second} second={@second} counts={@counts} />
-          <.content width={@width}>
+          <QoryUI.Page.content width={@width}>
             <%!-- The notices sit above the page's title, which takes the focus on a live
                navigation: the script describes the title by them (`#shell-notices`), so
                a screen reader reads them. No box of its own: the page's grid is theirs. --%>
@@ -856,12 +856,12 @@ defmodule ApiaryWeb.Layouts do
               <.notices scope={@scope} organisation={@organisation} counts={@counts} />
             </div>
             {render_slot(@inner_block)}
-          </.content>
+          </QoryUI.Page.content>
         </div>
       </div>
 
       <div :if={!@sidebar} id="shell-content" class="flex min-w-0 flex-col">
-        <.content width={@width}>{render_slot(@inner_block)}</.content>
+        <QoryUI.Page.content width={@width}>{render_slot(@inner_block)}</QoryUI.Page.content>
       </div>
 
       <%!-- The palette asks the sidebar's level: on a person's own page or an Instance
@@ -2142,23 +2142,6 @@ defmodule ApiaryWeb.Layouts do
     """
   end
 
-  # The main column. Every width starts at the same left edge, 32 px from the sidebar (24
-  # below 1024 px, 16 below 768); nothing is centred in the space beside it.
-  attr :width, :string, required: true
-  slot :inner_block, required: true
-
-  defp content(assigns) do
-    ~H"""
-    <main id="main" tabindex="-1" class="min-w-0 flex-1 outline-none">
-      <div class={["q-page", "q-page-#{@width}"]}>
-        <div class="grid grid-cols-[minmax(0,1fr)] gap-6">
-          {render_slot(@inner_block)}
-        </div>
-      </div>
-    </main>
-    """
-  end
-
   # The sidebar: the pages of the page's scope, in their groups, each a `<nav>` with its
   # own name; the targets the person pinned, on a workspace's pages. At the foot the
   # scope's settings, Workspace settings or Organisation settings, the current entry on
@@ -3018,123 +3001,6 @@ defmodule ApiaryWeb.Layouts do
         {render_slot(@inner_block)}
       </h1>
       <p :if={@subtitle != []} class="text-sm/5 text-muted">{render_slot(@subtitle)}</p>
-    </div>
-    """
-  end
-
-  @doc """
-  Shows the flash group as toasts, bottom-right.
-
-  ## Examples
-
-      <.flash_group flash={@flash} />
-  """
-  attr :flash, :map, required: true, doc: "the map of flash messages"
-  attr :id, :string, default: "flash-group", doc: "the optional id of flash container"
-
-  def flash_group(assigns) do
-    ~H"""
-    <div
-      id={@id}
-      aria-live="polite"
-      class="toast toast-end toast-bottom pointer-events-none z-[60] p-4 max-sm:inset-x-0 sm:p-6"
-    >
-      <.flash kind={:info} flash={@flash} />
-      <.flash kind={:error} flash={@flash} />
-
-      <.flash
-        id="client-error"
-        kind={:error}
-        title={gettext("Connection lost.")}
-        spinner
-        phx-disconnected={
-          show(".phx-client-error #client-error")
-          |> JS.remove_attribute("hidden", to: ".phx-client-error #client-error")
-        }
-        phx-connected={hide("#client-error") |> JS.set_attribute({"hidden", ""})}
-        hidden
-      >
-        {gettext("Reconnecting. Your changes are safe.")}
-      </.flash>
-
-      <.flash
-        id="server-error"
-        kind={:error}
-        title={gettext("Something went wrong on our side.")}
-        spinner
-        phx-disconnected={
-          show(".phx-server-error #server-error")
-          |> JS.remove_attribute("hidden", to: ".phx-server-error #server-error")
-        }
-        phx-connected={hide("#server-error") |> JS.set_attribute({"hidden", ""})}
-        hidden
-      >
-        {gettext("Reconnecting.")}
-      </.flash>
-    </div>
-    """
-  end
-
-  @doc """
-  The theme toggle: an icon-only button showing the theme on screen, opening
-  the three-way menu (Auto, Light, Dark). In the auth header its tooltip opens
-  to the left; in the top bar, below.
-  """
-  attr :tooltip, :string, default: "tooltip-left", values: ~w(tooltip-left tooltip-bottom)
-
-  def theme_menu(assigns) do
-    ~H"""
-    <div
-      id="theme-menu"
-      class="theme-menu dropdown dropdown-end"
-      phx-hook="Menu"
-      phx-mounted={JS.ignore_attributes(["class"])}
-    >
-      <button
-        id="theme-menu-button"
-        type="button"
-        class={["tooltip btn btn-ghost btn-square inline-flex", @tooltip]}
-        data-tip={gettext("Theme")}
-        aria-label={gettext("Theme")}
-        aria-haspopup="menu"
-        aria-expanded="false"
-        phx-mounted={JS.ignore_attributes(["aria-expanded"])}
-      >
-        <.icon name="hero-sun" class="size-4 dark:hidden" />
-        <.icon name="hero-moon" class="hidden size-4 dark:inline-block" />
-      </button>
-      <ul
-        class="menu menu-sm dropdown-content mt-1.5 w-40 min-w-0"
-        role="menu"
-        aria-label={gettext("Theme")}
-      >
-        <li
-          :for={
-            {theme, icon, label} <- [
-              {"system", "hero-computer-desktop", gettext("Auto")},
-              {"light", "hero-sun", gettext("Light")},
-              {"dark", "hero-moon", gettext("Dark")}
-            ]
-          }
-          role="none"
-        >
-          <button
-            id={"theme-menu-#{theme}"}
-            type="button"
-            role="menuitemradio"
-            tabindex="-1"
-            phx-click={JS.dispatch("phx:set-theme")}
-            phx-mounted={JS.ignore_attributes(["aria-checked"])}
-            data-phx-theme={theme}
-            aria-checked="false"
-            data-menu-close
-          >
-            <.icon name={icon} class="size-4" />
-            <span class="flex-1">{label}</span>
-            <.icon name="hero-check-micro" class="theme-check size-4 !text-base-content" />
-          </button>
-        </li>
-      </ul>
     </div>
     """
   end

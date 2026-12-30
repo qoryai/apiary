@@ -139,11 +139,15 @@ defmodule ApiaryWeb do
 
       # HTML escaping functionality
       import Phoenix.HTML
+      # The components of the shared look (ui/). Some pages define a `content`, and
+      # `avatar` is the console's, which knows a former member.
+      import QoryUI.Core, except: [avatar: 1]
+      import QoryUI.Page, only: [page_header: 1]
       # Core UI components
       import ApiaryWeb.CoreComponents
       # The components of the runs, run and connections pages
       import ApiaryWeb.RunComponents
-      # The patterns every page is built from: its header, a thing's tabs, a settings
+      # The patterns every page is built from: a thing's tabs, a settings
       # page, a form page, the line of what a run receives
       import ApiaryWeb.PageComponents
       # Whole translated sentences with marked-up parts

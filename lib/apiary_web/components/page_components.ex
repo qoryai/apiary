@@ -4,7 +4,6 @@ defmodule ApiaryWeb.PageComponents do
   (`ApiaryWeb.Layouts.app/1`). They are structure, not new looks: each draws with the
   tokens and classes the console already has.
 
-  - `page_header/1`: a page's title, its one-line description and its actions.
   - `page_tabs/1`: a thing's tabs (a target, a node, a run): links, Overview first and
     Settings last, set apart at the bar's right end.
   - `settings_page/1`: a page of a level's settings, its section the `<h1>`; the frame names
@@ -17,61 +16,18 @@ defmodule ApiaryWeb.PageComponents do
   - `context_column/1`: a form with its context, headed "About" and the page's topic, in a
     column beside it.
 
-  Two more patterns are `ApiaryWeb.CoreComponents`': the confirmation in place, never a
+  A page's header is the shared look's, `page_header/1` of `QoryUI.Page`. Two more
+  patterns are `ApiaryWeb.CoreComponents`': the confirmation in place, never a
   dialog (`inline_confirm/1`, and a deletion's, `ApiaryWeb.SettingsComponents.deletion_confirm/1`),
   and the empty state (`empty_state/1`).
   """
   use Phoenix.Component
   use Gettext, backend: ApiaryWeb.Gettext
 
-  import ApiaryWeb.CoreComponents, only: [icon: 1]
+  import QoryUI.Core, only: [icon: 1]
 
   alias ApiaryWeb.Format
   alias ApiaryWeb.SettingsComponents
-
-  @doc """
-  page_header/1 is a page's header: its title, the page's one `<h1>`; one line under it of
-  what the page is for (`description`); and at the right at most one primary and one
-  default action (`actions`), or, where the page makes two peer kinds, two default
-  actions and no primary, as on Machines; under the title on a phone. Beside the title, a
-  state or a tag (`badge`); under the description, what the page says of itself before
-  its content, such as the line of a narrowed list (`inner_block`).
-
-      <.page_header title={gettext("Machines")}>
-        <:description>{gettext("The machines and pools your runs run on.")}</:description>
-        <:actions>
-          <.button patch={new_node_path}>{gettext("New machine")}</.button>
-          <.button patch={new_pool_path}>{gettext("New pool")}</.button>
-        </:actions>
-      </.page_header>
-  """
-  attr :id, :string, default: "page-header"
-  attr :title, :string, required: true
-  attr :class, :any, default: nil
-  slot :badge, doc: "beside the title: a state or a tag"
-  slot :description, doc: "one line: what the page is for"
-  slot :actions, doc: "at most one primary and one default action"
-  slot :inner_block, doc: "under the description, before the page's content"
-
-  def page_header(assigns) do
-    ~H"""
-    <header id={@id} class={["q-page-head", @class]}>
-      <div class="q-page-head-main">
-        <div class="q-page-head-title">
-          <h1 id={"#{@id}-title"} class="q-page-h1 outline-none" tabindex="-1">{@title}</h1>
-          {render_slot(@badge)}
-        </div>
-        <p :if={@description != []} id={"#{@id}-description"} class="q-page-desc">
-          {render_slot(@description)}
-        </p>
-        {render_slot(@inner_block)}
-      </div>
-      <div :if={@actions != []} id={"#{@id}-actions"} class="q-page-actions">
-        {render_slot(@actions)}
-      </div>
-    </header>
-    """
-  end
 
   @doc """
   page_tabs/1 is a thing's tabs, under its header: a target's, a node's or a run's. Links,

@@ -459,7 +459,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
 
       html =
         rendered_to_string(~H"""
-        <CoreComponents.button id="older" patch="/runs?page=2">Older</CoreComponents.button>
+        <QoryUI.Core.button id="older" patch="/runs?page=2">Older</QoryUI.Core.button>
         """)
 
       assert [_] = html |> LazyHTML.from_fragment() |> LazyHTML.query("a#older") |> Enum.to_list()
@@ -470,7 +470,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
 
       html =
         rendered_to_string(~H"""
-        <CoreComponents.button id="newer" patch="/policy/history" disabled>Newer</CoreComponents.button>
+        <QoryUI.Core.button id="newer" patch="/policy/history" disabled>Newer</QoryUI.Core.button>
         """)
 
       doc = LazyHTML.from_fragment(html)
@@ -600,7 +600,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
             >
               Runs that use it are refused from their next request.
               <:action>
-                <CoreComponents.button variant="danger" size="xs">Yes, revoke</CoreComponents.button>
+                <QoryUI.Core.button variant="danger" size="xs">Yes, revoke</QoryUI.Core.button>
               </:action>
             </CoreComponents.inline_confirm>
           </:confirm>
@@ -771,7 +771,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
         >
           The secret and its value are deleted. This cannot be undone.
           <:action>
-            <CoreComponents.button variant="danger" size="xs">Yes, delete</CoreComponents.button>
+            <QoryUI.Core.button variant="danger" size="xs">Yes, delete</QoryUI.Core.button>
           </:action>
         </CoreComponents.inline_confirm>
         """)
@@ -796,7 +796,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
       assert length(lucide) == 6
 
       for name <- ["hero-x-mark-micro" | lucide] do
-        html = render_component(&CoreComponents.icon/1, name: name, class: "size-3.5 text-error")
+        html = render_component(&QoryUI.Core.icon/1, name: name, class: "size-3.5 text-error")
         span = html |> LazyHTML.from_fragment() |> LazyHTML.query("span")
 
         assert LazyHTML.attribute(span, "class") == ["#{name} size-3.5 text-error"]

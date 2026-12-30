@@ -203,7 +203,7 @@ page and an Instance page, the one the person came from (Two levels, below).
   `Instance settings / Configuration`.
 - **Landmarks.** A Skip to content link is the first thing in the tab order and targets
   the one `<main id="main">`. A page has one `<h1>`, the title of its header
-  (`PageComponents.page_header/1`, or `<.header>`), which also holds a one-line
+  (`QoryUI.Page.page_header/1`, or `<.header>`), which also holds a one-line
   description and at most one primary and one default action, or, where the page makes
   two peer kinds (Machines: New machine and New pool), two default actions and no
   primary. Card titles are `<h2>`.
@@ -1904,7 +1904,10 @@ mark and the theme menu.
 ## Components
 
 A page composes components; it never writes a custom button, input, table, modal or
-badge. The general ones are in `ApiaryWeb.CoreComponents` (`core_components.ex`); the
+badge. Those of the shared look are in `ui/` ([its README](../ui/README.md)): `QoryUI.Core` has the
+mark, messages, buttons, tooltips, the theme choice and icons, `QoryUI.Page` the main column and
+a page's header, `QoryUI.Frame` the top bar and its menus. The console's general ones are in
+`ApiaryWeb.CoreComponents` (`core_components.ex`); the
 ones a group of pages shares are beside them: `RunComponents` for the runs list (its
 Filter menu's sections, the rail, the pager, the runs table and the preview), the run page
 and Network access, `RunPageComponents` for the run page,
@@ -1913,8 +1916,9 @@ every page is built from inside the frame, `SettingsComponents` for the settings
 `ApiaryWeb.RichText` for a translated sentence with markup in it. A look a second page
 needs becomes a component, or an attribute of one, not a copy.
 
-- **`ApiaryWeb.PageComponents`**: `page_header/1`, a page's title (its one `<h1>`,
-  `tabindex="-1"`), one line of what it is for and its actions; `page_tabs/1`, a thing's
+- **`QoryUI.Page.page_header/1`**: a page's title (its one `<h1>`, `tabindex="-1"`), one line
+  of what it is for and its actions.
+- **`ApiaryWeb.PageComponents`**: `page_tabs/1`, a thing's
   tabs (a target's, a machine's, a run's), links, Settings, where the thing has it, last and
   set apart at the bar's right end, and a settings section's
   (`place="section"`, in the flow, wrapping); `settings_page/1`, a page of a level's
@@ -2146,7 +2150,7 @@ reloads the page when one changes.
 ## Colour and themes
 
 `ui/priv/css/theme.css` defines two daisyUI themes, `qory` (light, the default) and `qory-dark`. The
-script in `root.html.heex` sets `data-theme` from the theme menu (Auto, Light or Dark,
+script in the page's head (`QoryUI.Page.theme_script/1`) sets `data-theme` from the theme menu (Auto, Light or Dark,
 kept in `localStorage`); Auto follows the system, and without JavaScript the
 `prefers-color-scheme` block does the same. The dark theme is designed separately, not
 inverted.

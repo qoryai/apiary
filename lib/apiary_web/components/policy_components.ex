@@ -20,19 +20,18 @@ defmodule ApiaryWeb.PolicyComponents do
   import ApiaryWeb.CoreComponents,
     only: [
       avatar: 1,
-      button: 1,
       filter_menu: 1,
       filter_tokens: 1,
-      icon: 1,
       list_search: 1,
       menu_divider: 1,
       menu_heading: 1,
       menu_item: 1,
-      notice: 1,
       row_menu: 1,
       sort_menu: 1,
       views: 1
     ]
+
+  import QoryUI.Core, only: [button: 1, icon: 1, notice: 1]
 
   import ApiaryWeb.RichText
 

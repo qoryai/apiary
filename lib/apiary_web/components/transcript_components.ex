@@ -43,7 +43,7 @@ defmodule ApiaryWeb.TranscriptComponents do
   use Phoenix.Component
   use Gettext, backend: ApiaryWeb.Gettext
 
-  import ApiaryWeb.CoreComponents, only: [icon: 1]
+  import QoryUI.Core, only: [icon: 1]
   import ApiaryWeb.ExternalText, only: [external_text: 1]
 
   alias Apiary.Sources.Body

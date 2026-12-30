@@ -4,6 +4,7 @@ defmodule ApiaryWeb.Storybook.Lists.RowConfirm do
   use Phoenix.Component
 
   import ApiaryWeb.CoreComponents
+  import QoryUI.Core, except: [avatar: 1]
 
   def doc,
     do:

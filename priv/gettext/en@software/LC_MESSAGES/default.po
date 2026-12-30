@@ -9181,11 +9181,6 @@ msgstr ""
 msgid "Connecting…"
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Connection lost."
-msgstr ""
-
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
 msgid "Connections before this item were decided by %{version}."
@@ -10305,7 +10300,6 @@ msgstr ""
 msgid "Disk (GiB)"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/live/instance_live/machine_types.ex
 #, elixir-autogen, elixir-format
 msgid "Dismiss"
@@ -18918,15 +18912,9 @@ msgstr ""
 msgid "Reconnecting"
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
 #: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "Reconnecting."
-msgstr ""
-
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Reconnecting. Your changes are safe."
 msgstr ""
 
 #: lib/apiary_web/components/layouts.ex
@@ -21663,11 +21651,6 @@ msgstr ""
 #: lib/apiary_web/components/backlog_components.ex
 #, elixir-autogen, elixir-format
 msgid "Someone took this %{item} in already, in another workspace."
-msgstr ""
-
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Something went wrong on our side."
 msgstr ""
 
 #: lib/apiary_web/components/core_components.ex

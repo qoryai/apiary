@@ -3,7 +3,7 @@ defmodule ApiaryWeb.Storybook.Page.PageTabs do
   use PhoenixStorybook.Story, :component
 
   def function, do: &ApiaryWeb.PageComponents.page_tabs/1
-  def imports, do: [{ApiaryWeb.CoreComponents, icon: 1}]
+  def imports, do: [{QoryUI.Core, icon: 1}]
   def container, do: {:div, class: "w-full p-6 [--q-gutter:1.5rem] [--q-bar:0px]"}
 
   def variations do

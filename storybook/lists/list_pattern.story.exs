@@ -4,6 +4,7 @@ defmodule ApiaryWeb.Storybook.Lists.ListPattern do
   use Phoenix.Component
 
   import ApiaryWeb.CoreComponents
+  import QoryUI.Core, except: [avatar: 1]
 
   alias ApiaryWeb.RunComponents
 

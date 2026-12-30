@@ -3,7 +3,7 @@ defmodule ApiaryWeb.Storybook.Foundations.Icons do
   use PhoenixStorybook.Story, :page
   use Phoenix.Component
 
-  import ApiaryWeb.CoreComponents, only: [icon: 1, logo_mark: 1]
+  import QoryUI.Core, only: [icon: 1, logo_mark: 1]
 
   alias ApiaryWeb.{Layouts, PolicyComponents, RunComponents}
   alias ApiaryWeb.PolicyLive.{Common, RuleList}

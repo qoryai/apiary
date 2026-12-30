@@ -626,9 +626,9 @@ defmodule ApiaryWeb.PolicyComponentsTest do
           >
             This takes effect within a heartbeat.
             <:action>
-              <ApiaryWeb.CoreComponents.button variant="danger" size="xs">
+              <QoryUI.Core.button variant="danger" size="xs">
                 Yes, remove
-              </ApiaryWeb.CoreComponents.button>
+              </QoryUI.Core.button>
             </:action>
           </ApiaryWeb.CoreComponents.inline_confirm>
         </:confirm>

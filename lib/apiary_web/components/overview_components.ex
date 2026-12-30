@@ -22,15 +22,8 @@ defmodule ApiaryWeb.OverviewComponents do
 
   import ApiaryWeb.RichText
 
-  import ApiaryWeb.CoreComponents,
-    only: [
-      button: 1,
-      code_block: 1,
-      icon: 1,
-      listening: 1,
-      sparkline: 1,
-      steps: 1
-    ]
+  import ApiaryWeb.CoreComponents, only: [code_block: 1, listening: 1, sparkline: 1, steps: 1]
+  import QoryUI.Core, only: [button: 1, icon: 1]
 
   import ApiaryWeb.ExternalText, only: [external_text: 1]
 
