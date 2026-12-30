@@ -369,13 +369,13 @@ defmodule Apiary.WorkItems.TestWorkItemTest do
   end
 
   describe "the Work items list" do
-    test "shows a test work item in every view, count, band, owner filter and the sidebar's count",
+    test "shows a test work item in the open and closed views, bands and owner filter, and as waiting for nobody once its run passed",
          ctx do
       %{scope: scope} = ctx
 
       closed_test = close!(test_item!(scope))
 
-      # Each waits at Confirm for its owner, the reader.
+      # Each is at Confirm. The test's run passed, so only the other one waits for the reader.
       listed = work_item_fixture(scope)
       test_item = test_item!(scope)
       Repo.delete_all(from r in DispatchRun, where: r.work_item_id == ^test_item.id)
@@ -390,7 +390,11 @@ defmodule Apiary.WorkItems.TestWorkItemTest do
       assert Enum.sort(Enum.map(page.rows, & &1.id)) ==
                Enum.sort([listed.public_id, test_item.public_id])
 
-      assert page.counts == %{open: 2, you: 2, closed: 1}
+      assert page.counts == %{open: 2, you: 1, closed: 1}
+
+      you = WorkItems.list_work_items(scope, %{"view" => "you"})
+      assert Enum.map(you.rows, & &1.id) == [listed.public_id]
+      assert WorkItems.count_waiting_on(scope) == 1
 
       row = Enum.find(page.rows, &(&1.id == test_item.public_id))
 
@@ -410,7 +414,6 @@ defmodule Apiary.WorkItems.TestWorkItemTest do
       assert Enum.sort(ids) == Enum.sort([listed.public_id, test_item.public_id])
 
       assert WorkItems.list_filter_values(scope, :owner) == [%{key: scope.user.id, count: 3}]
-      assert WorkItems.count_waiting_on(scope) == 2
 
       # Its collection title is no collection, so the Filter menu offers it as none.
       assert WorkItems.list_filter_values(scope, :collection) == [

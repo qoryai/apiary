@@ -13,18 +13,15 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewWithoutSecurityTest do
 
   setup do
     Application.put_env(:apiary, ApiaryWeb.WorkspaceLive.Overview,
-      coalesce: 0,
-      announce: 0,
-      quiet_tick: 3_600_000,
+      coalesce: 3_600_000,
       refresh: 3_600_000
     )
 
     :ok
   end
 
-  # A workspace with something of everything the policy has an opinion on: a denied
-  # destination (an allow to offer), runs under the machines' own policies (the unmanaged
-  # item), a lost run (an item that is the record's, not the policy's).
+  # A workspace whose runs the policy would have something to say of: a denied destination,
+  # under the machines' own policies, and a lost run.
   defp record(scope) do
     started_run(scope, shop(),
       egress: [%{"host" => "files.cdn.example", "decision" => "denied", "rule" => ""}]
@@ -122,51 +119,16 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewWithoutSecurityTest do
       refute subscribed_to_policy?(nodes, scope)
     end
 
-    test "the overview reads nothing of the policy", %{conn: conn, scope: scope} do
+    test "the overview is a page that never had a policy", %{conn: conn, scope: scope} do
       record(scope)
       {view, reads} = policy_reads(fn -> open(conn, scope) end)
-
-      assert reads == []
-      assert has_element?(view, "#overview-strip")
-    end
-
-    test "the overview is a page that never had a policy", %{conn: conn, scope: scope} do
-      lost = record(scope)
-      view = open(conn, scope)
       html = render(view)
 
-      # No card, no item, no act, no link, no word.
-      refute has_element?(view, "#overview-policy")
-      refute has_element?(view, "#policy-error")
+      assert reads == []
       refute has_element?(view, "a[href^='#{workspace_path(scope, "/policy")}']")
-      refute has_element?(view, "#attention li[data-kind=denied]")
-      refute has_element?(view, "#attention li[data-kind=enforce]")
-      refute has_element?(view, "#attention li[data-kind=unmanaged]")
-      refute has_element?(view, "#attention li[data-kind=behind]")
-      refute has_element?(view, "[phx-click*=rule_open]")
       refute html =~ ~r/polic/i
       refute html =~ ~r/\b(enforce|observe)\b/i
-      refute html =~ ~r/Workspace default|Not served/
-
-      # What the record says stays: the lost run is still an act, the denials are counted.
-      assert has_element?(view, "#att-run-#{lost.public_id}")
-      assert has_element?(view, "#overview-strip-denied", "1")
-      assert has_element?(view, "#overview-strip", "to 1 host")
-      assert has_element?(view, "#overview-retention")
-    end
-
-    test "an allow asked for anyway opens nothing", %{conn: conn, scope: scope} do
-      record(scope)
-      view = open(conn, scope)
-
-      id = "att-denied-#{:erlang.phash2({"files.cdn.example", 443, ""}, 4_294_967_296)}"
-
-      for level <- ~w(target workspace choose),
-          do: render_hook(view, "rule_open", %{"id" => id, "level" => level})
-
-      render_hook(view, "rule_submit", %{})
-      refute has_element?(view, "#rule-panel")
-      assert Policy.list_rules(scope, nil) == []
+      assert has_element?(view, "#overview-runs strong", "2")
     end
   end
 
@@ -174,25 +136,11 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewWithoutSecurityTest do
     @describetag with_features: [:observability, :security]
     @describetag needs: :security
 
-    test "the same workspace has the Policy entry, the card, the items and the allow", %{
-      conn: conn,
-      scope: scope
-    } do
+    test "the same workspace has the Policy entry and its mode", %{conn: conn, scope: scope} do
       record(scope)
-      {view, reads} = policy_reads(fn -> open(conn, scope) end)
+      view = open(conn, scope)
 
-      # The probe the page without security passes hears the policy's reads here.
-      assert reads != []
-      assert render(view) =~ ~r/polic/i
       assert has_element?(view, "#nav-policy[href='#{workspace_path(scope, "/policy")}']")
-
-      assert has_element?(
-               view,
-               "#overview-policy-open[href='#{workspace_path(scope, "/policy")}']"
-             )
-
-      assert has_element?(view, "#attention li[data-kind=denied] [phx-click*=rule_open]")
-      assert subscribed_to_policy?(view, scope)
       assert Map.has_key?(UserAuth.nav_counts(scope), :mode)
     end
   end

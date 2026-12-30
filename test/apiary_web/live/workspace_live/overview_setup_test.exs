@@ -31,9 +31,7 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewSetupTest do
 
   setup do
     Application.put_env(:apiary, ApiaryWeb.WorkspaceLive.Overview,
-      coalesce: 0,
-      announce: 0,
-      quiet_tick: 3_600_000,
+      coalesce: 3_600_000,
       refresh: 3_600_000
     )
 
@@ -193,7 +191,7 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewSetupTest do
       refute has_element?(lv, "#overview-set-up-who")
 
       assert words(lv, "#overview-set-up-continue") == "Continue: Work sources"
-      refute has_element?(lv, "#overview-activity")
+      refute has_element?(lv, "#overview")
       refute has_element?(lv, "#onboarding")
 
       collection = collection_fixture(scope)
@@ -543,7 +541,7 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewSetupTest do
 
     refute has_element?(view, "#setup")
     refute has_element?(view, "#onboarding")
-    assert has_element?(view, "#overview-activity")
+    assert has_element?(view, "#overview-empty")
   end
 
   test "without the feature, the Overview opens with the empty workspace's box", %{

@@ -4595,8 +4595,7 @@ defmodule ApiaryWeb.RunComponents do
 
   @doc """
   Why no rule here changes the row: a faint lock, its hint (`data-tip`) reachable by the
-  keyboard. The Overview's To review list draws the same lock for a host that every run
-  is allowed.
+  keyboard.
   """
   def act_lock(assigns) do
     ~H"""
@@ -4738,7 +4737,7 @@ defmodule ApiaryWeb.RunComponents do
 
   @doc """
   What a row's Allow or Deny opens: a panel in place, in the page's flow under the row it
-  is of (`connection_row/1`'s `panel`, a To review item), never an overlay. `panel`
+  is of (`connection_row/1`'s `panel`), never an overlay. `panel`
   is the page's state of it:
 
       %{anchor:, action: :allow | :deny, host:, path:, pattern:, page: :run | :workspace, level:,

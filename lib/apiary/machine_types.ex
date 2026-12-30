@@ -227,11 +227,23 @@ defmodule Apiary.MachineTypes do
   def unserved_run(%Workspace{} = workspace, %DispatchRun{} = run) do
     with [_pool | _rest] = pools <- Apiary.WorkspaceSetup.serving_pools(workspace),
          default = default_type(),
-         {key, _spec, _was_default?} = type <- run_type(run, default),
-         false <- Enum.any?(pools, &takes?(&1, type, default)) do
+         {key, _spec, _was_default?} <- run_type(run, default),
+         [] <- takers(pools, run, default) do
       key
     else
       _served -> nil
+    end
+  end
+
+  @doc false
+  # takers/3 is those of `pools`, node pools that serve the workspace of `run`, that can take
+  # it by its machine type, with `default` the default type: each of them for a run with no
+  # type.
+  @spec takers([Node.t()], %DispatchRun{}, %MachineType{} | nil) :: [Node.t()]
+  def takers(pools, %DispatchRun{} = run, default) do
+    case run_type(run, default) do
+      nil -> pools
+      type -> Enum.filter(pools, &takes?(&1, type, default))
     end
   end
 

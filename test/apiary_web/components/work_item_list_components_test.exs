@@ -261,7 +261,7 @@ defmodule ApiaryWeb.WorkItemListComponentsTest do
 
     test "the views' notes" do
       assert render_component(&L.view_note/1, view: :you) =~
-               "Work items that wait for you to approve the proposal. Oldest first."
+               "Oldest first."
 
       for view <- [:open, :closed],
           do: assert(render_component(&L.view_note/1, view: view) |> String.trim() == "")

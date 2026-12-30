@@ -620,7 +620,7 @@ Every instance has the whole database schema whatever its features, so nothing i
 migrated.
 
 <!-- feature: factory -->
-### The instance's pool and gateway
+### Instance pool and gateway
 
 | Variable | Required or default | Meaning and accepted values |
 |---|---|---|
@@ -808,7 +808,9 @@ a new instance starts with the list in its release.
 A new instance is set up with its **set-up link**
 ([Set up a new instance](#set-up-a-new-instance)): the person who opens it creates the
 instance's organisation and is its owner, then creates its workspace on the kind cards of
-the organisation's overview. The instance has that one organisation and that one workspace.
+the organisation's overview. An owner adds more workspaces ([Workspaces and deleting an
+organisation](organisations.md)), and an instance admin more organisations ([Instance
+admins](admin.md#instance-settings)).
 The organisation is the instance owner, and its owners are the instance's **instance
 admins** ([The instance admins](#the-instance-admins)); to everyone in it, it is an
 organisation like any other. Until the link is used nobody signs up: the sign-up and
@@ -955,10 +957,10 @@ Two pages come after the set-up link's page:
 2. **The organisation's overview**, at `/<organisation>`, creates the organisation's
    workspace. Under **What will your first workspace do?**, it shows one card for each
    type of workspace: **Software factory**, where agents change code in your
-   repositories. Select **Choose** on the card. It creates the workspace, named after the
-   type: *Software factory*, at `/acme/software-factory` for an organisation named
-   `Acme`. The type can't be changed after. **Choose** then opens the workspace's step
-   **Name**: keep the name or type another, such as `Main`, and select **Save and next**.
+   repositories. Select the card, then **Create workspace** on its page. It creates the
+   workspace, named after the type: *Software factory*, at `/acme/software-factory` for an
+   organisation named `Acme`. The type can't be changed after. **Create workspace** then
+   opens the workspace's step **Name**: keep the name or type another, such as `Main`, and select **Save and next**.
    The workspace's address follows its name, so `Main` moves it to `/acme/main`, and the
    step opens the workspace's overview there. Until the workspace exists, a sign-in of a
    member of the organisation opens the overview, and only an owner creates the
@@ -1175,7 +1177,7 @@ people and machines, all under `example.com` and other example names. Never load
 instance people work in.
 
 1. Set up the instance with the organisation name **Acme**. On Acme's overview, `/acme`,
-   select **Choose** on **Software factory**, and at the step **Name** type `Main`
+   select **Software factory**, then **Create workspace**, and at the step **Name** type `Main`
    ([Set up a new instance](#set-up-a-new-instance)). The demo fills the workspace at
    `/acme/main`.
 2. Run on the release:

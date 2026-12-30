@@ -708,9 +708,9 @@ defmodule Apiary.Runs.Run do
   def paused?(_run), do: false
 
   @doc """
-  The days a lost run counts as lost recently, from its `lost_at`: the Overview lists it
-  that long, and retention prunes nothing of it before (`Apiary.Retention`), so the record
-  a gateway kept through a shorter outage still finds the run.
+  The days from its `lost_at` in which retention prunes nothing of a lost run
+  (`Apiary.Retention`), so the record a gateway kept through a shorter outage still finds
+  the run.
   """
   def lost_days, do: 7
 

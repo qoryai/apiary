@@ -351,10 +351,10 @@ When the machines could not reach Qory Apiary for a while, each gateway keeps wh
 runs recorded and sends it once Qory Apiary answers again. Qory Apiary reads a heartbeat
 by when it was recorded, not when it arrived, so the catch-up shows what happened:
 
-- A run that ended during the outage stays **Lost**, and under **To review** on the
-  Overview, until its end arrives; then it shows how it ended. A run that is still alive
-  comes back as soon as its recent heartbeats arrive.
-- The alive counts, in the sidebar and on the Overview, count only the runs alive now.
+- A run that ended during the outage stays **Lost** until its end arrives; then it shows
+  how it ended. A run that is still alive comes back as soon as its recent heartbeats
+  arrive.
+- The number beside **Runs** in the sidebar counts only the runs alive now.
 - An access key's **Last heartbeat** is when its newest heartbeat was recorded, allowing 5
   minutes for the machine's clock, and never later than it arrived.
 - A new run opens during a catch-up, on a machine or pool the catching-up runs had filled
@@ -391,5 +391,5 @@ Deleting a machine or pool revokes its keys and cancels a command not yet run. S
 a member revokes nothing: a key belongs to its machine or pool, not to the person who added it, so revoke the
 keys that should stop too.
 
-The workspace's overview lists, under **To review**, an active key nobody has used for
-30 days, with **Revoke** leading to its card. A key nobody uses is a key to revoke.
+The machine's **Access key** tab marks an active key that nobody has used for 30 days, such
+as "Not seen for 45 days". A key nobody uses is a key to revoke.

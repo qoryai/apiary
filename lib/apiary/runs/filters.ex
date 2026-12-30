@@ -37,7 +37,8 @@ defmodule Apiary.Runs.Filters do
   target holds it; the destinations whose host or path holds it. `apply_query/3` reads what
   the reader typed: `qualifier:value` words set the filters the URL carries (`target:`
   or the domain's word for it, `repo:` or `repository:` in the software domain, `state:`,
-  `runtime:`, `host:`, `machine:` (or `node:`, its older word), `machine-type:`, `item:`, `started:` and `denied:` on the runs list; `target:`, `host:`,
+  `runtime:`, `host:`, `machine:` (or `node:`, its older word), `machine-type:`, `workflow:`,
+  `item:`, `started:` and `denied:` on the runs list; `target:`, `host:`,
   `decision:`, `tools:` and `seen:` on the connections), and
   the other words are `q`. A value in double quotes may hold spaces. A word whose qualifier
   the page does not know is free text; a qualifier it knows with a value it cannot read is
@@ -46,6 +47,9 @@ defmodule Apiary.Runs.Filters do
   `machine_type` is the key of a machine type (`machine_type=large`, typed
   `machine-type:large`): the runs whose run of the queue was queued on that type
   (`Apiary.MachineTypes`). `machine:` means a node.
+
+  `workflow` is the id of a workflow (`workflow=analyze-ticket`, typed
+  `workflow:analyze-ticket`): the runs that ran it, and those that are to run it.
 
   `item` is a work item's number in the workspace (`item=3`, typed `item:3` or `item:#3`):
   the runs of its runs of the queue.
@@ -115,6 +119,7 @@ defmodule Apiary.Runs.Filters do
       "machine" => :node,
       "node" => :node,
       "machine-type" => :machine_type,
+      "workflow" => :workflow,
       "item" => :item,
       "started" => :started,
       "denied" => :denied,
@@ -137,6 +142,7 @@ defmodule Apiary.Runs.Filters do
             host: nil,
             node: nil,
             machine_type: nil,
+            workflow: nil,
             item: nil,
             q: nil,
             since: "all",
@@ -164,6 +170,7 @@ defmodule Apiary.Runs.Filters do
           host: nil | String.t(),
           node: nil | String.t(),
           machine_type: nil | String.t(),
+          workflow: nil | String.t(),
           item: nil | pos_integer(),
           q: nil | String.t(),
           since: nil | String.t(),
@@ -305,6 +312,7 @@ defmodule Apiary.Runs.Filters do
         {node, d13} = read(params, "node", &text/1)
         {item, d14} = read(params, "item", &item/1)
         {machine_type, d15} = read(params, "machine_type", &text/1)
+        {workflow, d16} = read(params, "workflow", &text/1)
 
         %{
           filters
@@ -313,9 +321,10 @@ defmodule Apiary.Runs.Filters do
             denials: denials == true,
             node: node,
             machine_type: machine_type,
+            workflow: workflow,
             item: item,
             per: per || @default_per,
-            dropped: filters.dropped ++ d9 ++ d10 ++ d11 ++ d12 ++ d13 ++ d14 ++ d15
+            dropped: filters.dropped ++ d9 ++ d10 ++ d11 ++ d12 ++ d13 ++ d14 ++ d15 ++ d16
         }
 
       :connections ->
@@ -356,6 +365,7 @@ defmodule Apiary.Runs.Filters do
       {"host", f.host},
       {"node", f.node},
       {"machine_type", f.machine_type},
+      {"workflow", f.workflow},
       {"item", f.item && Integer.to_string(f.item)},
       {"q", q_param(f)},
       {"since", f.since not in [nil, @default_since[kind]] && f.since},
@@ -378,7 +388,8 @@ defmodule Apiary.Runs.Filters do
   """
   def any?(%__MODULE__{kind: kind} = f) do
     f.states != [] or f.target != nil or f.runtime != nil or f.host != nil or f.node != nil or
-      f.machine_type != nil or f.item != nil or f.q != nil or f.since != @default_since[kind] or
+      f.machine_type != nil or f.workflow != nil or f.item != nil or f.q != nil or
+      f.since != @default_since[kind] or
       f.denials or
       f.decision != nil or
       f.tools
@@ -443,7 +454,7 @@ defmodule Apiary.Runs.Filters do
             _other -> current
           end
 
-        name when name in ~w(runtime host node machine_type item) ->
+        name when name in ~w(runtime host node machine_type workflow item) ->
           Map.merge(current, Map.take(form, [name]))
 
         name when name in ~w(denials tools) ->
@@ -588,7 +599,7 @@ defmodule Apiary.Runs.Filters do
   end
 
   defp query_params(name, value, _kind, _resolve)
-       when name in [:runtime, :host, :node, :machine_type] do
+       when name in [:runtime, :host, :node, :machine_type, :workflow] do
     if text(value),
       do: {:ok, [Atom.to_string(name)], %{Atom.to_string(name) => value}},
       else: :error
@@ -710,7 +721,7 @@ defmodule Apiary.Runs.Filters do
   @doc """
   The filters as the query writes them, one token each, in the order the page shows them:
   `%{key:, value:, without:}`, `key` the qualifier (`:target`, `:state`,
-  `:runtime`, `:host`, `:node`, `:machine_type`, `:item`, `:started`, `:denied`,
+  `:runtime`, `:host`, `:node`, `:machine_type`, `:workflow`, `:item`, `:started`, `:denied`,
   `:decision`, `:tools`), `value` what
   follows it (quoted when it holds a space), `without` the filters with it removed, nil
   for the connections' widest window, which cannot be. The free text is not a token, nor
@@ -730,6 +741,7 @@ defmodule Apiary.Runs.Filters do
       {:host, f.host, [host: nil]},
       {:node, f.node, [node: nil]},
       {:machine_type, f.machine_type, [machine_type: nil]},
+      {:workflow, f.workflow, [workflow: nil]},
       {:item, f.item && Integer.to_string(f.item), [item: nil]},
       {:decision, f.decision, [decision: nil]},
       {:started, range_text(f), range_without(f)},

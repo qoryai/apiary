@@ -3,7 +3,8 @@ defmodule Apiary.Runs.DiagnosticsTest do
   # valid under the vendored contract (`priv/contract/diagnostics/v1/`), whose fixtures
   # are checked first; what each reader reads; every text as stored, a secret too, and the
   # secrets listed; the events' and the log's bounds; the size cap; a run whose events or
-  # log the retention removed; and the run's model keys. Not async: a test of an instance
+  # log the retention removed; the pages of a run's earlier events; and the run's model
+  # keys. Not async: a test of an instance
   # admin hides the instance's organisation, a row every test shares.
   use Apiary.DataCase, async: false
 
@@ -60,7 +61,8 @@ defmodule Apiary.Runs.DiagnosticsTest do
     test "each document is valid, and each invalid one refused", %{schema: schema} do
       dir = DiagnosticsSchema.fixtures_dir()
       valid = Path.wildcard(Path.join(dir, "diagnostics/*.json"))
-      # The files of the run list, `runs-…`, are checked under its schemas
+      # The files of a page of events, `events-page-…`, are checked in the next describe,
+      # those of the run list, `runs-…`, under its schemas
       # (`Apiary.Runs.RunListTest`), those of the variable list, `variables-…`, under
       # theirs (`ApiaryWeb.Contract.VariablesControllerTest`), and those of the set and the
       # unset, `variable-set-…` and `variable-unset-…`, under theirs
@@ -71,6 +73,7 @@ defmodule Apiary.Runs.DiagnosticsTest do
         |> Path.wildcard()
         |> Enum.reject(
           &String.starts_with?(Path.basename(&1), [
+            "events-page-",
             "runs-",
             "variables-",
             "variable-set-",
@@ -91,6 +94,154 @@ defmodule Apiary.Runs.DiagnosticsTest do
                  DiagnosticsSchema.validate(schema, file |> File.read!() |> Jason.decode!()),
                file
       end
+    end
+  end
+
+  describe "a page of a run's events" do
+    setup do
+      %{scope: scope} = sign_up_fixture()
+
+      %{
+        page: DiagnosticsSchema.events(),
+        scope: scope,
+        run: run_fixture(scope, %{public_id: Run.new_public_id()})
+      }
+    end
+
+    # The page below `before`, valid under its schema and within the bound.
+    defp page!(schema, run, before, opts \\ []) do
+      json = Diagnostics.encode_events(run, before, opts)
+      assert byte_size(json) <= Keyword.get(opts, :max_bytes, Diagnostics.max_bytes())
+      page = Jason.decode!(json)
+      assert DiagnosticsSchema.validate(schema, page) == :ok
+      assert Enum.sort(Map.keys(page)) == ["events", "events_omitted", "version"]
+      page
+    end
+
+    defp sequences(document), do: Enum.map(document["events"], & &1["sequence"])
+
+    # The events of `document` and of every page below it, read as the contract says: as
+    # long as `events_omitted` is above 0, the page below the first event. Each page is put
+    # in front. Returns the events and the number of pages.
+    defp every_event(schema, run, document, opts \\ []) do
+      Stream.iterate({document, 0}, fn {read, pages} ->
+        [oldest | _] = sequences(read)
+        page = page!(schema, run, oldest, opts)
+        assert length(page["events"]) + page["events_omitted"] == read["events_omitted"]
+        {%{page | "events" => page["events"] ++ read["events"]}, pages + 1}
+      end)
+      |> Enum.find(fn {read, _pages} -> read["events_omitted"] == 0 end)
+      |> then(fn {read, pages} -> {read["events"], pages} end)
+    end
+
+    defp heartbeats!(run, sequences, data) do
+      now = DateTime.utc_now()
+
+      sequences
+      |> Enum.map(
+        &%{
+          id: Ecto.UUID.generate(),
+          organisation_id: run.organisation_id,
+          workspace_id: run.workspace_id,
+          run_id: run.id,
+          sequence: &1,
+          node_event_id: Ecto.UUID.generate(),
+          type: "dev.qory.run.heartbeat",
+          time: now,
+          data: data,
+          received_at: now
+        }
+      )
+      |> Enum.chunk_every(500)
+      |> Enum.each(&Repo.insert_all(Apiary.Runs.Event, &1))
+    end
+
+    test "each fixture is valid, and the invalid one refused", %{page: schema} do
+      dir = DiagnosticsSchema.fixtures_dir()
+      decode = &(&1 |> File.read!() |> Jason.decode!())
+
+      assert [valid] = Path.wildcard(Path.join(dir, "events/*.json"))
+      assert DiagnosticsSchema.validate(schema, decode.(valid)) == :ok
+
+      assert [invalid] = Path.wildcard(Path.join(dir, "invalid/events-page-*.json"))
+      assert {:error, _} = DiagnosticsSchema.validate(schema, decode.(invalid))
+    end
+
+    test "has the events below the sequence as the document has them, without the log and transcript events",
+         %{page: schema, run: run} do
+      events_fixture(run, [
+        {1, "run.started", %{"note" => "key #{@secret}"}},
+        {2, "run.log", %{"stream" => "terminal", "bytes" => Base.encode64("line\n")}},
+        {3, "session.transcript", %{"session" => 1, "bytes" => Base.encode64("{}\n")}},
+        {4, "run.heartbeat", %{}},
+        {5, "run.exited", %{"exit_code" => 0}}
+      ])
+
+      document = Diagnostics.document(run, :instance)
+      assert sequences(document) == [1, 4, 5]
+
+      page = page!(schema, run, 5)
+      assert page["events"] == Enum.take(document["events"], 2)
+      assert page["events_omitted"] == 0
+
+      assert sequences(page!(schema, run, 4)) == [1]
+      assert sequences(page!(schema, run, 9_223_372_036_854_775_807)) == [1, 4, 5]
+
+      assert page!(schema, run, 1) == %{"version" => 1, "events" => [], "events_omitted" => 0}
+    end
+
+    test "has the latest events below the sequence, at most 5,000, and counts the earlier ones",
+         %{page: schema, run: run} do
+      max = Diagnostics.max_events()
+      heartbeats!(run, 1..(max + 7), %{})
+
+      page = page!(schema, run, max + 6)
+      assert sequences(page) == Enum.to_list(6..(max + 5))
+      assert page["events_omitted"] == 5
+    end
+
+    test "read page by page, gives every event once, in order, from the document to the first event",
+         %{page: schema, run: run} do
+      # About 12 MiB of events: more than one answer has room for.
+      stored = Enum.to_list(1..3_000)
+      heartbeats!(run, stored, %{"text" => String.duplicate("x", 4_000)})
+
+      document = Diagnostics.document(run, :instance)
+      assert document["events_omitted"] > 0
+      {events, pages} = every_event(schema, run, document)
+      assert pages == 1
+      assert Enum.map(events, & &1["sequence"]) == stored
+    end
+
+    test "read page by page, gives every event once, in order, over many pages",
+         %{page: schema, run: run} do
+      # The sequences between them are other events'.
+      stored = Enum.to_list(3..300//3)
+      heartbeats!(run, stored, %{"text" => String.duplicate("x", 100)})
+
+      first = page!(schema, run, 1_000, max_bytes: 4_000)
+      {events, pages} = every_event(schema, run, first, max_bytes: 4_000)
+      assert pages > 5
+      assert Enum.map(events, & &1["sequence"]) == stored
+    end
+
+    test "is empty, with 0 omitted, once the retention removed the events",
+         %{page: schema, run: run} do
+      events_fixture(run, [{1, "run.heartbeat", %{}}])
+      assert sequences(page!(schema, run, 2)) == [1]
+
+      pruned = run |> Ecto.Changeset.change(events_pruned_at: now()) |> Repo.update!()
+
+      assert page!(schema, pruned, 2) ==
+               %{"version" => 1, "events" => [], "events_omitted" => 0}
+    end
+
+    @tag needs: :factory
+    test "is empty, with 0 omitted, for a run that a member has", %{page: schema, scope: scope} do
+      %{run: run} = Apiary.MemberRunsFixtures.member_run_fixture(scope)
+      events_fixture(run, [{1, "run.heartbeat", %{}}])
+
+      assert page!(schema, run, 2) == %{"version" => 1, "events" => [], "events_omitted" => 0}
     end
   end
 

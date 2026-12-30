@@ -157,25 +157,6 @@ defmodule Apiary.Policy.Activity do
     end
   end
 
-  @doc false
-  # What the overview's attention list and strip need of the connections, from one read
-  # over the wider window: the denied destinations held to today's rules and what enforce
-  # would deny, both since `since`, and how many hosts were denied since `window` (the
-  # earlier moment). See `Apiary.Policy.overview_activity/3`.
-  def overview(%Scope{workspace: %Workspace{} = workspace}, since, window, opts \\ []) do
-    with {:ok, rows} <- rows(workspace.id, nil, window, opts) do
-      recent = Enum.filter(rows, &(DateTime.compare(&1.last_seen_at, since) != :lt))
-      policies = policies(workspace, recent)
-
-      {:ok,
-       %{
-         denied: denied_from(workspace, recent, policies),
-         uncovered: uncovered_from(workspace, recent, policies, nil),
-         denied_hosts: rows |> Enum.filter(&(&1.denied > 0)) |> count_hosts()
-       }}
-    end
-  end
-
   defp denied_from(%Workspace{id: workspace_id} = workspace, rows, policies) do
     first = RequiredHosts.first_hosts(workspace)
 

@@ -363,7 +363,6 @@
 10	test/apiary/policy/resolution_test.exs
 542	test/apiary/policy/runtime_hosts_test.exs
 50	test/apiary/policy/schema_test.exs
-44	test/apiary/policy/suggestion_counts_test.exs
 1300	test/apiary/policy_test.exs
 739	test/apiary/pool_key_role_test.exs
 2968	test/apiary/processes/export_test.exs
@@ -1068,7 +1067,6 @@
 669	test/apiary_web/live/work_item_live/ticket_comment_test.exs
 19996	test/apiary_web/live/work_item_live/verify_tab_test.exs
 111622	test/apiary_web/live/work_item_live/workflow_test.exs
-400	test/apiary_web/live/workspace_live/overview_above_test.exs
 428	test/apiary_web/live/workspace_live/overview_budget_test.exs
 826	test/apiary_web/live/workspace_live/overview_setup_test.exs
 3650	test/apiary_web/live/workspace_live/overview_test.exs

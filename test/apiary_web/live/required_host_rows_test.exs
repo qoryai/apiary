@@ -141,44 +141,4 @@ defmodule ApiaryWeb.RequiredHostRowsTest do
     assert has_element?(view, "##{id}-allow")
     refute has_element?(view, "##{id}-lock")
   end
-
-  # Held to paths on one target and not on the other: enforce lets the request through for
-  # the first target's runs only, so the destination is not one every run is allowed.
-  test "an Overview item of a host required for one target's runs only keeps its Allow", %{
-    conn: conn,
-    scope: scope
-  } do
-    # The Overview shows its lists once the workspace's set-up is finished.
-    Apiary.Edition.put_test_stub(Apiary.EditionStubs.SetUpFinished)
-
-    denied = %{
-      "host" => @integration_host,
-      "path" => "/admin",
-      "decision" => "denied",
-      "rule" => ""
-    }
-
-    started_run(scope, %{"forge" => "github.example", "repository" => "acme/shop"},
-      egress: [denied]
-    )
-
-    run =
-      started_run(scope, %{"forge" => "github.example", "repository" => "acme/docs"},
-        egress: [denied]
-      )
-
-    target = Apiary.Repo.get!(Apiary.Runs.Target, run.target_id)
-    {:ok, _rule} = Policy.allow(scope, target, %{host: @integration_host, paths: ["/rest/*"]})
-
-    view = open_page(conn, scope, "")
-
-    [item] =
-      render(view)
-      |> LazyHTML.from_document()
-      |> LazyHTML.query("#attention-list li[data-kind=denied]")
-      |> LazyHTML.attribute("id")
-
-    assert has_element?(view, "button##{item}-act", "Allow")
-    refute has_element?(view, "##{item}-act.q-act-lock")
-  end
 end

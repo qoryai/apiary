@@ -62,6 +62,7 @@ defmodule Apiary.WorkItems.DocsTest do
                Apiary.WorkItems.PlaceName,
                Apiary.WorkItems.Proposal,
                Apiary.WorkItems.Spot,
+               Apiary.WorkItems.Standing,
                Apiary.WorkItems.State,
                Apiary.WorkItems.WorkItem,
                Apiary.WorkItems.WorkItemEvent,

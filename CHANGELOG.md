@@ -1648,6 +1648,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   empty or outside its rule, for `work_item` without `workspace`, for a workspace that
   does not exist, and for a `before` that is the id of no run.
   Qory Apiary records no read of a run for the list.
+- A diagnostics key reads every event of a long run, page by page:
+  `GET /v1/runs/<run id>/diagnostics?events_before=<sequence>` returns the latest events
+  below that sequence, at most 5,000 and 8 MiB, and `events_omitted`, the number of earlier
+  ones. A value that is not a whole number from 1 to 9223372036854775807, and the parameter
+  given twice, get `400` `invalid_request`. The diagnostics contract is vendored at
+  integrations `21da4e24`.
 <!-- feature: secrets -->
 - A diagnostics key lists the variables and secrets of an organisation, a workspace or a
   target at `GET /v1/variables?scope=example-org/example`, in a request signed with the
@@ -2826,6 +2832,26 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+<!-- feature: observability -->
+- The workspace **Overview** is new. **Waiting on you**, **In progress**, **Stopped** and
+  **Done** show the work items, each with the one thing to do or its result. Under them, the
+  last 14 days: cost, runs, work items done and the time to done, and **Where the work was**
+  by stage and workflow, by time, runs or cost. A column or a segment opens its runs or work
+  items. **As a table** shows the figures as text. The tiles, To review, Active targets and
+  Guard are gone.
+- The Runs list has a filter by workflow.
+<!-- /feature -->
+<!-- feature: factory -->
+- The number beside Work items, and the view of those that wait for you, count everything
+  that waits for you: an approval at any stage, answers, a decision on a stage that
+  stopped, and a missing input or workflow.
+<!-- /feature -->
+<!-- feature: security -->
+- The Policy page lists the running runs that still follow an older policy than the one in
+  force, with what changed. The list was on the Overview.
+<!-- /feature -->
+- A machine's **Access key** tab marks a key unused for 30 days. The reminder was on the
+  Overview.
 <!-- feature: workflow_model -->
 - A run of a process that an event or feedback starts, such as Resolve conflicts, pushes no
   unfinished work when it stops halfway, also where a member started it. This needs a qory

@@ -16,7 +16,7 @@ import {FocusOn} from "./hooks/focus_on"
 import {PolicyPage, RuleComposer, ChangeRow} from "./hooks/policy"
 import {RulePanel} from "./hooks/rule_panel"
 import {HostSuggest} from "./hooks/host_suggest"
-import {DaysChart, OverviewPage} from "./hooks/overview"
+import {OverviewGraphs} from "./hooks/overview"
 import {FamilyBoxes} from "./hooks/family_boxes"
 import {SecretValues} from "./hooks/secret_values"
 import {GenerateKey} from "./hooks/generate_key"
@@ -50,8 +50,7 @@ export const hooks = {
   PolicyPage,
   RuleComposer,
   ChangeRow,
-  DaysChart,
-  OverviewPage,
+  OverviewGraphs,
   FamilyBoxes,
   SecretValues,
   GenerateKey,

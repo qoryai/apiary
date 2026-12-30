@@ -8,6 +8,14 @@ defmodule Apiary.Runs.Diagnostics do
   same key lists the instance's runs, one page at a time, with `GET /v1/runs`, to find
   the run id (`Apiary.Runs.RunList`, the run list of the same contract).
 
+  **The earlier events.** `GET /v1/runs/<run id>/diagnostics?events_before=<sequence>`
+  answers with a page in place of the document (`encode_events/3`, the contract's
+  `events.schema.json`): `version`, `events`, the latest events below that sequence, and
+  `events_omitted`, the number of earlier ones left out. The events are those of the
+  document, with the same limits, and the page has no other member. A run that a member has
+  and a run whose events the retention removed have an empty page with 0 omitted. The run
+  page's Copy diagnostics has no such page.
+
   **What it contains.** `instance`, the product's name in the edition and the version;
   `run`, the run's id, state, reason, exit, times, organisation, workspace, step,
   workflow, work item, target (its row's in the queue while the run has none, with
@@ -89,6 +97,7 @@ defmodule Apiary.Runs.Diagnostics do
   alias Apiary.Accounts.Scope
   alias Apiary.Artifacts.Version
   alias Apiary.Connections.Connection
+  alias Apiary.Contract.Query
   alias Apiary.Dispatches.{Dispatch, DispatchRun, MachineLogs}
   alias Apiary.Harnesses.RunHarness
   alias Apiary.Nodes.Node
@@ -171,6 +180,48 @@ defmodule Apiary.Runs.Diagnostics do
   defp reader(%Scope{} = scope), do: scope
 
   @doc """
+  events_before/1 is the value of `events_before` in `query`, the raw query string:
+  `{:ok, sequence}`, `{:ok, nil}` for a query without it, or `{:error, "events_before"}` for
+  a value outside `Apiary.Contract.Query.number/1` and for the parameter given twice. Any
+  other parameter is ignored.
+  """
+  @spec events_before(String.t()) :: {:ok, pos_integer | nil} | {:error, String.t()}
+  def events_before(query) when is_binary(query) do
+    # The raw query is read, since Plug keeps only the last value of a name given twice.
+    values =
+      for pair <- String.split(query, "&"),
+          {"events_before", value} <- [Query.pair(pair)],
+          do: value
+
+    with [value] <- values,
+         {:ok, sequence} <- Query.number(value) do
+      {:ok, sequence}
+    else
+      [] -> {:ok, nil}
+      _refused -> {:error, "events_before"}
+    end
+  end
+
+  @doc """
+  encode_events/3 is the page of the events of `run` below the sequence `before`, encoded as
+  JSON, at most `max_bytes/0` bytes (`:max_bytes` in `opts` sets another bound, for a test
+  of the cut). Every reader of the document reads the same events, so it takes no reader.
+  """
+  @spec encode_events(Run.t(), pos_integer, keyword) :: String.t()
+  def encode_events(%Run{} = run, before, opts \\ []) when is_integer(before) do
+    max_bytes = Keyword.get(opts, :max_bytes, @max_bytes)
+    page = %{"version" => 1}
+
+    if events?(run) do
+      events = from e in events_query(run), where: e.sequence < ^before
+      put_events(page, events, max_bytes)
+    else
+      Map.merge(page, %{"events" => [], "events_omitted" => 0})
+    end
+    |> Jason.encode!()
+  end
+
+  @doc """
   document/3 is the document about `run` for `reader`, as a map, whose encoding is at
   most `max_bytes/0` bytes (`:max_bytes` in `opts` sets another bound, for a test of the
   cut). `opts`: `now`, the document's time (the current time).
@@ -225,11 +276,7 @@ defmodule Apiary.Runs.Diagnostics do
       # left.
       |> fit(max_bytes - @slack)
 
-    if is_nil(run.events_pruned_at) and not member? do
-      events(run, base, max_bytes)
-    else
-      base
-    end
+    if events?(run), do: put_events(base, events_query(run), max_bytes), else: base
   end
 
   # Whether the person of `scope` may read the instance (`instance.read`), asked in the
@@ -713,12 +760,15 @@ defmodule Apiary.Runs.Diagnostics do
 
   ## The events
 
-  # The run's events that `scope` reads, the latest first, as many as fit in what
-  # `document` leaves of `max_bytes`, at most `@max_events`, put back in sequence order;
-  # and how many earlier ones are left out, counted below the oldest kept, so that an
-  # event stored since is not counted.
-  defp events(%Run{} = run, document, max_bytes) do
-    events = events_query(run)
+  # Whether the run has events to read: not a run that a member has, nor one whose events
+  # the retention removed.
+  defp events?(%Run{} = run), do: is_nil(run.events_pruned_at) and not Run.member?(run)
+
+  # `document` with the events of the query `events`, the latest first, as many as fit in
+  # what `document` leaves of `max_bytes`, at most `@max_events`, put back in sequence
+  # order; and how many earlier ones are left out, counted below the oldest kept, so that
+  # an event stored since is not counted.
+  defp put_events(document, events, max_bytes) do
     budget = max_bytes - byte_size(Jason.encode!(document)) - @slack
     sizes = event_sizes(events, budget)
 
