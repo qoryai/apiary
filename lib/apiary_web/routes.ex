@@ -699,6 +699,18 @@ defmodule ApiaryWeb.Routes do
 
             live "/instance/qory-pool-and-gateway/:node_id/settings", InstanceLive.Node, :settings
 
+            # Instance settings › Applications, for the instance's admins: the applications
+            # people open with their account here, Add application (`…/new`), and an
+            # application's page with its removal, confirmed in place, by its id. The fixed
+            # path goes first, so that `:application_id` never takes it.
+            live "/instance/applications", InstanceLive.Applications, :index
+            live "/instance/applications/new", InstanceLive.Applications, :new
+            live "/instance/applications/:application_id", InstanceLive.Applications, :show
+
+            live "/instance/applications/:application_id/remove",
+                 InstanceLive.Applications,
+                 :remove
+
             # Instance settings › Machine types, with the `factory` feature, for the
             # instance's admins: the machine types runs start on, Add machine type
             # (`…/new`), a type's Edit (`…/:key/edit`) and its Delete, confirmed in its row

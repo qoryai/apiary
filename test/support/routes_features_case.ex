@@ -60,6 +60,7 @@ defmodule ApiaryWeb.RoutesFeaturesCase do
     ApiaryWeb.WorkspaceTypeLive,
     ApiaryWeb.InstanceLive.General,
     ApiaryWeb.InstanceLive.Features,
+    ApiaryWeb.InstanceLive.Applications,
     ApiaryWeb.InstanceLive.Mail,
     ApiaryWeb.InstanceMailController,
     ApiaryWeb.InstanceLive.Configuration,

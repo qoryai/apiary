@@ -1870,6 +1870,7 @@
       white-space: nowrap;
     }
     [data-sidebar="collapsed"] .q-nav-count,
+    [data-sidebar="collapsed"] .q-nav-out,
     [data-sidebar="collapsed"] .q-nav-heading {
       display: none;
     }

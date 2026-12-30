@@ -2823,10 +2823,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the log-in of qory. While they have it, no machine starts a run for it. They hand it back,
   or a member frees it, and a machine goes on from there.
 <!-- /feature -->
-- An instance admin can connect other applications, which people then open with their Qory
-  Apiary account, by OpenID Connect (`docs/contract/sign-in.md`). An application reads the
-  person's id, email address and organisations, and nothing else. Its sign-in ends with the
-  person's session. There is no page for it yet.
+- An instance admin can connect other applications in Instance settings › **Applications**.
+  People then sign in to them with their Qory Apiary account, by OpenID Connect
+  (`docs/contract/sign-in.md`). An application reads the person's id, email address and
+  organisations, and nothing else. Its sign-in ends with the person's session.
+- The foot of the sidebar has a link to each connected application, on every page of a
+  workspace and of an organisation. It opens the application in that organisation.
 
 ### Changed
 
@@ -4715,8 +4717,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A gate no longer says "Read the inputs below, then approve."
 <!-- /feature -->
 - The organisation slug `oauth` is reserved, for the addresses that sign people in to
-  connected applications. The pages of an organisation that has this slug are not found:
-  give it another slug before the upgrade.
+  connected applications.
 
 ### Removed
 

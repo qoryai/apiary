@@ -500,6 +500,7 @@ defmodule ApiaryWeb.RefusalsRows do
   # set-up review, its pool's machine limit, its diagnostics keys and its connected
   # applications, whose context tests refuse them to anyone but an instance admin
   # (`test/apiary/setup_test.exs`, `test/apiary/connected_applications_test.exs`,
+  # `test/apiary_web/live/instance_live/applications_test.exs`,
   # `test/apiary/nodes/installed_test.exs`,
   # `test/apiary_web/contract/diagnostics_controller_test.exs`).
   # Turning the instance's mail on is following the test link a save sent, a controller's

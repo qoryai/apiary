@@ -28,6 +28,10 @@ defmodule Apiary.ConnectedApplications.Application do
     timestamps(type: :utc_datetime_usec)
   end
 
+  @doc "max_address/0 is how many characters each of the two addresses has at most."
+  @spec max_address() :: pos_integer
+  def max_address, do: @max_address
+
   @doc """
   changeset/2 is the changeset of an application's name, addresses and public key.
 

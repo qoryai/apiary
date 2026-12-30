@@ -110,7 +110,8 @@ page and an Instance page, the one the person came from (Two levels, below).
   the core's of their group (`ApiaryWeb.Edition.account_menu_entries/1`), its group
   `:instance` after the theme. Nothing in it is about Qory Apiary itself, and so not the
   Instance level: Instance settings is the Qory Apiary menu's (below).
-- **The sidebar** holds the scope's pages and nothing else, in groups, each a named
+- **The sidebar** holds the scope's pages, in groups, and at its foot the way out of them:
+  the connected applications, the scope's settings and the Qory Apiary menu. Each group is a named
   `<nav>`: a workspace's Overview, then Record (Runs, Targets, Machines) and Guard
   (Network access, then Policy, which carries the policy's mode word alone, how many
   targets override the mode in its title; without `security` Network access alone, the record
@@ -128,7 +129,11 @@ page and an Instance page, the one the person came from (Two levels, below).
   page, and a second column's section on a page under it, one that passes `crumb` segments
   (Invite people). A section's tabs are one page, the section's: the column
   marks it as the page on each.
-- **The sidebar's foot** holds the scope's settings, named after the level: **Workspace
+- **The sidebar's foot** holds a link to each connected application
+  (`#nav-application-<id>`, `counts.applications`, `Apiary.ConnectedApplications.list/0`), by
+  its name with the arrow of a link that leaves Qory Apiary, for everyone who is signed in:
+  it opens the application in the page's organisation, in the same tab. A person's sidebar,
+  which has no organisation, has none. Then the scope's settings, named after the level: **Workspace
   settings** (`#nav-settings`) or **Organisation settings** (`#nav-organisation`), never a
   bare Settings, and so its tooltip while folded; the current entry on every page of them
   (General, or an entry of the section `:settings`, such as People), marked as their
@@ -452,7 +457,8 @@ replaces the navigation it is in.
   name breaking an organisation's name's rules shows its error under the field. Then the
   core's Features (`/instance/features`, `ApiaryWeb.InstanceLive.Features`, its `<h1>`
   Features): the instance's features, turned on and off by its admins. Then the
-  edition's sections (`ApiaryWeb.Edition.instance_sections/1`), then the
+  edition's sections (`ApiaryWeb.Edition.instance_sections/1`), then the core's
+  Applications (below), those of the features the instance has, and the
   core's Mail (`/instance/mail`, `ApiaryWeb.InstanceLive.Mail`), the mail server, after a
   recent sign-in, and Configuration (`/instance/configuration`,
   `ApiaryWeb.InstanceLive.Configuration`, its `<h1>` Configuration): the instance's
@@ -469,6 +475,19 @@ replaces the navigation it is in.
   Anyone else is answered not found. The sidebar stays the one
   the person came from, and the sections are the second column (`#instance-tabs`,
   `instance-tab-<key>`).
+- **Instance settings › Applications** (`/instance/applications`,
+  `ApiaryWeb.InstanceLive.Applications`, after the edition's sections) lists the
+  applications people sign in to with their account (`Apiary.ConnectedApplications`) for the
+  instance's admins: Name, which opens the application, and Address; "No application yet"
+  for none. **Add application** (`…/new`) and an application's page (`…/:application_id`)
+  are the same form: Name, Address, Return address after sign-in, and Public key, a JWK;
+  then Add or Save beside Cancel. A field's refusal is under it: "Correct the address: write
+  it as https://, a host, an optional port and an optional path.", "Choose another address:
+  https://reports.example.com exists.", "Paste a P-256 public key as a JWK." or, for a key
+  with its private half, which leaves the form, "This is the private key. Paste the public
+  key." The danger zone has Remove application…, confirmed in place (`…/remove`): "Remove
+  Reports?". A change needs a recent sign-in, and leads back to the list with a toast;
+  anyone else gets a page not found.
 - **Instance settings › Machine types** (`/instance/machine-types`,
   `ApiaryWeb.InstanceLive.MachineTypes`, with the feature `factory`, after Nodes) lists
   the instance's machine types (`Apiary.MachineTypes`) for its admins: Name, with the key

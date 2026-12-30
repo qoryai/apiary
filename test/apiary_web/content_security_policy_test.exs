@@ -470,6 +470,7 @@ defmodule ApiaryWeb.ContentSecurityPolicyTest do
   defp value_of("instance", _path, p), do: p.instance
   defp value_of("type", "/instance/workspace-types/" <> _, p), do: p.workspace_type
   defp value_of("key", "/instance/machine-types/" <> _, _p), do: "standard"
+  defp value_of("application_id", "/instance/applications/" <> _, p), do: p.application_id
   # A workspace type's page, where a kind card leads.
   defp value_of("type", "/:org/workspaces/new/:type", p), do: p.workspace_type
   defp value_of("code_id", _path, p), do: p.code_id
@@ -618,6 +619,8 @@ defmodule ApiaryWeb.ContentSecurityPolicyTest do
       instance: "i_1",
       # Instance settings › Workspace types: the software type's stages.
       workspace_type: "qory.software",
+      # Instance settings › Applications: a connected application's page.
+      application_id: Apiary.ConnectedApplicationsFixtures.application_fixture().id,
       key_id: key.key_id,
       code_id: code.id,
       run_id: run.public_id,
