@@ -101,22 +101,22 @@ follow:
    name `Main`, which this guide uses, and select **Save and next**. The workspace's
    address follows its name, so it moves to `http://localhost:4100/acme/main`.
 
-You land on the overview of your workspace Main, `http://localhost:4100/acme/main`.
-Until a run reaches it, the overview is one box, **Send your first run**: Add a machine,
-Connect it, See runs here. Steps 5 to 7 below are those steps.
-
 <!-- feature: factory -->
+**Save and next** opens **Work sources**, the next step of Main's set-up.
+[Step 8](#8-set-up-main-and-run-the-test) has the steps from there to a test run. Before
+that, steps 5 to 7 connect a machine and post a run, from **Machines** in the sidebar.
+Their machine does not count for the step **Machines**, which counts pools only.
+
 With the `factory` feature, **Connect Qory Apiary** has one step for each adapter that
 **Instance settings › Adapters** lists, before **Mail** where the page has that step:
 select **Skip**, or **Continue** where the step is set up already, or set the adapter up
 as [Set up a new instance](install.md#set-up-a-new-instance) shows.
-
-**Save and next** on **Name** then opens **Work sources**, the next step of Main's
-set-up, and [step 8](#8-set-up-main-and-run-the-test) has the steps from there
-to a test run. Steps 5 to 7 still connect a machine and post a run, from **Machines** in the
-sidebar, but Main's overview has no box for them, and their machine does not count for the
-step **Machines**, which counts pools only.
 <!-- /feature -->
+
+Without the `factory` feature, **Save and next** opens Main's overview,
+`http://localhost:4100/acme/main`. Until a run reaches it, the overview is one box,
+**Send your first run**: Add a machine, Connect it, See runs here. Steps 5 to 7 below are
+those steps.
 
 The link works once: after it, its page shows "This Qory Apiary is already set up.", and
 you log in at `http://localhost:4100/users/log-in` with your email address and password.
@@ -322,6 +322,13 @@ version.
 <!-- feature: factory -->
 ## 8. Set up Main and run the test
 
+To finish this step, you need three things that the trial does not have:
+
+- an `https` address for Qory Apiary: [TLS and the reverse
+  proxy](install.md#tls-and-the-reverse-proxy)
+- a gateway: [Gateways](nodes.md#gateways)
+- a pool: [Machines and pools](nodes.md#machines-and-pools)
+
 With the `factory` feature, the workspace set-up goes on after **Name**, at
 `http://localhost:4100/acme/main/set-up/<step>`, a page of Main. Until a test run passes,
 the group **Set up** at the top of Main's sidebar lists the steps, and Main's overview,
@@ -420,8 +427,8 @@ later.
    Pool**: anyone else who may add a pool sees **A pool for Main** alone, and a member
    reads who adds one. The test run goes through a gateway: the instance's, or one you
    add on **Machines**. This trial's `compose.yaml` runs neither the instance's pool nor
-   its gateway ([The instance's pool and
-   gateway](install.md#the-instance-s-pool-and-gateway)). On an install with the
+   its gateway ([Instance pool and
+   gateway](install.md#instance-pool-and-gateway)). On an install with the
    instance's pool and gateway, keep **Qory Pool**; an instance admin selects **Check
    the Qory Pool and Qory Gateway**, which opens **Instance settings › Pool and
    gateway**: each is ready when **State** shows **Running** or **Last seen**. Under **A
@@ -459,8 +466,16 @@ main-pool is running. No machine has taken the test run yet." for a pool of Main
 for the Qory Pool. After a pass, **Go to Main** opens Main's overview,
 and opening Main opens the overview from then on.
 
-The test run needs no workflow. Before later runs, open **Workspace settings › Harness**,
-`/acme/main/settings/harness`, which opens for owners and admins. In **Workflow source**, choose
+The test run needs no workflow. In later runs, each stage runs the workflows set for it.
+To use the workflows of a harness repository, open **Workspace settings › Harness**,
+`/acme/main/settings/harness`, which opens for owners and admins. Select **Change**,
+choose **A harness repository** with its **Repository**, **Stack** and **Version**, and
+select **Save**. Then open **Workspace settings › Workflows**,
+`/acme/main/settings/workflows`. On its **Stages** tab, select a stage, choose its
+workflow under **Sequence**, and select **Save**.
+
+Without the `workflow_model` feature, you choose one workflow for all of Main's runs, on
+**Workspace settings › Harness**. In **Workflow source**, choose
 the harness repository, such as `example-org/harness`: the list has the repositories
 linked to Acme that have a `qory-stack.yaml` file, and the harness sources an instance
 admin assigned to Acme. For a public repository that is not in the list, choose **Enter an
@@ -484,13 +499,6 @@ address on the forge." A harness source that an instance admin assigned to Acme 
 Qory provides both the run's gateway and its pool. On a gateway or a pool of
 Acme, the run ends with "Connect an account that can read … to this organisation, then
 take the work item in again."; connect such an account to Acme.
-
-With the `workflow_model` feature, the Harness page has no workflow choice, and each
-stage runs the workflows set for it. On **Workspace settings › Harness**, select
-**Change**, choose **A harness repository** with its **Repository**, **Stack** and
-**Version**, and select **Save**. Then open **Workspace settings › Workflows**,
-`/acme/main/settings/workflows`. On its **Stages** tab, select a stage, choose its
-workflow under **Sequence**, and select **Save**.
 <!-- /feature -->
 
 ## Next

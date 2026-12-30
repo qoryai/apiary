@@ -620,7 +620,7 @@ Every instance has the whole database schema whatever its features, so nothing i
 migrated.
 
 <!-- feature: factory -->
-### The instance's pool and gateway
+### Instance pool and gateway
 
 | Variable | Required or default | Meaning and accepted values |
 |---|---|---|
