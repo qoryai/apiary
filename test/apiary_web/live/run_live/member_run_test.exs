@@ -14,8 +14,8 @@ defmodule ApiaryWeb.RunLive.MemberRunTest do
 
   alias Apiary.Accounts.User
   alias Apiary.Dispatches.MemberRun
-  alias Apiary.Repo
-  alias Apiary.Runs.{PushedCommit, Run}
+  alias Apiary.{Repo, Runs}
+  alias Apiary.Runs.{Filters, PushedCommit, Run}
 
   @moduletag needs: [:workflow_model, :factory, :secrets]
 
@@ -96,6 +96,7 @@ defmodule ApiaryWeb.RunLive.MemberRunTest do
       assert texts(view, "#run-tab-timeline") == ["Steps 1"]
       assert texts(view, "#member-steps-h") == ["Run · Running"]
       assert steps(view) == ["plan-the-build"]
+      assert texts(view, "#run-about-kind") == ["plan-the-build"]
       assert items(view, 1) == []
       refute has_element?(view, "#run-cancel")
       refute_machine(view)
@@ -107,7 +108,7 @@ defmodule ApiaryWeb.RunLive.MemberRunTest do
       render_async(view)
 
       assert steps(view) == ["plan-the-build", "implement-changes"]
-      refute has_element?(view, "#run-about-kind")
+      assert texts(view, "#run-about-kind") == ["implement-changes"]
       assert texts(view, "#run-tab-timeline") == ["Steps 2"]
       assert has_element?(view, "#member-step-1[data-state=succeeded]")
       assert has_element?(view, "#member-step-2[data-state=running]")
@@ -205,6 +206,7 @@ defmodule ApiaryWeb.RunLive.MemberRunTest do
       assert texts(view, "#run-with") == ["With #{ctx.name}"]
       assert texts(view, "#member-steps-h") == ["Run · Completed"]
       assert steps(view) == ["plan-the-build", "implement-changes"]
+      assert texts(view, "#run-about-kind") == ["implement-changes"]
       assert ["Pushedverdict/main version 2" <> _time] = items(view, 1)
       assert ["Pushedverdict/main version 3" <> _time, result] = items(view, 2)
       assert result == "Result success #{time(run.exited_at)}"
@@ -255,6 +257,57 @@ defmodule ApiaryWeb.RunLive.MemberRunTest do
       assert texts(view, "#run-with") == ["With Former member"]
       assert [_workflow] = steps(view)
       assert texts(open(ctx.conn, runs(ctx.scope)), "#run-#{run.public_id}") != []
+    end
+  end
+
+  describe "the workflow of a run" do
+    # What the Runs page, its Filter menu and `GET /v1/runs` have of `run`, the only one of
+    # its workspace that a member has: the workflow shown, and that each of `ran` finds it once.
+    defp assert_workflow(ctx, run, shown, ran) do
+      row = "#run-#{run.public_id}"
+      shows = &texts(&1, "#{row} .q-rl-wf-name")
+      assert shows.(open(ctx.conn, runs(ctx.scope))) == [shown]
+
+      options = Runs.run_facets(ctx.scope, Filters.parse(%{}, :runs)).workflow.options
+
+      for workflow <- ["plan-the-build", "implement-changes"] do
+        view = open(ctx.conn, runs(ctx.scope, "?workflow=#{workflow}"))
+        {:ok, %{"runs" => found}} = Runs.list_instance_runs("workflow=#{workflow}")
+
+        if workflow in ran do
+          assert shows.(view) == [shown]
+          assert {workflow, workflow, 1} in options
+          assert [%{"workflow" => ^shown}] = found
+        else
+          refute has_element?(view, row)
+          refute List.keymember?(options, workflow, 1)
+          assert found == []
+        end
+      end
+    end
+
+    test "is the one that runs now, or ran last, and each it ran finds it", ctx do
+      %{run: run, run_id: run_id} = taken!(ctx)
+      assert_workflow(ctx, run, "plan-the-build", ["plan-the-build"])
+
+      session_ends!(ctx, run_id, 1, @passed)
+      both = ["plan-the-build", "implement-changes"]
+      assert_workflow(ctx, run, "implement-changes", both)
+
+      session_ends!(ctx, run_id, 2, @passed)
+      assert run_post(ctx, run_id, "/end", %{}, 2).status == 204
+      assert_workflow(ctx, run, "implement-changes", both)
+    end
+
+    test "of a run of one workflow is that one", ctx do
+      %{work_item: work_item} = in_targets!(ctx.scope, ["acme/shop"], %{"shared_run" => false})
+      assert %{"run" => %{"run_id" => run_id}} = ctx |> take(work_item) |> signed!(200)
+      run = Repo.get_by!(Run, node_run_id: run_id)
+
+      assert_workflow(ctx, run, "plan-the-build", ["plan-the-build"])
+      view = open(ctx.conn, runs(ctx.scope, "/#{run.number}"))
+      assert texts(view, "#run-about-kind") == ["plan-the-build"]
+      assert steps(view) == ["plan-the-build"]
     end
   end
 

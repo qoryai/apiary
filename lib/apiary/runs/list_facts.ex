@@ -15,10 +15,12 @@ defmodule Apiary.Runs.ListFacts do
   #   * `workflow`: the name of the workflow the run ran, as the workspace's harness names
   #     it (`Apiary.Stages.workflow_name/2`), else its id: the `workflow` of its newest
   #     session record (`Apiary.Runs.SessionRecord`, by `session_number`), in a shared run
-  #     its newest session's, else the workflow the claim handed to the machine, its
-  #     harness walk's `workflow`. Only while that walk is resolved with the origin `:file`,
-  #     `:setting` or `:builtin` (`Apiary.Dispatches.Handover`, the harness members), and
-  #     always the walk's with `:builtin`, a test work item's run; nil
+  #     its newest session's, and for a run that a member has or had
+  #     (`Apiary.Runs.Run.member?/1`), which has no such record, that of the newest session
+  #     it started (`Apiary.Stages.member_sessions/1`), else the workflow the claim handed to
+  #     the machine, its harness walk's `workflow`. Only while that walk is resolved with the
+  #     origin `:file`, `:setting` or `:builtin` (`Apiary.Dispatches.Handover`, the harness
+  #     members), and always the walk's with `:builtin`, a test work item's run; nil
   #     for every other run: a run of the step `prebuild`, which has no walk, a walk
   #     pending or failed, the origin `:none`, a run of the queue queued before walks were
   #     kept, and a run of no queue.
@@ -190,12 +192,14 @@ defmodule Apiary.Runs.ListFacts do
       on: h.dispatch_run_id == d.id,
       left_lateral_join: s in subquery(newest_session()),
       on: true,
+      left_lateral_join: m in subquery(newest_member_session()),
+      on: true,
       select_merge: %{
         step: d.step,
         walk_state: h.state,
         walk_origin: h.origin,
         walk_workflow: h.workflow,
-        session_workflow: s.workflow
+        session_workflow: coalesce(s.workflow, m.workflow)
       }
   end
 
@@ -283,6 +287,17 @@ defmodule Apiary.Runs.ListFacts do
     from s in SessionRecord,
       where: s.run_id == parent_as(:run).id,
       order_by: [desc: s.session_number],
+      limit: 1,
+      select: %{workflow: s.workflow}
+  end
+
+  # The newest session that the run in the query around it (`:run`, `:queued`) started, for
+  # a run that a member has or had.
+  defp newest_member_session do
+    from s in Apiary.Stages.started_rows(),
+      where: s.dispatch_run_id == parent_as(:queued).id,
+      where: not is_nil(parent_as(:run).member_since),
+      order_by: [desc: s.sequence],
       limit: 1,
       select: %{workflow: s.workflow}
   end

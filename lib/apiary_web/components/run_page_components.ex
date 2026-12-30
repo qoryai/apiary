@@ -50,7 +50,7 @@ defmodule ApiaryWeb.RunPageComponents do
   alias Apiary.ExternalText
   alias Apiary.Kinds.Runtimes
   alias Apiary.Runs.Record.Timeline
-  alias Apiary.Runs.RunApi
+  alias Apiary.Runs.{Run, RunApi}
   alias ApiaryWeb.Format
   alias ApiaryWeb.RunComponents
 
@@ -2521,9 +2521,11 @@ defmodule ApiaryWeb.RunPageComponents do
   end
 
   # `about_kind` is the first workflow of a run that has one, for its whole life, so the
-  # run's `workflow` is shown in its place. A run that has reported no kind shows none.
+  # run's `workflow` is shown in its place. A run that has reported no kind shows none, but
+  # for one that a member has or had, which reports nothing.
   defp kind(%{run: run, workflow: workflow, names: names}) do
-    run = if run.about_kind && workflow, do: %{run | about_kind: workflow}, else: run
+    shown? = workflow && (run.about_kind || Run.member?(run))
+    run = if shown?, do: %{run | about_kind: workflow}, else: run
     ExternalText.present(RunComponents.about_kind(run, names))
   end
 

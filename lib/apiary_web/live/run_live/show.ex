@@ -2162,7 +2162,7 @@ defmodule ApiaryWeb.RunLive.Show do
 
       # Only a target with files at its root, a repository, takes commits.
       commits = if Domain.harness_file?(scope.workspace), do: PushedCommit.of_run(run), else: []
-      assign(socket, member_sessions: sessions, member_commits: commits)
+      socket |> assign(member_sessions: sessions, member_commits: commits) |> assign_workflow()
     else
       socket
     end
@@ -2275,7 +2275,8 @@ defmodule ApiaryWeb.RunLive.Show do
 
   # The id of the workflow the run runs now, or ran last, as the Runs list has it
   # (`Apiary.Runs.workflow/2`): read as the page loads the run, and again with its
-  # preparation, which an event of a session's start reads.
+  # preparation, which an event of a session's start reads, or with a member's
+  # Steps.
   defp assign_workflow(%{assigns: %{run: run, current_scope: scope}} = socket),
     do: assign(socket, :workflow, Runs.workflow(scope, run))
 
