@@ -8,7 +8,7 @@ defmodule ApiaryWeb.RunLive.ShowAboutTest do
   import Apiary.RunListFixtures, only: [queue_run!: 3]
   import Apiary.WorkItemsFixtures, only: [work_item_fixture: 2]
 
-  alias Apiary.Repo
+  alias Apiary.{Repo, Runs, Stages}
   alias Apiary.Runs.Projector
   alias Apiary.WorkItems.WorkItem
   alias ApiaryWeb.RunPageComponents
@@ -339,6 +339,125 @@ defmodule ApiaryWeb.RunLive.ShowAboutTest do
       end
 
       assert has_element?(lv, "#run-about-facts > dd.q-rail-subj", "ticket ENG-17")
+    end
+  end
+
+  describe "the kind of a run of a workspace's queue" do
+    @describetag needs: :factory
+
+    # A run that starts explore-a-ticket, with the kind its claim handed it; `sessions` are
+    # the workflows of the sessions it is to run, in order.
+    defp of_workflows(scope, sessions) do
+      run = started(scope, %{"kind" => "explore-a-ticket"})
+
+      queued =
+        queue_run!(scope, run,
+          walk: %{state: :resolved, origin: :file, workflow: "explore-a-ticket"},
+          queued: [workflow: "explore-a-ticket"]
+        )
+
+      for {workflow, number} <- Enum.with_index(sessions, 1) do
+        Repo.insert!(%Stages.Session{
+          organisation_id: run.organisation_id,
+          workspace_id: run.workspace_id,
+          dispatch_run_id: queued.id,
+          sequence: number,
+          forager_session: if(number < length(sessions), do: number),
+          stage_entry: number - 1,
+          round: 1,
+          workflow: workflow
+        })
+      end
+
+      Repo.get!(Runs.Run, run.id)
+    end
+
+    defp session_starts(run, number, sequence),
+      do: event(run, sequence, "session.started", session_started_data(%{"session" => number}))
+
+    defp session_ends(run, number, sequence),
+      do: event(run, sequence, "session.exited", %{"session" => number, "state" => "succeeded"})
+
+    defp event(run, sequence, type, data) do
+      event_fixture(run, sequence, type, data)
+      {:ok, run} = Projector.project(run)
+      run
+    end
+
+    # The kind in the header and in Details, which agree.
+    defp kind(lv) do
+      [header] = texts(lv, "#run-about-kind")
+      assert [^header | _subjects] = texts(lv, "#run-about-facts dd")
+      header
+    end
+
+    test "is the workflow that runs now, then the one that ran last, as the Runs page has it",
+         %{conn: conn, scope: scope} do
+      run = of_workflows(scope, ["explore-a-ticket", "review-changes"])
+      run = session_starts(run, 1, 2)
+      {lv, html} = page(conn, scope, run)
+      assert html =~ "Analyze request"
+      assert kind(lv) == "Analyze request"
+
+      # The next workflow starts: the open page has it without a reload.
+      run = run |> session_ends(1, 3) |> session_starts(2, 4)
+      send(lv.pid, :flush)
+      now = Runs.list_facts(scope, [run])[run.id].workflow
+      assert now != "Analyze request"
+      assert kind(lv) == now
+
+      # A page opened while it runs, its first render included, and after both have ended.
+      path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}"
+      first = conn |> get(path) |> html_response(200) |> LazyHTML.from_document()
+      assert first |> LazyHTML.query("#run-about-kind") |> LazyHTML.text() == now
+
+      run = session_ends(run, 2, 5)
+      {lv, _html} = page(conn, scope, run)
+      assert kind(lv) == now
+      assert Repo.get!(Runs.Run, run.id).about_kind == "explore-a-ticket"
+    end
+
+    test "of one workflow is that workflow, before its session starts too", ctx do
+      run = of_workflows(ctx.scope, [])
+      {lv, _html} = page(ctx.conn, ctx.scope, run)
+      assert kind(lv) == "Analyze request"
+
+      session_starts(run, 1, 2)
+      send(lv.pid, :flush)
+      assert kind(lv) == "Analyze request"
+    end
+
+    test "of a test work item's run is the built-in workflow, whatever its stage's", ctx do
+      run = started(ctx.scope, %{"kind" => "hello"})
+
+      queue_run!(ctx.scope, run,
+        walk: %{state: :resolved, origin: :builtin, workflow: "hello"},
+        queued: [workflow: "explore-a-ticket"]
+      )
+
+      run = Runs.Run |> Repo.get!(run.id) |> session_starts(1, 2)
+      {lv, _html} = page(ctx.conn, ctx.scope, run)
+      assert kind(lv) == "hello"
+      assert Runs.list_facts(ctx.scope, [run])[run.id].workflow == "hello"
+    end
+
+    test "of a run that has reported none is none", %{conn: conn, scope: scope} do
+      run = run_fixture(scope)
+
+      queue_run!(scope, run,
+        walk: %{state: :resolved, origin: :file, workflow: "explore-a-ticket"}
+      )
+
+      {lv, _html} = page(conn, scope, run)
+      refute has_element?(lv, "#run-about-kind")
+      refute has_element?(lv, "#run-about-section")
+    end
+
+    test "of a run of no queue is the kind it reported, through its sessions", ctx do
+      run = started(ctx.scope, %{"kind" => "Maintenance"})
+      run = run |> session_starts(1, 2) |> session_ends(1, 3) |> session_starts(2, 4)
+      {lv, _html} = page(ctx.conn, ctx.scope, run)
+      assert kind(lv) == "Maintenance"
     end
   end
 

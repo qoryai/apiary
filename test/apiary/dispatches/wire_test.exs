@@ -360,12 +360,17 @@ defmodule Apiary.Dispatches.WireTest do
   # - events.schema.json: a page of a run's events below the sequence of the query parameter
   #   events_before, with its refusal in runs-refusal.schema.json.
   @integrations_ref "21da4e24bf0343d9c268f899e1f44206d69ac454"
+  # At e1182f55 (#182), for the diagnostics contract only, descriptions alone:
+  # - runs.schema.json: workflow is the workflow that the run runs now or ran last, and the
+  #   query parameter workflow selects the runs that run or ran it, or will start with it.
+  # - diagnostics.schema.json: workflow of run stays the workflow that the run starts.
+  @diagnostics_ref "e1182f551a83c5533ab801cb82e5a57eabd50330"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},
           {"run/v1", @integrations_ref},
           {"explore/v1", @integrations_ref},
-          {"diagnostics/v1", @integrations_ref},
+          {"diagnostics/v1", @diagnostics_ref},
           {"member/v1", @integrations_ref},
           {"integration/v1", @integrations_ref}
         ] do
