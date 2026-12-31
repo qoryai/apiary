@@ -15,10 +15,11 @@ defmodule ApiaryWeb.Contract.LoginController do
   can be no address or no code included. A failure of the server is 503 `unavailable`.
 
   The limits are the log-in page's, in the same buckets (`ApiaryWeb.AttemptLimits`),
-  counted before anything is looked up. Both calls spend the client's bucket. A log-in
-  with a password spends the address's too; one with a code does not, so who tries
-  passwords for an address does not shut out the code sent to it, which has 5 tries of
-  its attempt. The request for a code spends the address's of the log-in link.
+  counted before anything is looked up. A log-in spends the client's bucket of the log-in
+  with a password. With a password it spends the address's too; with a code it does not, so
+  who tries passwords for an address does not shut out the code sent to it, which has 5
+  tries of its attempt. The request for a code spends the log-in link's buckets, the
+  client's and the address's.
 
   The request for a code is answered before the address is looked up: the lookup, the
   code and the email follow in a task, so neither the answer nor its time says whether
@@ -47,7 +48,6 @@ defmodule ApiaryWeb.Contract.LoginController do
     answered(conn, fn conn, body ->
       with {:ok, email} <- code_request(body),
            :ok <- if(Apiary.Mail.configured?(), do: :ok, else: {:refuse, 409, "no_mail"}),
-           :ok <- AttemptLimits.password_log_in_wait(nil, client(conn)),
            :ok <- AttemptLimits.link_request_wait(email, client(conn)) do
         attempt = :crypto.strong_rand_bytes(32)
         conn = json(conn, %{version: 1, attempt: Ed25519.encode(attempt)})

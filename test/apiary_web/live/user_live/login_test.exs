@@ -7,6 +7,10 @@ defmodule ApiaryWeb.UserLive.LoginTest do
 
   @remember_me_cookie "__Host-_apiary_web_user_remember_me"
 
+  # A link asked for is looked up and emailed after the page's answer: that is done, before
+  # the test's connection goes.
+  setup do: on_exit(&await_tasks/0)
+
   # An element's text as read: its tags gone, its runs of white space one space.
   defp visible_text(html) do
     html |> LazyHTML.from_fragment() |> LazyHTML.text() |> String.split() |> Enum.join(" ")
@@ -74,6 +78,7 @@ defmodule ApiaryWeb.UserLive.LoginTest do
       html = lv |> form("#login_form", user: %{email: email}) |> render_submit()
 
       assert html =~ "Check your email"
+      await_tasks()
 
       assert Apiary.Repo.get_by!(Apiary.Accounts.UserToken, user_id: user.id, context: "login").sent_to ==
                email
@@ -90,6 +95,7 @@ defmodule ApiaryWeb.UserLive.LoginTest do
       assert html =~ user.email
       assert html =~ "a log-in link is on its way"
       refute has_element?(lv, "#login_form")
+      await_tasks()
 
       assert Apiary.Repo.get_by!(Apiary.Accounts.UserToken, user_id: user.id).context ==
                "login"
@@ -107,6 +113,7 @@ defmodule ApiaryWeb.UserLive.LoginTest do
 
       assert html =~ "Check your email"
       assert html =~ "a log-in link is on its way"
+      await_tasks()
       assert Apiary.Repo.aggregate(Apiary.Accounts.UserToken, :count) == 0
     end
   end
@@ -290,6 +297,7 @@ defmodule ApiaryWeb.UserLive.LoginTest do
       assert html =~ "Check your email"
       assert html =~ "a log-in link is on its way"
       refute has_element?(lv, "#login_form")
+      await_tasks()
 
       assert Apiary.Repo.get_by!(Apiary.Accounts.UserToken, user_id: user.id).context ==
                "login"
@@ -450,5 +458,103 @@ defmodule ApiaryWeb.UserLive.LoginBeforeSetUpTest do
     assert html =~ "This Qory Apiary is not set up yet: use the set-up link from its install."
     refute has_element?(lv, "#login_form")
     refute has_element?(lv, "main a", "Create an account")
+  end
+end
+
+defmodule ApiaryWeb.UserLive.LoginLinkTest do
+  @moduledoc """
+  A log-in link asked for on the log-in page: the page answers before the address is looked
+  up, and gives the same answer when the email cannot be sent.
+  """
+  # Not async: the queries of every process are reported, and the application's mailer is
+  # replaced.
+  use ApiaryWeb.ConnCase, async: false
+
+  import ExUnit.CaptureLog
+  import Phoenix.LiveViewTest
+  import Apiary.AccountsFixtures
+
+  defmodule Raising do
+    @moduledoc false
+    use Swoosh.Adapter
+
+    @impl true
+    def deliver(email, _config), do: raise("not sent: #{inspect(email.to)}")
+  end
+
+  defmodule Refusing do
+    @moduledoc false
+    use Swoosh.Adapter
+
+    @impl true
+    def deliver(email, _config), do: {:error, "refused: #{inspect(email.to)}"}
+  end
+
+  setup do: on_exit(&await_tasks/0)
+
+  # Asked for in the link form, and in the password form with "Email me a link".
+  defp ask(:link, email) do
+    {:ok, lv, _html} = live(build_conn(), ~p"/users/log-in")
+    {lv, fn -> lv |> form("#login_form", user: %{email: email}) |> render_submit() end}
+  end
+
+  defp ask(:password, email) do
+    {:ok, lv, _html} = live(build_conn(), ~p"/users/log-in")
+    lv |> element("button[phx-click=toggle_mode]") |> render_click()
+    lv |> form("#login_form", user: %{email: email}) |> render_change()
+    {lv, fn -> lv |> element("#login_forgot button") |> render_click() end}
+  end
+
+  # From now on, each query on an account or its tokens is a message to the test.
+  defp report_lookups do
+    test = self()
+    id = {__MODULE__, make_ref()}
+
+    handler = fn _event, _measurements, metadata, _config ->
+      if metadata.source in ["users", "users_tokens"], do: send(test, {:looked_up, self()})
+    end
+
+    :ok = :telemetry.attach(id, [:apiary, :repo, :query], handler, nil)
+    on_exit(fn -> :telemetry.detach(id) end)
+  end
+
+  test "the page looks nothing up itself, for an address with an account and one without" do
+    user = user_fixture()
+
+    pages =
+      for form <- [:link, :password], to <- [user.email, unique_user_email()], do: ask(form, to)
+
+    report_lookups()
+
+    for {%{pid: page}, send} <- pages do
+      assert send.() =~ "a log-in link is on its way"
+      await_tasks()
+      assert_received {:looked_up, looker} when looker != page
+      refute_received {:looked_up, ^page}
+    end
+  end
+
+  test "an email that cannot be sent gets the same answer, and its log names no address" do
+    user = user_fixture()
+    mailer = Application.get_env(:apiary, Apiary.Mailer)
+    on_exit(fn -> Application.put_env(:apiary, Apiary.Mailer, mailer) end)
+
+    for {adapter, line} <- [
+          {Raising, "a log-in link was not sent: RuntimeError"},
+          {Refusing, "a log-in link was not sent: the mail server did not take it"}
+        ] do
+      Application.put_env(:apiary, Apiary.Mailer, Keyword.put(mailer, :adapter, adapter))
+
+      log =
+        capture_log(fn ->
+          {lv, send} = ask(:link, user.email)
+          assert send.() =~ "a log-in link is on its way"
+          await_tasks()
+          assert render(lv) =~ "a log-in link is on its way"
+        end)
+
+      assert log =~ line
+      refute log =~ user.email
+    end
   end
 end

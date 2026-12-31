@@ -15,7 +15,9 @@ defmodule ApiaryProWeb.UserLive.Registration do
 
   A load of the page with an invitation's token counts against the limit of the pages a
   link opens (`ApiaryWeb.AttemptLimits.link_page_mount/1`) before the token is looked up;
-  past it, the page redirects with the limit's message, as the core's pages do.
+  past it, the page redirects with the limit's message, as the core's pages do. A form sent
+  counts against the client's limit, as on the core's page
+  (`ApiaryWeb.AttemptLimits.sign_up/3`).
 
   The page is the account's step of the set-up, in the core's frame
   (`ApiaryWeb.SetUpComponents.frame/1`), with the same progress indicator as the core's:
@@ -42,7 +44,7 @@ defmodule ApiaryProWeb.UserLive.Registration do
   alias Apiary.Organisations
   alias ApiaryPro.SignUp
   alias ApiaryProWeb.OrganisationComponents
-  alias ApiaryWeb.SetUpComponents
+  alias ApiaryWeb.{AttemptLimits, SetUpComponents}
 
   @impl true
   def render(assigns) do
@@ -263,7 +265,8 @@ defmodule ApiaryProWeb.UserLive.Registration do
       |> assign(:steps, steps(invitation, token))
       |> assign(:mail?, Apiary.Mail.configured?())
       |> assign(:trigger_submit, false)
-      # Where the sign-up comes from, for its audit entry: known while the page mounts.
+      # Where the sign-up comes from, for its limit and its audit entry: known while the
+      # page mounts.
       |> assign(:origin, ApiaryWeb.Origin.from_socket(socket))
 
     {:ok, assign_form(socket, change_sign_up(socket, %{"email" => email})),
@@ -297,8 +300,18 @@ defmodule ApiaryProWeb.UserLive.Registration do
     socket = assign(socket, :kind, kind(socket.assigns.offer, user_params))
 
     case change_sign_up(socket, user_params) do
-      %{valid?: true} -> sign_up(socket, user_params)
-      changeset -> {:noreply, assign_form(socket, Map.put(changeset, :action, :insert))}
+      %{valid?: true} = changeset ->
+        case counted(socket.assigns, changeset) do
+          :ok ->
+            sign_up(socket, user_params)
+
+          :limited ->
+            {:noreply,
+             socket |> put_flash(:error, AttemptLimits.message()) |> assign_form(changeset)}
+        end
+
+      changeset ->
+        {:noreply, assign_form(socket, Map.put(changeset, :action, :insert))}
     end
   end
 
@@ -306,6 +319,16 @@ defmodule ApiaryProWeb.UserLive.Registration do
     socket = assign(socket, :kind, kind(socket.assigns.offer, user_params))
     changeset = change_sign_up(socket, user_params)
     {:noreply, assign_form(socket, Map.put(changeset, :action, :validate))}
+  end
+
+  # A sign-up, counted before its address is looked up or anything is written, but one with
+  # the address the page's invitation was sent to.
+  defp counted(%{invitation: invitation, origin: origin}, changeset) do
+    AttemptLimits.sign_up(
+      Ecto.Changeset.get_field(changeset, :email),
+      invitation && invitation.email,
+      (origin || %{})[:remote_ip]
+    )
   end
 
   # The sign-up of a form found whole, which the core asks again.
