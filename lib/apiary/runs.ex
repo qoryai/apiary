@@ -369,6 +369,13 @@ defmodule Apiary.Runs do
   @spec workflow(Scope.t(), Run.t()) :: String.t() | nil
   def workflow(%Scope{} = scope, %Run{} = run), do: ListFacts.workflow(scope, run)
 
+  @doc """
+  `workflow/2` of each of `runs`, runs of a list, by run id, in one read whatever the number
+  of runs: nil for a run that has none, and no key for a run of another workspace.
+  """
+  @spec workflows(Scope.t(), [Run.t()]) :: %{Ecto.UUID.t() => String.t() | nil}
+  def workflows(%Scope{} = scope, runs) when is_list(runs), do: ListFacts.workflows(scope, runs)
+
   # The query of a page of the runs that are not queued, which newest first follow the
   # queued ones (`page_of/3`).
   @doc false

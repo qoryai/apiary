@@ -176,9 +176,17 @@ defmodule Apiary.Runs.ListFacts do
   another workspace.
   """
   @spec workflow(Scope.t(), Run.t()) :: String.t() | nil
-  def workflow(%Scope{organisation: organisation, workspace: workspace}, %Run{id: id}) do
-    row = Repo.one(with_workflow(runs_with_work_item(organisation, workspace, [id])))
-    row && workflow(row)
+  def workflow(%Scope{} = scope, %Run{id: id} = run), do: workflows(scope, [run])[id]
+
+  @doc """
+  `workflow/2` of each of `runs`, by run id, in one read whatever the number of runs. A run
+  of another workspace has no key.
+  """
+  @spec workflows(Scope.t(), [Run.t()]) :: %{Ecto.UUID.t() => String.t() | nil}
+  def workflows(%Scope{organisation: organisation, workspace: workspace}, runs) do
+    base = runs_with_work_item(organisation, workspace, Enum.map(runs, & &1.id))
+    rows = Repo.all(from [r] in with_workflow(base), select_merge: %{run_id: r.id})
+    Map.new(rows, &{&1.run_id, workflow(&1)})
   end
 
   @doc """

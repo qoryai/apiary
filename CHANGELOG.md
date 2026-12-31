@@ -4822,6 +4822,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- feature: factory, workflow_model -->
 - The page of a run of several workflows shows the workflow that runs now, or ran last, in
   its header and as **Kind** in Details. Before, it showed the first one.
+- **Recent runs** on a machine's page names a run of several workflows by the one it runs
+  now, or ran last. Before, it named the first one.
 - `workflow` of a run in `GET /v1/runs` is the workflow that runs now, or ran last, and
   `?workflow=` finds the runs that run or ran that workflow, or will start with it. Before,
   both read the first workflow alone.
