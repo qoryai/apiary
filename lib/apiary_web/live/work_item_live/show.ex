@@ -1122,6 +1122,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            confirm_error: nil,
            followed_run: nil,
            quiet_timer: nil,
+           stop_timer: nil,
            no_pool: nil,
            no_fit: nil,
            pool_listened: MapSet.new(),
@@ -3657,6 +3658,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     {:noreply, quiet_timer(socket)}
   end
 
+  # Whether a run of the queue goes on without a person changes with a model key and with
+  # the pools, which tell no page of a work item: the page reads it, and draws itself again
+  # where it changed.
+  def handle_info(:stop_tick, %{assigns: %{row: %{} = row, flow: %{} = flow}} = socket) do
+    if Workflow.stop_shown?(flow) and Workflow.stop_changed?(flow, row),
+      do: {:noreply, changed(socket)},
+      else: {:noreply, stop_timer(socket)}
+  end
+
   def handle_info(
         {:run_changed, %Run{id: id} = run},
         %{assigns: %{followed_run: %{id: id}}} = socket
@@ -3723,6 +3733,18 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp refresh(socket, next \\ & &1) do
     socket = UserAuth.reload_scope(socket)
     if socket.redirected, do: socket, else: socket |> load() |> next.()
+  end
+
+  # One timer at most, and none but where the page shows a stop, or a run in place of one
+  # (`Workflow.stop_shown?/1`).
+  defp stop_timer(socket) do
+    if timer = socket.assigns.stop_timer, do: Process.cancel_timer(timer)
+
+    timer =
+      if connected?(socket) and Workflow.stop_shown?(socket.assigns.flow),
+        do: Process.send_after(self(), :stop_tick, @quiet_tick_ms)
+
+    assign(socket, :stop_timer, timer)
   end
 
   # Everything the page draws, read again with its scope: the address was opened before
@@ -3932,6 +3954,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       |> executions()
       |> form_page()
       |> follow_run()
+      |> stop_timer()
       |> listen_to_pools()
       |> MemberComponents.again(row.number)
     else

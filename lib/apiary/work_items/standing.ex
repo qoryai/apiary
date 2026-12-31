@@ -139,7 +139,9 @@ defmodule Apiary.WorkItems.Standing do
   end
 
   # list/2 is the list that `entry` stands in, with `holds` of `holds/3`: `:held` for one whose
-  # run waits for a machine or a provider that stands in Stopped in its place.
+  # run waits for a machine or a provider that stands in Stopped in its place. A run of a
+  # process beside a stage that asks a person is not the stage's: what it waits for hides no
+  # ask.
   @doc false
   @spec list(entry, %{Ecto.UUID.t() => hold}) :: :stopped | :waiting | :progress | :held
   def list(%{paused: true}, _holds), do: :stopped
@@ -148,7 +150,7 @@ defmodule Apiary.WorkItems.Standing do
     hold = entry.run && holds[entry.run.id]
 
     cond do
-      hold == :no_machine -> :stopped
+      hold == :no_machine and (entry.running or entry.asks == []) -> :stopped
       Enum.any?(entry.asks, & &1.reader) -> :waiting
       hold != nil -> :held
       true -> :progress

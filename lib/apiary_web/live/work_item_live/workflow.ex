@@ -121,6 +121,22 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     end
   end
 
+  @doc false
+  # stop_shown?/1 is whether the page shows a stop of the stage or of a process beside it,
+  # or a run in place of one (`works`).
+  @spec stop_shown?(map | nil) :: boolean
+  def stop_shown?(%{state: state, held_state: held}), do: state == :escalated or held != nil
+  def stop_shown?(nil), do: false
+
+  @doc false
+  # stop_changed?/2 is whether the run in place of a stop is another now than on the page,
+  # or came or went.
+  @spec stop_changed?(map, struct) :: boolean
+  def stop_changed?(%{works: works}, row) do
+    now = Stages.works_beside([row.id])[row.id]
+    (now && {now.id, now.state}) != (works && {works.id, works.state})
+  end
+
   defp beside_paused(%{removed: true} = status, _row, _scope), do: status
 
   defp beside_paused(status, row, scope) do
@@ -323,6 +339,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       # The state of the stage while a stopped process beside it holds it, or a run of a
       # process beside it works in place of a stop, nil otherwise.
       held_state: get(status, :held_state),
+      # The run that works in place of a stop (`Apiary.Stages.works_beside/1`), nil for
+      # none.
+      works: works,
       removed: removed,
       # Only the trial it is in has its stage (`Apiary.Stages.status/3`).
       only_trial: get(status, :only_trial) == true,

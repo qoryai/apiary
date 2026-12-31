@@ -7709,9 +7709,11 @@ defmodule Apiary.Stages do
   # else the newest that waits. The page, the lists and the counts then ask no decision on
   # the stop. No act is refused for it: this is only what a person is shown.
   #
-  # A run that a red base or a conflict holds in the queue (`queue_held?/1`) is none: it may
-  # wait for this very decision. Of one process its newest run counts, and one that is
-  # handed over counts no more once its process stopped or waits: the run only ends then.
+  # Only a run that goes on without a person counts (`goes_on?/2`): one that a red base or
+  # a conflict holds in the queue may wait for this very decision, and one that waits for
+  # another act of a person may wait for long. Of one process its newest run counts, and one
+  # that is handed over counts no more once its process stopped or waits: the run only ends
+  # then.
   @spec works_beside([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => DispatchRun.t()}
   def works_beside([]), do: %{}
 
@@ -7744,15 +7746,17 @@ defmodule Apiary.Stages do
           |> Enum.group_by(& &1.work_item_id)
 
     for work_item <- at_row(work_items),
-        run = work_beside(runs[work_item.id], rows[work_item.id] || []),
+        beside = rows[work_item.id] || [],
+        Enum.any?([work_item | beside], &(&1.stage_state == :escalated)),
+        run = work_beside(work_item, runs[work_item.id], beside),
         work_item.stage_state == :escalated or beside_stopped(work_item) != nil,
         into: %{},
         do: {work_item.id, run}
   end
 
-  # The run of `runs`, the newest first, that works for a process beside the stage, whose
-  # live rows are `rows` (`works_beside/1`); nil for none.
-  defp work_beside(runs, rows) do
+  # The run of `runs`, the work item's, the newest first, that works for a process beside
+  # the stage, whose live rows are `rows` (`works_beside/1`); nil for none.
+  defp work_beside(work_item, runs, rows) do
     process = fn run ->
       row = Enum.find(rows, &(&1.id == run.work_item_process_id))
       if row, do: row.process_id, else: run.list_entry_id
@@ -7765,12 +7769,23 @@ defmodule Apiary.Stages do
       for {id, run} when is_binary(id) <- newest,
           if(run.state == :handed_over,
             do: Map.get(states, id, :running) == :running,
-            else: not queue_held?(run)
+            else: goes_on?(run, work_item)
           ),
           do: run
 
     Enum.find(works, List.first(works), &(&1.state == :handed_over))
   end
+
+  # Whether the run, claimed or in the queue, starts without an act of a person: no red
+  # base or conflict holds it, it waits for no variables, no member has its work item in
+  # their program, and neither the pools nor the model keys need a person
+  # (`Apiary.Runs.Waiting.needs_person?/1`).
+  defp goes_on?(%DispatchRun{state: :waiting} = run, work_item) do
+    is_nil(run.waits_for_variables) and not WorkItem.with_member?(work_item) and
+      not queue_held?(run) and not Apiary.Runs.Waiting.needs_person?(run)
+  end
+
+  defp goes_on?(%DispatchRun{}, _work_item), do: true
 
   @doc false
   # paused_stages/1 is the ids of the work items of `ids` whose stage is escalated and
