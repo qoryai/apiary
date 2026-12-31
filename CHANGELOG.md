@@ -4828,6 +4828,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The Runs page shows `hello` for the run of a test work item, and its Workflow filter and
   `?workflow=` find the run by `hello`. Before, the page showed the workflow of the item's
   stage once the session started, and the filter found the run by that one.
+- **Steps** of a test work item's run says `Start session: hello`, the workflow the run runs.
+  Before, it had the workflow of the item's stage.
 - A run that a member has in a program on their computer shows the workflow that runs now, or
   ran last, on the Runs page, in `GET /v1/runs` and in the header of its page, and is found by
   each workflow it ran. **Where the work was** on the Overview counts its time. Before, the

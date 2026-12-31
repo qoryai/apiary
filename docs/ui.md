@@ -2757,7 +2757,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
      refused under it, so the rows after it are Skipped.
   6. **Start session: Build**, **Start session: Review** and on, one for each agent
      session, named by its workflow as on the Executions page
-     (`Apiary.Stages.workflow_name/2`). A workflow that ran before in the run has its
+     (`Apiary.Stages.workflow_name/2`), and for a test work item's run "hello", the
+     workflow it runs. A workflow that ran before in the run has its
      count: **Start session: Build (2)**. A session with no workflow, as in a run no
      queue started, is **Start session 1**, **Start session 2** by its place. An agent
      session is every session except a bare one and one whose wall failed. A bare session

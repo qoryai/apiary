@@ -21,6 +21,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
   alias Apiary.Contract.{Ed25519, Enrolment, SignedMessage}
   alias Apiary.Dispatches
   alias Apiary.Dispatches.{Dispatch, DispatchRun}
+  alias Apiary.Harnesses.RunHarness
   alias Apiary.Kinds.Runtimes
   alias Apiary.Runs.{Projector, Run, RunCode}
   alias ApiaryWeb.Format
@@ -267,6 +268,22 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
 
   describe "for a member" do
     setup :register_and_log_in_user
+
+    test "the session of a test work item's run is the built-in workflow's, not its stage's",
+         ctx do
+      %{run: run} = claimed_run(ctx.scope)
+
+      {1, _} =
+        Apiary.Repo.update_all(
+          from(h in RunHarness, where: h.dispatch_run_id == ^run.dispatch_run_id),
+          set: Apiary.Harnesses.Builtin.walked()
+        )
+
+      run = project!(run, steps(false))
+      names = row_names(open(ctx.conn, ctx.scope, run))
+      assert "Start session: hello" in names
+      refute "Start session: Analyze request" in names
+    end
 
     test "the rows in the order they ran, each closed, the machine log the admin's", ctx do
       %{run: run} = claimed_run(ctx.scope)

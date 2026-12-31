@@ -2626,7 +2626,8 @@ The contract has not fixed these; Qory Apiary chose, and Forager should match:
   are those of the run of the queue, and, for a shared run, those of the row of
   `shared_run_sessions` that Forager's session number is: the row whose reported
   `forager_session` is the number, else, for a session that no report ended, such as the one
-  open when a run paused, the newest row with none, else the row of that sequence. A run the
+  open when a run paused, the newest row with none, else the row of that sequence. The
+  workflow of a test work item's run is the built-in harness's, whatever its stage's. A run the
   queue did not start has none of the five. The model is that of the session's
   `dev.qory.runtime.started` in the main conversation, and none when no such event says it:
   the run's `run_settings` are not proof of what ran. A step that a rerun keeps is not run
