@@ -1,15 +1,18 @@
 defmodule ApiaryWeb.AttemptLimits do
   @moduledoc """
-  The limits on signing in and on the pages a link opens, each a token bucket of
-  `Apiary.Runs.RateLimit`: a number at once (`burst`), then one more every so often
-  (`rate`, in tokens a second).
+  The limits on signing in, on the emails a client asks for and on the pages a link opens,
+  each a token bucket of `Apiary.Runs.RateLimit`: a number at once (`burst`), then one more
+  every so often (`rate`, in tokens a second).
 
     * **Log-in with a password** (`password_log_in/2`): 5 per address from one client
       network, then 1 a minute, and 50 per address from all of them, then 10 a minute;
       and 20 per client address, then 1 every 3 seconds.
     * **A log-in link asked for** (`link_request/2`): 3 per address from one client
       network, then 1 every 5 minutes, and 30 per address from all of them, then 10 every
-      5 minutes; and 20 per client address, then 1 every 3 seconds.
+      5 minutes; and it counts as one of the client's emails, the next bucket.
+    * **An email to an address the client names** (`email_request/1`): a log-in link or a
+      code for the terminal, a sign-up without an invitation and a change of address, 20
+      per client address, then 1 every 3 seconds, together.
     * **A page a link opens** (`link_page/1`), an invitation's, a password link's or the
       set-up page (`ApiaryWeb.SetupLive`): 20 per client address, then 1 every 3 seconds,
       the pages together. Each load of the page counts, and so does its live connection.
@@ -44,7 +47,7 @@ defmodule ApiaryWeb.AttemptLimits do
 
   The numbers can be changed under `config :apiary, #{inspect(__MODULE__)}`, one keyword
   list of `rate` and `burst` per bucket: `:password_address` and `:password_address_total`,
-  `:password_client`, `:link_address` and `:link_address_total`, `:link_client`,
+  `:password_client`, `:link_address` and `:link_address_total`, `:email_client`,
   `:link_page_client`, `:application_page_client` and `:application_token_client`.
   A bucket lives on its node, so on several nodes each one allows as many.
   """
@@ -59,7 +62,7 @@ defmodule ApiaryWeb.AttemptLimits do
     password_client: [rate: 1 / 3, burst: 20],
     link_address: [rate: 1 / 300, burst: 3],
     link_address_total: [rate: 10 / 300, burst: 30],
-    link_client: [rate: 1 / 3, burst: 20],
+    email_client: [rate: 1 / 3, burst: 20],
     link_page_client: [rate: 1 / 3, burst: 20],
     application_page_client: [rate: 1, burst: 20],
     application_token_client: [rate: 10, burst: 100]
@@ -100,9 +103,17 @@ defmodule ApiaryWeb.AttemptLimits do
   @doc "link_request_wait/2 is `link_request/2` with the seconds, as `password_log_in_wait/2`."
   @spec link_request_wait(String.t(), String.t() | nil) :: :ok | {:error, pos_integer}
   def link_request_wait(email, client) do
-    with :ok <- spend(:link_client, client_key(client)),
+    with :ok <- spend(:email_client, client_key(client)),
          do: spend_address(:link_address, :link_address_total, email, client)
   end
+
+  @doc """
+  email_request/1 is a sign-up without an invitation, or a change of address, from `client`
+  (`ApiaryWeb.Origin`'s `remote_ip`): `:ok`, or `:limited`. It spends the client's bucket
+  that a log-in link spends too, and no address's.
+  """
+  @spec email_request(String.t() | nil) :: :ok | :limited
+  def email_request(client), do: limited(spend(:email_client, client_key(client)))
 
   @doc """
   A page a link opens, loaded from `client` (`ApiaryWeb.Origin`'s `remote_ip`): `:ok`,

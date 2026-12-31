@@ -166,12 +166,35 @@ defmodule ApiaryWeb.AttemptLimitsTest do
       assert AttemptLimits.link_request(unique_user_email(), client) == :limited
       assert AttemptLimits.link_request(unique_user_email(), "198.51.100.53") == :ok
 
-      key = {AttemptLimits, :link_client, client}
+      key = {AttemptLimits, :email_client, client}
       rewind(key, 2_900)
       assert AttemptLimits.link_request(unique_user_email(), client) == :limited
       rewind(key, 100)
       assert AttemptLimits.link_request(unique_user_email(), client) == :ok
       assert AttemptLimits.link_request(unique_user_email(), client) == :limited
+    end
+
+    test "log-in links: the addresses of one IPv6 /64 are one client" do
+      for n <- 1..20,
+          do: assert(AttemptLimits.link_request(unique_user_email(), "2001:db8:0:4::#{n}") == :ok)
+
+      assert AttemptLimits.link_request(unique_user_email(), "2001:db8:0:4:ffff::1") == :limited
+      assert AttemptLimits.link_request(unique_user_email(), "2001:db8:0:5::1") == :ok
+    end
+
+    test "a sign-up or a change of address and a log-in link are counted together, per client" do
+      client = "198.51.100.58"
+      for _ <- 1..10, do: assert(AttemptLimits.email_request(client) == :ok)
+
+      for _ <- 1..10,
+          do: assert(AttemptLimits.link_request(unique_user_email(), client) == :ok)
+
+      assert AttemptLimits.email_request(client) == :limited
+      assert AttemptLimits.link_request(unique_user_email(), client) == :limited
+      assert AttemptLimits.email_request("198.51.100.59") == :ok
+
+      # A log-in with a password has a bucket of its own.
+      assert AttemptLimits.password_log_in(unique_user_email(), client) == :ok
     end
 
     test "a log-in link: a client past its limit spends no address's bucket" do
@@ -504,6 +527,78 @@ defmodule ApiaryWeb.AttemptLimitsTest do
       refute html =~ "a log-in link is on its way"
       await_tasks()
       assert Repo.aggregate(UserToken, :count) == sent
+    end
+  end
+
+  # Spends what is left of the client's emails.
+  defp spend_emails(client) do
+    if AttemptLimits.email_request(client) == :ok, do: spend_emails(client)
+  end
+
+  describe "a change of address" do
+    defp change_address(client, user, email) do
+      {:ok, lv, _html} = client |> from() |> log_in_user(user) |> live(~p"/users/settings")
+      lv |> form("#email_form", %{"user" => %{"email" => email}}) |> render_submit()
+    end
+
+    test "past a client's 20, a free address and a taken one get the same answer, and nothing is sent" do
+      user = user_fixture()
+      taken = user_fixture()
+      client = "198.51.100.70"
+      spend_emails(client)
+
+      for email <- [unique_user_email(), taken.email] do
+        html = change_address(client, user, email)
+        assert shows_message?(html)
+        refute html =~ "A link to confirm your email"
+        refute html =~ "has already been taken"
+      end
+
+      change = [user_id: user.id, context: "change:#{user.email}"]
+      refute Repo.get_by(UserToken, change)
+
+      html = change_address("198.51.100.71", user, unique_user_email())
+      assert html =~ "A link to confirm your email"
+      assert Repo.get_by(UserToken, change)
+    end
+  end
+
+  describe "the core's sign-up page" do
+    # The edition serves its page at the path, so the core's is asked here as the module
+    # it is: what "save" makes of a page open from `client`.
+    defp core_sign_up(client, email) do
+      socket =
+        Phoenix.Component.assign(%Phoenix.LiveView.Socket{},
+          invitation: nil,
+          invitation_token: nil,
+          mail?: true,
+          offer: :open,
+          sent_to: nil,
+          origin: %{remote_ip: client, user_agent: nil}
+        )
+
+      params = %{"email" => email, "organisation_name" => unique_organisation_name()}
+
+      {:noreply, socket} =
+        ApiaryWeb.UserLive.Registration.handle_event("save", %{"user" => params}, socket)
+
+      socket.assigns
+    end
+
+    test "past a client's 20, no account is made, and the form keeps what was typed" do
+      :ok = Apiary.Edition.put_test_stub(Apiary.EditionStubs.SignUpOpen)
+      email = unique_user_email()
+      client = "198.51.100.72"
+      spend_emails(client)
+
+      assigns = core_sign_up(client, email)
+      assert assigns.flash["error"] == @message
+      assert assigns.form[:email].value == email
+      refute assigns.sent_to
+      refute Apiary.Accounts.get_user_by_email(email)
+
+      assert core_sign_up("198.51.100.73", email).sent_to == email
+      assert Apiary.Accounts.get_user_by_email(email)
     end
   end
 

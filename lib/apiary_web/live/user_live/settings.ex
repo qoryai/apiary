@@ -24,7 +24,7 @@ defmodule ApiaryWeb.UserLive.Settings do
 
   alias Apiary.{Accounts, Organisations}
   alias Apiary.Accounts.Preferences
-  alias ApiaryWeb.{SettingsComponents, UserAuth}
+  alias ApiaryWeb.{AttemptLimits, SettingsComponents, UserAuth}
   alias ApiaryWeb.UserLive.ComputersPart
 
   @impl true
@@ -332,6 +332,9 @@ defmodule ApiaryWeb.UserLive.Settings do
       |> assign(:current_email, user.email)
       # A new address is confirmed by a link sent to it: without mail it cannot be changed.
       |> assign(:mail?, Apiary.Mail.configured?())
+      # Where the page is open from, which a change of address is counted by
+      # (`ApiaryWeb.AttemptLimits`): known only while it mounts.
+      |> assign(:client, (ApiaryWeb.Origin.from_socket(socket) || %{})[:remote_ip])
       |> assign(:email_form, to_form(email_changeset))
       |> assign(:password_form, to_form(password_changeset))
       |> assign(:trigger_submit, false)
@@ -404,6 +407,26 @@ defmodule ApiaryWeb.UserLive.Settings do
   # Not known: the deletion is not offered, and the context function asks again anyway.
   def handle_async(:sole_owned, _failed, socket), do: {:noreply, socket}
 
+  # A link to confirm the new address, sent to it.
+  defp change_email(socket, user, user_params) do
+    case Accounts.change_user_email(user, user_params) do
+      %{valid?: true} = changeset ->
+        Accounts.deliver_user_update_email_instructions(
+          Ecto.Changeset.apply_action!(changeset, :insert),
+          user.email,
+          &url(~p"/users/settings/confirm-email/#{&1}")
+        )
+
+        info =
+          gettext("A link to confirm your email change is on its way to the new address.")
+
+        {:noreply, socket |> put_flash(:info, info)}
+
+      changeset ->
+        {:noreply, assign(socket, :email_form, to_form(changeset, action: :insert))}
+    end
+  end
+
   # The organisations the person is the only owner of, which stop the deletion, and those
   # marked for deletion that nobody would be left to restore, which the page warns of:
   # read off the first paint, and again after a refused deletion.
@@ -442,29 +465,19 @@ defmodule ApiaryWeb.UserLive.Settings do
 
     # The form is disabled without mail; a submit sent all the same, or one sent after the
     # mail went, changes nothing and sends nothing.
-    mail? = Apiary.Mail.configured?()
-
-    case Accounts.change_user_email(user, user_params) do
-      _changeset when not mail? ->
+    cond do
+      not Apiary.Mail.configured?() ->
         {:noreply,
          socket
          |> assign(:mail?, false)
          |> put_flash(:error, plain_text(no_mail_for_email(ApiaryWeb.Support.plain())))}
 
-      %{valid?: true} = changeset ->
-        Accounts.deliver_user_update_email_instructions(
-          Ecto.Changeset.apply_action!(changeset, :insert),
-          user.email,
-          &url(~p"/users/settings/confirm-email/#{&1}")
-        )
+      # Counted before the new address is looked up.
+      AttemptLimits.email_request(socket.assigns.client) == :limited ->
+        {:noreply, put_flash(socket, :error, AttemptLimits.message())}
 
-        info =
-          gettext("A link to confirm your email change is on its way to the new address.")
-
-        {:noreply, socket |> put_flash(:info, info)}
-
-      changeset ->
-        {:noreply, assign(socket, :email_form, to_form(changeset, action: :insert))}
+      true ->
+        change_email(socket, user, user_params)
     end
   end
 

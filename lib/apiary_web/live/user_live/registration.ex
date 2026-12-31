@@ -9,7 +9,9 @@ defmodule ApiaryWeb.UserLive.Registration do
   workspace, whose owner lands on the organisation's overview (`/:org`), with its kind
   cards, once signed in;
   and nothing where none is open, where the page says sign-up is by invitation.
-  `Apiary.Organisations.sign_up_user/3` asks again when the form is sent.
+  `Apiary.Organisations.sign_up_user/3` asks again when the form is sent. A form sent
+  without an invitation counts against the client's limit first
+  (`ApiaryWeb.AttemptLimits.email_request/1`).
 
   The form is the account's step of the set-up, with its progress indicator
   (`ApiaryWeb.SetUpComponents.steps_for/3`): after the invitation where it has no
@@ -32,7 +34,7 @@ defmodule ApiaryWeb.UserLive.Registration do
 
   alias Apiary.Accounts
   alias Apiary.Organisations
-  alias ApiaryWeb.SetUpComponents
+  alias ApiaryWeb.{AttemptLimits, SetUpComponents}
 
   @impl true
   def render(assigns) do
@@ -238,7 +240,8 @@ defmodule ApiaryWeb.UserLive.Registration do
       |> assign(:steps, steps(invitation, token))
       |> assign(:mail?, Apiary.Mail.configured?())
       |> assign(:trigger_submit, false)
-      # Where the sign-up comes from, for its audit entry: known while the page mounts.
+      # Where the sign-up comes from, for its limit and its audit entry: known while the
+      # page mounts.
       |> assign(:origin, ApiaryWeb.Origin.from_socket(socket))
 
     {:ok, assign_form(socket, change_sign_up(socket, %{"email" => email})),
@@ -261,6 +264,30 @@ defmodule ApiaryWeb.UserLive.Registration do
         do: Map.drop(user_params, ~w(password password_confirmation)),
         else: user_params
 
+    case counted(socket.assigns) do
+      :ok ->
+        sign_up(socket, user_params)
+
+      :limited ->
+        {:noreply,
+         socket
+         |> put_flash(:error, AttemptLimits.message())
+         |> assign_form(change_sign_up(socket, user_params))}
+    end
+  end
+
+  def handle_event("validate", %{"user" => user_params}, socket) do
+    changeset = change_sign_up(socket, user_params)
+    {:noreply, assign_form(socket, Map.put(changeset, :action, :validate))}
+  end
+
+  # A sign-up without an invitation, counted before anything is looked up or written.
+  defp counted(%{invitation: nil, origin: origin}),
+    do: AttemptLimits.email_request((origin || %{})[:remote_ip])
+
+  defp counted(_invited), do: :ok
+
+  defp sign_up(socket, user_params) do
     # An organisation it creates has no workspace: its owner lands on the organisation's
     # overview (`ApiaryWeb.OrganisationLive`) and makes the first one from its kind cards.
     case Organisations.sign_up_user(user_params, socket.assigns.invitation_token,
@@ -294,11 +321,6 @@ defmodule ApiaryWeb.UserLive.Registration do
 
         {:noreply, socket |> assign(:mail?, Apiary.Mail.configured?()) |> assign_form(changeset)}
     end
-  end
-
-  def handle_event("validate", %{"user" => user_params}, socket) do
-    changeset = change_sign_up(socket, user_params)
-    {:noreply, assign_form(socket, Map.put(changeset, :action, :validate))}
   end
 
   # The link that confirms the account, emailed. One that cannot be sent leaves the
