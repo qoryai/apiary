@@ -1113,6 +1113,9 @@ defmodule Apiary.OverviewTest do
     ready_pool!(scope, ago(600))
     read = fn -> {lists(scope), days(scope), work(scope), Overview.empty?(scope)} end
     fill!(scope, 1)
+    # The first read of the Qory harness's workflow names loads the files of its commit, and
+    # `Apiary.Harnesses.Qory.Memo` keeps the names for every later test.
+    Apiary.Stages.workflow_names(scope.workspace)
     few = queries(read)
     fill!(scope, 4)
     many = queries(read)
