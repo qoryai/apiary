@@ -25,9 +25,9 @@ defmodule ApiaryWeb.CoreComponentsTest do
 
     def render(assigns) do
       ~H"""
-      <CoreComponents.row_menu id="row" label="Actions for build-01">
-        <CoreComponents.menu_item :if={@show} phx-click="noop">{@name}</CoreComponents.menu_item>
-      </CoreComponents.row_menu>
+      <QoryUI.Lists.row_menu id="row" label="Actions for build-01">
+        <QoryUI.Lists.menu_item :if={@show} phx-click="noop">{@name}</QoryUI.Lists.menu_item>
+      </QoryUI.Lists.row_menu>
       """
     end
   end
@@ -142,7 +142,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
       form = Phoenix.Component.to_form(%{"slug" => "data"}, as: :workspace)
 
       html =
-        render_component(&CoreComponents.input/1,
+        render_component(&QoryUI.Form.input/1,
           field: form[:slug],
           type: "text",
           label: "Address",
@@ -172,7 +172,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
       form = Phoenix.Component.to_form(%{"name" => "Data"}, as: :workspace)
 
       html =
-        render_component(&CoreComponents.input/1, field: form[:name], type: "text", label: "Name")
+        render_component(&QoryUI.Form.input/1, field: form[:name], type: "text", label: "Name")
 
       refute html =~ "q-input-prefix"
     end
@@ -183,7 +183,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
       form = Phoenix.Component.to_form(%{"domain" => "b"}, as: :workspace)
 
       html =
-        render_component(&CoreComponents.input/1,
+        render_component(&QoryUI.Form.input/1,
           field: form[:domain],
           type: "radio",
           label: "Type",
@@ -215,7 +215,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
       form = Phoenix.Component.to_form(%{}, as: :workspace)
 
       html =
-        render_component(&CoreComponents.input/1,
+        render_component(&QoryUI.Form.input/1,
           field: form[:kind],
           type: "radio",
           label: "Create",
@@ -237,7 +237,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
           action: :validate
         )
 
-      html = render_component(&CoreComponents.input/1, field: form[:email], type: "email")
+      html = render_component(&QoryUI.Form.input/1, field: form[:email], type: "email")
       doc = LazyHTML.from_fragment(html)
 
       assert ["user_email-error", "user_email-error-2"] =
@@ -254,10 +254,10 @@ defmodule ApiaryWeb.CoreComponentsTest do
 
       html =
         rendered_to_string(~H"""
-        <CoreComponents.row_menu id="row" label="Actions for build-01">
-          <CoreComponents.menu_item patch="/keys/1/rotate">Rotate</CoreComponents.menu_item>
-          <CoreComponents.menu_item phx-click="copy">Copy</CoreComponents.menu_item>
-        </CoreComponents.row_menu>
+        <QoryUI.Lists.row_menu id="row" label="Actions for build-01">
+          <QoryUI.Lists.menu_item patch="/keys/1/rotate">Rotate</QoryUI.Lists.menu_item>
+          <QoryUI.Lists.menu_item phx-click="copy">Copy</QoryUI.Lists.menu_item>
+        </QoryUI.Lists.row_menu>
         """)
 
       items = html |> LazyHTML.from_fragment() |> LazyHTML.query("[role=menuitem]")
@@ -272,7 +272,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
 
       html =
         rendered_to_string(~H"""
-        <CoreComponents.row_menu id="row" label="Actions for build-01" />
+        <QoryUI.Lists.row_menu id="row" label="Actions for build-01" />
         """)
 
       assert String.trim(html) == ""
@@ -283,11 +283,11 @@ defmodule ApiaryWeb.CoreComponentsTest do
 
       html =
         rendered_to_string(~H"""
-        <CoreComponents.row_menu id="row" label="Actions for build-01">
-          <CoreComponents.menu_item :if={false} patch="/keys/1/rotate">Rotate</CoreComponents.menu_item>
-          <CoreComponents.menu_divider :if={false} />
-          <CoreComponents.menu_item :if={false} phx-click="copy">Copy</CoreComponents.menu_item>
-        </CoreComponents.row_menu>
+        <QoryUI.Lists.row_menu id="row" label="Actions for build-01">
+          <QoryUI.Lists.menu_item :if={false} patch="/keys/1/rotate">Rotate</QoryUI.Lists.menu_item>
+          <QoryUI.Lists.menu_divider :if={false} />
+          <QoryUI.Lists.menu_item :if={false} phx-click="copy">Copy</QoryUI.Lists.menu_item>
+        </QoryUI.Lists.row_menu>
         """)
 
       assert String.trim(html) == ""
@@ -298,10 +298,10 @@ defmodule ApiaryWeb.CoreComponentsTest do
 
       html =
         rendered_to_string(~H"""
-        <CoreComponents.row_menu id="row" label="Actions for build-01">
-          <CoreComponents.menu_item :if={false} phx-click="copy">Copy</CoreComponents.menu_item>
-          <CoreComponents.menu_item patch="/keys/1/rotate">Rotate</CoreComponents.menu_item>
-        </CoreComponents.row_menu>
+        <QoryUI.Lists.row_menu id="row" label="Actions for build-01">
+          <QoryUI.Lists.menu_item :if={false} phx-click="copy">Copy</QoryUI.Lists.menu_item>
+          <QoryUI.Lists.menu_item patch="/keys/1/rotate">Rotate</QoryUI.Lists.menu_item>
+        </QoryUI.Lists.row_menu>
         """)
 
       doc = LazyHTML.from_fragment(html)
@@ -340,11 +340,11 @@ defmodule ApiaryWeb.CoreComponentsTest do
 
       html =
         rendered_to_string(~H"""
-        <CoreComponents.filter_menu id="f" count={0}>
+        <QoryUI.Lists.filter_menu id="f" count={0}>
           <:section key="host" label="Host" icon="hero-globe-alt">
             <input id="f-host-search" type="search" aria-label="Find a host" />
           </:section>
-        </CoreComponents.filter_menu>
+        </QoryUI.Lists.filter_menu>
         """)
 
       doc = LazyHTML.from_fragment(html)
@@ -365,14 +365,14 @@ defmodule ApiaryWeb.CoreComponentsTest do
 
       html =
         rendered_to_string(~H"""
-        <CoreComponents.filter_menu id="runs-filter">
+        <QoryUI.Lists.filter_menu id="runs-filter">
           <:section key="state" label="State" icon="hero-check-circle">
             <p>options</p>
           </:section>
-        </CoreComponents.filter_menu>
-        <CoreComponents.filter_menu id="network-filter">
-          <CoreComponents.menu_item checked={false}>Denied</CoreComponents.menu_item>
-        </CoreComponents.filter_menu>
+        </QoryUI.Lists.filter_menu>
+        <QoryUI.Lists.filter_menu id="network-filter">
+          <QoryUI.Lists.menu_item checked={false}>Denied</QoryUI.Lists.menu_item>
+        </QoryUI.Lists.filter_menu>
         """)
 
       doc = LazyHTML.from_fragment(html)
@@ -394,14 +394,14 @@ defmodule ApiaryWeb.CoreComponentsTest do
 
       html =
         rendered_to_string(~H"""
-        <CoreComponents.filter_menu id="runs-filter" label="Workspace" count={1}>
+        <QoryUI.Lists.filter_menu id="runs-filter" label="Workspace" count={1}>
           <:section key="state" label="State" icon="hero-check-circle">
             <p>options</p>
           </:section>
-        </CoreComponents.filter_menu>
-        <CoreComponents.filter_menu id="network-filter" label="Workspace">
-          <CoreComponents.menu_item checked={false}>Denied</CoreComponents.menu_item>
-        </CoreComponents.filter_menu>
+        </QoryUI.Lists.filter_menu>
+        <QoryUI.Lists.filter_menu id="network-filter" label="Workspace">
+          <QoryUI.Lists.menu_item checked={false}>Denied</QoryUI.Lists.menu_item>
+        </QoryUI.Lists.filter_menu>
         """)
 
       doc = LazyHTML.from_fragment(html)
@@ -488,10 +488,10 @@ defmodule ApiaryWeb.CoreComponentsTest do
 
       html =
         rendered_to_string(~H"""
-        <CoreComponents.table id="keys" label="Access keys" rows={@rows}>
+        <QoryUI.Lists.table id="keys" label="Access keys" rows={@rows}>
           <:col :let={row} label="Name">{row.name}</:col>
           <:col sr_label="Pinned"></:col>
-        </CoreComponents.table>
+        </QoryUI.Lists.table>
         """)
 
       doc = LazyHTML.from_fragment(html)
@@ -510,12 +510,12 @@ defmodule ApiaryWeb.CoreComponentsTest do
 
       html =
         rendered_to_string(~H"""
-        <CoreComponents.table id="keys" label="Access keys" rows={@rows}>
+        <QoryUI.Lists.table id="keys" label="Access keys" rows={@rows}>
           <:col :let={row} label="Name" kind="title">{row.name}</:col>
           <:col label="Runs" kind="num" from="sm" class="w-24">3</:col>
           <:col sr_label="Pinned"></:col>
           <:action>x</:action>
-        </CoreComponents.table>
+        </QoryUI.Lists.table>
         """)
 
       [thead] = Regex.run(~r/<thead>.*<\/thead>/s, html)
@@ -543,7 +543,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
 
       html =
         rendered_to_string(~H"""
-        <CoreComponents.table id="keys" label="Access keys" rows={@rows}>
+        <QoryUI.Lists.table id="keys" label="Access keys" rows={@rows}>
           <:header col="pick">
             <input id="keys-all" type="checkbox" aria-label="Select every key" />
           </:header>
@@ -551,7 +551,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
             <input type="checkbox" aria-label={row.name} />
           </:col>
           <:col :let={row} key="name" label="Name" kind="title">{row.name}</:col>
-        </CoreComponents.table>
+        </QoryUI.Lists.table>
         """)
 
       doc = LazyHTML.from_fragment(html)
@@ -580,7 +580,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
 
       html =
         rendered_to_string(~H"""
-        <CoreComponents.table
+        <QoryUI.Lists.table
           id="keys"
           label="Access keys"
           rows={@rows}
@@ -590,10 +590,10 @@ defmodule ApiaryWeb.CoreComponentsTest do
           <:col :let={row} label="Name" kind="title">{row.name}</:col>
           <:col label="Added by" from="sm">dana</:col>
           <:action :let={row}>
-            <CoreComponents.row_menu id={"key-#{row.id}-menu"} label={"Actions for #{row.name}"} />
+            <QoryUI.Lists.row_menu id={"key-#{row.id}-menu"} label={"Actions for #{row.name}"} />
           </:action>
           <:confirm :let={row}>
-            <CoreComponents.inline_confirm
+            <QoryUI.Lists.inline_confirm
               id={"key-#{row.id}-confirm"}
               question={"Revoke #{row.name}?"}
               cancel="/acme/shop/settings/secrets"
@@ -602,9 +602,9 @@ defmodule ApiaryWeb.CoreComponentsTest do
               <:action>
                 <QoryUI.Core.button variant="danger" size="xs">Yes, revoke</QoryUI.Core.button>
               </:action>
-            </CoreComponents.inline_confirm>
+            </QoryUI.Lists.inline_confirm>
           </:confirm>
-        </CoreComponents.table>
+        </QoryUI.Lists.table>
         """)
 
       doc = LazyHTML.from_fragment(html)
@@ -719,20 +719,20 @@ defmodule ApiaryWeb.CoreComponentsTest do
           options={[{"Workspace renamed", "workspace.rename", nil}]}
           remove="/acme/audit-log"
         />
-        <CoreComponents.filter_menu id="runs-filter" count={1}>
+        <QoryUI.Lists.filter_menu id="runs-filter" count={1}>
           <:section key="state" label="State" icon="hero-check-circle" value="Failed">
             <p>options</p>
           </:section>
-        </CoreComponents.filter_menu>
-        <CoreComponents.filter_menu id="network-filter">
-          <CoreComponents.menu_item checked={false}>Denied</CoreComponents.menu_item>
-        </CoreComponents.filter_menu>
-        <CoreComponents.sort_menu id="sort" current="Newest first">
-          <CoreComponents.menu_item checked={true}>Newest first</CoreComponents.menu_item>
-        </CoreComponents.sort_menu>
-        <CoreComponents.row_menu id="row-1-menu" label="Actions for build-01">
-          <CoreComponents.menu_item>Rename</CoreComponents.menu_item>
-        </CoreComponents.row_menu>
+        </QoryUI.Lists.filter_menu>
+        <QoryUI.Lists.filter_menu id="network-filter">
+          <QoryUI.Lists.menu_item checked={false}>Denied</QoryUI.Lists.menu_item>
+        </QoryUI.Lists.filter_menu>
+        <QoryUI.Lists.sort_menu id="sort" current="Newest first">
+          <QoryUI.Lists.menu_item checked={true}>Newest first</QoryUI.Lists.menu_item>
+        </QoryUI.Lists.sort_menu>
+        <QoryUI.Lists.row_menu id="row-1-menu" label="Actions for build-01">
+          <QoryUI.Lists.menu_item>Rename</QoryUI.Lists.menu_item>
+        </QoryUI.Lists.row_menu>
         """)
 
       assert menu_triggers(html) == [
@@ -764,7 +764,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
 
       html =
         rendered_to_string(~H"""
-        <CoreComponents.inline_confirm
+        <QoryUI.Lists.inline_confirm
           id="secret-1-confirm"
           question="Delete FORGE_TOKEN?"
           cancel="/acme/shop/settings/secrets"
@@ -773,7 +773,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
           <:action>
             <QoryUI.Core.button variant="danger" size="xs">Yes, delete</QoryUI.Core.button>
           </:action>
-        </CoreComponents.inline_confirm>
+        </QoryUI.Lists.inline_confirm>
         """)
 
       doc = LazyHTML.from_fragment(html)
@@ -810,10 +810,10 @@ defmodule ApiaryWeb.CoreComponentsTest do
 
       html =
         rendered_to_string(~H"""
-        <CoreComponents.empty_state title="No machines yet" heading="h1">
+        <QoryUI.Core.empty_state title="No machines yet" heading="h1">
           A node runs runs.
-        </CoreComponents.empty_state>
-        <CoreComponents.empty_state title="No runs match">Clear the filters.</CoreComponents.empty_state>
+        </QoryUI.Core.empty_state>
+        <QoryUI.Core.empty_state title="No runs match">Clear the filters.</QoryUI.Core.empty_state>
         """)
 
       doc = LazyHTML.from_fragment(html)
@@ -825,7 +825,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
   describe "a command line" do
     test "shows the command in code font, and its Copy copies exactly the command" do
       doc =
-        render_component(&CoreComponents.command_line/1,
+        render_component(&QoryUI.Core.command_line/1,
           id: "get-key-command",
           command: "  claude setup-token\n"
         )
@@ -847,8 +847,8 @@ defmodule ApiaryWeb.CoreComponentsTest do
 
       doc =
         rendered_to_string(~H"""
-        <CoreComponents.command_line id="first" command="mix docs" />
-        <CoreComponents.command_line id="second" command="mix test" />
+        <QoryUI.Core.command_line id="first" command="mix docs" />
+        <QoryUI.Core.command_line id="second" command="mix test" />
         """)
         |> LazyHTML.from_fragment()
 
@@ -867,7 +867,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
       form = Phoenix.Component.to_form(%{"name" => ""}, as: :variable)
 
       html =
-        render_component(&CoreComponents.input/1,
+        render_component(&QoryUI.Form.input/1,
           field: form[:name],
           label: "Name",
           hint: "Letters, digits and underscores.",
@@ -892,7 +892,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
         )
 
       html =
-        render_component(&CoreComponents.input/1,
+        render_component(&QoryUI.Form.input/1,
           field: form[:name],
           label: "Name",
           "aria-describedby": "variable_name-rules"
@@ -911,7 +911,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
       # A select, a text area and a field with a prefix merge it the same way.
       for type <- ~w(select textarea) do
         html =
-          render_component(&CoreComponents.input/1,
+          render_component(&QoryUI.Form.input/1,
             name: "kind",
             id: "kind",
             type: type,
@@ -924,7 +924,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
       end
 
       html =
-        render_component(&CoreComponents.input/1,
+        render_component(&QoryUI.Form.input/1,
           name: "slug",
           id: "slug",
           value: "shop",
@@ -941,7 +941,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
       assigns = %{href: href, text: text, title: title}
 
       rendered_to_string(~H"""
-      <CoreComponents.external_link href={@href} title={@title}>{@text}</CoreComponents.external_link>
+      <QoryUI.Core.external_link href={@href} title={@title}>{@text}</QoryUI.Core.external_link>
       """)
     end
 
@@ -994,15 +994,15 @@ defmodule ApiaryWeb.CoreComponentsTest do
     end
 
     test "may be a link only when absolute http or https with a host" do
-      assert CoreComponents.external_url?("https://tracker.example.com/browse/ENG-17")
-      assert CoreComponents.external_url?("http://git.example.com")
-      refute CoreComponents.external_url?("javascript:alert(1)")
-      refute CoreComponents.external_url?("mailto:someone@example.com")
-      refute CoreComponents.external_url?("https://user@git.example.com/x")
-      refute CoreComponents.external_url?("https://user:pass@git.example.com/x")
-      refute CoreComponents.external_url?("tracker.example.com/browse/ENG-17")
-      refute CoreComponents.external_url?(nil)
-      refute CoreComponents.external_url?(412)
+      assert QoryUI.Core.external_url?("https://tracker.example.com/browse/ENG-17")
+      assert QoryUI.Core.external_url?("http://git.example.com")
+      refute QoryUI.Core.external_url?("javascript:alert(1)")
+      refute QoryUI.Core.external_url?("mailto:someone@example.com")
+      refute QoryUI.Core.external_url?("https://user@git.example.com/x")
+      refute QoryUI.Core.external_url?("https://user:pass@git.example.com/x")
+      refute QoryUI.Core.external_url?("tracker.example.com/browse/ENG-17")
+      refute QoryUI.Core.external_url?(nil)
+      refute QoryUI.Core.external_url?(412)
     end
   end
 end

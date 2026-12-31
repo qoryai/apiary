@@ -14,7 +14,7 @@ defmodule ApiaryProWeb.FeatureComponents do
   use Phoenix.Component
   use Gettext, backend: ApiaryProWeb.Gettext
 
-  import ApiaryWeb.CoreComponents, only: [input: 1]
+  import QoryUI.Form, only: [input: 1]
   import QoryUI.Core, only: [icon: 1]
 
   alias Apiary.Features

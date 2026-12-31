@@ -189,7 +189,7 @@ defmodule ApiaryWeb.ArtifactLive.Markdown do
   end
 
   # inline/1 is `text` for a place of one line, such as a label, a link or a table's cell,
-  # as rich text (`ApiaryWeb.RichText`), whose `plain_text/1` is its words without marks,
+  # as rich text (`QoryUI.RichText`), whose `plain_text/1` is its words without marks,
   # for a tooltip or an `aria-label`. Bold, emphasis, code and strikethrough stay; a link is
   # its words, an image its alt text, raw HTML its text; blocks and line breaks are one
   # line, a numbered list's numbers kept. A text it does not format, or with nothing to
@@ -209,7 +209,7 @@ defmodule ApiaryWeb.ArtifactLive.Markdown do
   defp one_line(text) do
     line = if formattable?(text), do: text |> parse(:text) |> Map.fetch!(:nodes) |> spaced(1)
 
-    if String.trim(ApiaryWeb.RichText.plain_text(line)) == "",
+    if String.trim(QoryUI.RichText.plain_text(line)) == "",
       do: Apiary.ExternalText.lines(text),
       else: line
   catch

@@ -225,7 +225,7 @@ defmodule Apiary.Dispatches.LoginClaimTest do
 
       assert reason
              |> ApiaryWeb.PreparationComponents.starts_words(nil)
-             |> ApiaryWeb.RichText.plain_text() =~ ~r/\AStarts when .+ is valid\.\z/
+             |> QoryUI.RichText.plain_text() =~ ~r/\AStarts when .+ is valid\.\z/
 
       assert requests() == []
       refute_enqueued(worker: LoginRefreshJob)
@@ -449,7 +449,7 @@ defmodule Apiary.Dispatches.LoginClaimTest do
       assert continuation
              |> Waiting.reason()
              |> ApiaryWeb.PreparationComponents.starts_words(nil)
-             |> ApiaryWeb.RichText.plain_text() =~ ~r/\AStarts when .+ is valid\.\z/
+             |> QoryUI.RichText.plain_text() =~ ~r/\AStarts when .+ is valid\.\z/
 
       # Inside the 5 minutes no refresh starts: no call and no job.
       assert requests() == []

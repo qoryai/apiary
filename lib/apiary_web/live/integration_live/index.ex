@@ -58,7 +58,6 @@ defmodule ApiaryWeb.IntegrationLive.Index do
       <.page_form
         id={form_id(@live_action)}
         title={form_title(@live_action)}
-        cancel={Common.index_path(@current_scope)}
       >
         <:description>{form_sentence(@live_action)}</:description>
         <Common.not_on_runs />

@@ -4,7 +4,7 @@ defmodule ApiaryWeb.SpendDialogLinesTest do
   import Apiary.NodesFixtures
   import Apiary.OrganisationsFixtures
 
-  alias ApiaryWeb.RichText
+  alias QoryUI.RichText
   alias ApiaryWeb.SpendDialog
 
   # The pool of a run's machine in the line on what starts (`SpendDialog.test_line/1`):

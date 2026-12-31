@@ -10,8 +10,6 @@ defmodule ApiaryWeb.ChoiceTest do
   import Phoenix.Component, only: [to_form: 2]
   import Phoenix.LiveViewTest
 
-  alias ApiaryWeb.CoreComponents
-
   @endpoint ApiaryWeb.Endpoint
 
   @types [
@@ -25,8 +23,6 @@ defmodule ApiaryWeb.ChoiceTest do
 
   defmodule FormLive do
     use Phoenix.LiveView
-
-    alias ApiaryWeb.CoreComponents
 
     @types [
       %{value: "software", title: "Software", subtitle: "For work on code."},
@@ -50,7 +46,7 @@ defmodule ApiaryWeb.ChoiceTest do
 
       ~H"""
       <.form for={@form} id="workspace-form" phx-change="validate" phx-submit="save">
-        <CoreComponents.input
+        <QoryUI.Form.input
           field={@form[:domain]}
           type="choice"
           label="Type"
@@ -70,7 +66,7 @@ defmodule ApiaryWeb.ChoiceTest do
       %{field: form[:domain], type: "choice", label: "Type", options: @types}
       |> Map.merge(Map.delete(attrs, :params))
 
-    LazyHTML.from_fragment(render_component(&CoreComponents.input/1, attrs))
+    LazyHTML.from_fragment(render_component(&QoryUI.Form.input/1, attrs))
   end
 
   defp text(doc, selector),
@@ -300,7 +296,7 @@ defmodule ApiaryWeb.ChoiceTest do
         |> to_form(as: :workspace)
 
       html =
-        render_component(&CoreComponents.input/1,
+        render_component(&QoryUI.Form.input/1,
           field: form[:domain],
           type: "choice",
           label: "Type",

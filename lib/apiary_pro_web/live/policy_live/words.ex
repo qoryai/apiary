@@ -8,7 +8,7 @@ defmodule ApiaryProWeb.PolicyLive.Words do
   """
   use Gettext, backend: ApiaryProWeb.Gettext
 
-  import ApiaryWeb.RichText
+  import QoryUI.RichText
   import ApiaryWeb.CoreComponents, only: [avatar: 1]
   import Phoenix.Component, only: [sigil_H: 2]
 

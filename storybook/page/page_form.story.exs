@@ -2,13 +2,13 @@ defmodule ApiaryWeb.Storybook.Page.PageForm do
   @moduledoc false
   use PhoenixStorybook.Story, :component
 
-  def function, do: &ApiaryWeb.PageComponents.page_form/1
+  def function, do: &QoryUI.Page.page_form/1
 
   def imports,
     do: [
-      {ApiaryWeb.CoreComponents, input: 1},
+      {QoryUI.Form, input: 1},
       {QoryUI.Core, icon: 1, button: 1},
-      {ApiaryWeb.PageComponents, page_form_foot: 1}
+      {QoryUI.Page, page_form_foot: 1}
     ]
 
   def container, do: {:div, class: "w-full p-6"}

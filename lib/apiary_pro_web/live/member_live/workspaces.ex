@@ -5,7 +5,7 @@ defmodule ApiaryProWeb.MemberLive.Workspaces do
   and slug, with whether the member is added to it, and the change, one workspace at a
   time and at once (`ApiaryPro.WorkspaceAccess`), with one button a row whose words follow
   the reach, so focus stays on it. A page of People on the form pages' pattern
-  (`ApiaryWeb.PageComponents.page_form/1`): People the current section in the second
+  (`QoryUI.Page.page_form/1`): People the current section in the second
   column, the breadcrumb ending People / Workspaces, whose People leads back, and the
   page's title. A member reaches the workspaces they are added to, and no other; owners and admins reach every workspace, and have none
   to change.
@@ -40,7 +40,6 @@ defmodule ApiaryProWeb.MemberLive.Workspaces do
       <.page_form
         id="member-workspaces-page"
         title={gettext("Workspaces of %{email}", email: @member.user.email)}
-        cancel={members_path(@current_scope)}
       >
         <:description>
           {gettext(

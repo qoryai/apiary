@@ -85,7 +85,7 @@ defmodule ApiaryProWeb.OrganisationVariablesFeatureTest do
   defp grant_change(from, to) do
     :"instance.grant_features"
     |> ActivityDescriber.change(%{"features" => from}, %{"features" => to}, %{})
-    |> ApiaryWeb.RichText.plain_text(%{})
+    |> QoryUI.RichText.plain_text(%{})
   end
 
   defp grant!(organisation) do

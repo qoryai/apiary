@@ -17,9 +17,10 @@ defmodule ApiaryWeb.PolicyComponents do
   use ApiaryWeb, :verified_routes
   use Gettext, backend: ApiaryWeb.Gettext
 
-  import ApiaryWeb.CoreComponents,
+  import ApiaryWeb.CoreComponents, only: [avatar: 1]
+
+  import QoryUI.Lists,
     only: [
-      avatar: 1,
       filter_menu: 1,
       filter_tokens: 1,
       list_search: 1,
@@ -33,13 +34,12 @@ defmodule ApiaryWeb.PolicyComponents do
 
   import QoryUI.Core, only: [button: 1, icon: 1, notice: 1]
 
-  import ApiaryWeb.RichText
+  import QoryUI.RichText
 
   # `RunComponents` uses the shared components of this module, so nothing of it is imported
   # here: its functions are called by their full name, which is no compile-time dependency.
   alias Apiary.Policy.Above
   alias ApiaryWeb.Format
-  alias ApiaryWeb.PageComponents
   alias ApiaryWeb.PolicyLive.RuleList
   alias ApiaryWeb.RunComponents
 
@@ -1066,7 +1066,7 @@ defmodule ApiaryWeb.PolicyComponents do
   ## Rule form
 
   @doc """
-  The form of a host rule, a separate page (`ApiaryWeb.PageComponents.page_form/1`):
+  The form of a host rule, a separate page (`QoryUI.Page.page_form/1`):
   the New rule page, `…/policy/rules/new` of the workspace or of a target, and the Edit
   rule page, `…/policy/rules/:id/edit`; an edition draws it too for a level above the
   workspace (`scope` `:organisation`). Top to bottom: the title and its sentence (the
@@ -1146,7 +1146,7 @@ defmodule ApiaryWeb.PolicyComponents do
       )
 
     ~H"""
-    <PageComponents.page_form id={@id} title={@title}>
+    <QoryUI.Page.page_form id={@id} title={@title}>
       <:description :if={@description != []}>{render_slot(@description)}</:description>
       <.form
         for={@form}
@@ -1311,12 +1311,12 @@ defmodule ApiaryWeb.PolicyComponents do
           <span id={"#{@id}-write-error"} role="alert">{@error}</span>
         </.notice>
 
-        <PageComponents.page_form_foot id={"#{@id}-save"} cancel={@cancel} cancel_by={@cancel_by}>
+        <QoryUI.Page.page_form_foot id={"#{@id}-save"} cancel={@cancel} cancel_by={@cancel_by}>
           <.button type="submit" variant="primary" id={"#{@id}-add"}>{@button}</.button>
           <:note>{gettext("It takes effect within a heartbeat, about 30 s.")}</:note>
-        </PageComponents.page_form_foot>
+        </QoryUI.Page.page_form_foot>
       </.form>
-    </PageComponents.page_form>
+    </QoryUI.Page.page_form>
     """
   end
 

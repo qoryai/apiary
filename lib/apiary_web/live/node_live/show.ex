@@ -1349,7 +1349,7 @@ defmodule ApiaryWeb.NodeLive.Show do
     """
   end
 
-  attr :words, :any, required: true, doc: "rich text (`ApiaryWeb.RichText`)"
+  attr :words, :any, required: true, doc: "rich text (`QoryUI.RichText`)"
 
   # Why a gateway was not deleted, under its line, in an error notice.
   defp delete_refused(assigns) do

@@ -1249,7 +1249,7 @@ defmodule ApiaryWeb.RunLive.Index do
   defp starts_words(reason, _scope) do
     case PreparationComponents.starts_words(reason, nil) do
       nil -> nil
-      words -> ApiaryWeb.RichText.plain_text(words)
+      words -> QoryUI.RichText.plain_text(words)
     end
   end
 

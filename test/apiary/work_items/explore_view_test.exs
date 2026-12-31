@@ -477,7 +477,7 @@ defmodule Apiary.WorkItems.ExploreViewTest do
 
       assert %{reason: "model_key_unauthorized", number: nil} = pause
 
-      assert pause |> ApiaryWeb.PauseWords.line(nil) |> ApiaryWeb.RichText.plain_text() ==
+      assert pause |> ApiaryWeb.PauseWords.line(nil) |> QoryUI.RichText.plain_text() ==
                "Stopped · key not valid"
     end
 

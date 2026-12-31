@@ -5,7 +5,7 @@ defmodule ApiaryWeb.ArtifactLive.MarkdownTest do
   # Mermaid blocks marked for the hook, and texts past the bounds as written.
   use ExUnit.Case, async: true
 
-  import ApiaryWeb.RichText, only: [plain_text: 1, rich: 1]
+  import QoryUI.RichText, only: [plain_text: 1, rich: 1]
   import Phoenix.LiveViewTest, only: [rendered_to_string: 1]
 
   alias ApiaryWeb.ArtifactLive.Markdown

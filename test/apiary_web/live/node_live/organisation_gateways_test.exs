@@ -256,14 +256,14 @@ defmodule ApiaryWeb.NodeLive.OrganisationGatewaysTest do
           Gateways.delete_blockers(gateway),
           MapSet.new([scope.workspace.id])
         )
-        |> ApiaryWeb.RichText.plain_text()
+        |> QoryUI.RichText.plain_text()
 
       assert words =~ "build-here and 1 more"
 
       words =
         scope
         |> NodeComponents.in_use_words(Gateways.delete_blockers(gateway), MapSet.new())
-        |> ApiaryWeb.RichText.plain_text()
+        |> QoryUI.RichText.plain_text()
 
       assert words =~
                "Machines and pools use this gateway: 2 machines or pools in workspaces you don't have access to."

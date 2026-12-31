@@ -2,7 +2,7 @@ defmodule ApiaryWeb.PauseWords do
   @moduledoc false
 
   # The words of a paused run (`Apiary.Dispatches.Pause`), as the run page and the work
-  # item's pages show it, in rich text (`ApiaryWeb.RichText`): its state, "Stopped"; why it
+  # item's pages show it, in rich text (`QoryUI.RichText`): its state, "Stopped"; why it
   # ended, "usage limit" or "key not valid" (`ApiaryWeb.RunComponents.reason_words/1`);
   # and, where a run continues it, "Continues in run 15", the number a link to that run's
   # page at `path`. The run that continues it keeps its number whatever its state, a
@@ -10,7 +10,7 @@ defmodule ApiaryWeb.PauseWords do
 
   use Gettext, backend: ApiaryWeb.Gettext
 
-  import ApiaryWeb.RichText, only: [rich_gettext: 2]
+  import QoryUI.RichText, only: [rich_gettext: 2]
 
   alias ApiaryWeb.RunComponents
 

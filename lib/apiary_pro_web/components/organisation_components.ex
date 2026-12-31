@@ -4,7 +4,7 @@ defmodule ApiaryProWeb.OrganisationComponents do
   organisation and Instance settings › Organisations › New.
 
   `kind_field/1` is the choice of what is created, an organisation or an operator, as the
-  core's choice field (`ApiaryWeb.CoreComponents.input/1`, `type="choice"`).
+  core's choice field (`QoryUI.Form.input/1`, `type="choice"`).
   `new_organisation_steps/0` is the steps list of the two New organisation pages, in the
   core's set-up frame (`ApiaryWeb.SetUpComponents.frame/1`): the core's list has no
   step for an organisation made from a page of the console, so the edition lists Your
@@ -13,7 +13,7 @@ defmodule ApiaryProWeb.OrganisationComponents do
   use Phoenix.Component
   use Gettext, backend: ApiaryProWeb.Gettext
 
-  import ApiaryWeb.CoreComponents, only: [input: 1]
+  import QoryUI.Form, only: [input: 1]
 
   attr :field, Phoenix.HTML.FormField,
     required: true,

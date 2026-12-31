@@ -2,9 +2,10 @@
 
 Qory's look as a package for Phoenix LiveView: colours, fonts, light and dark, and the shared
 components. It has no scope, route, right or product name: the application gives them as
-attributes and slots. `QoryUI.Core` has the mark, messages, buttons, the theme choice and
-icons; `QoryUI.Page` the theme's script, the main column and the page's header; `QoryUI.Frame`
-the frame of a page: the top bar with its menus, and the side menu.
+attributes and slots. `QoryUI.Core` has the mark, messages, buttons, badges and icons;
+`QoryUI.Form` the fields; `QoryUI.Lists` a table, its menus and its search; `QoryUI.Page` a
+header, tabs and form page; `QoryUI.Frame` the frame of a page: the top bar with its menus, and
+the side menu; `QoryUI.RichText` marked-up sentences.
 
 ## Use it in an application
 
@@ -50,7 +51,7 @@ the frame of a page: the top bar with its menus, and the side menu.
 
    Browsers keep a font for a year, so a changed font gets a new file name.
 6. Put `<QoryUI.Page.theme_script nonce={@csp_nonce} />` in the root layout's `<head>`, and
-   `import QoryUI.Core` and `import QoryUI.Page` in the pages' helpers.
+   import `QoryUI.Core`, `QoryUI.Form`, `QoryUI.Lists` and `QoryUI.Page` in the pages' helpers.
 7. Start with the frame. `QoryUI.Frame.shell` takes the bar (`top_bar`, with `drawer`) and the
    side menu (`side_menu`), whose groups and entries are lists of maps; the page goes inside:
 

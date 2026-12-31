@@ -4329,12 +4329,12 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
     do:
       reason
       |> ApiaryWeb.HarnessComponents.read_words(source, organisation)
-      |> ApiaryWeb.RichText.plain_text()
+      |> QoryUI.RichText.plain_text()
 
   defp refusal_words(reason, source, ref, organisation) do
     case ApiaryWeb.HarnessComponents.refusal_words(reason, source, ref, organisation) do
       nil -> nil
-      words -> ApiaryWeb.RichText.plain_text(words)
+      words -> QoryUI.RichText.plain_text(words)
     end
   end
 end
