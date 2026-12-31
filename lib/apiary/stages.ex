@@ -204,7 +204,7 @@ defmodule Apiary.Stages do
   alias Apiary.Stages.{Runner, Session, Skip, Withdrawals}
   alias Apiary.Stages.StopCause
   alias Apiary.WorkItems
-  alias Apiary.WorkItems.{Explore, Moves, WorkItem, WorkItemProcess, WorkItemTarget}
+  alias Apiary.WorkItems.{Explore, Moves, Standing, WorkItem, WorkItemProcess, WorkItemTarget}
 
   # The runs a workflow outside a loop may have in one round of its entry: its first,
   # and one after each set of answers, as today's Explore has in one take in.
@@ -7778,11 +7778,14 @@ defmodule Apiary.Stages do
 
   # Whether the run, claimed or in the queue, starts without an act of a person: no red
   # base or conflict holds it, it waits for no variables, no member has its work item in
-  # their program, and neither the pools nor the model keys need a person
-  # (`Apiary.Runs.Waiting.needs_person?/1`).
+  # their program, neither the pools nor the model keys need a person
+  # (`Apiary.Runs.Waiting.needs_person?/1`), and a machine that can take it is heard from
+  # (`Apiary.WorkItems.Standing.run_holds/3`).
   defp goes_on?(%DispatchRun{state: :waiting} = run, work_item) do
     is_nil(run.waits_for_variables) and not WorkItem.with_member?(work_item) and
-      not queue_held?(run) and not Apiary.Runs.Waiting.needs_person?(run)
+      not queue_held?(run) and not Apiary.Runs.Waiting.needs_person?(run) and
+      Standing.run_holds(Repo.get!(Workspace, run.workspace_id), [run], DateTime.utc_now()) ==
+        %{}
   end
 
   defp goes_on?(%DispatchRun{}, _work_item), do: true

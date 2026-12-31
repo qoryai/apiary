@@ -140,8 +140,8 @@ defmodule Apiary.WorkItems.Standing do
 
   # list/2 is the list that `entry` stands in, with `holds` of `holds/3`: `:held` for one whose
   # run waits for a machine or a provider that stands in Stopped in its place. A run of a
-  # process beside a stage that asks a person is not the stage's: what it waits for hides no
-  # ask.
+  # process beside a stage that asks a person is not the stage's: what it waits for hides
+  # nothing that the reader is asked.
   @doc false
   @spec list(entry, %{Ecto.UUID.t() => hold}) :: :stopped | :waiting | :progress | :held
   def list(%{paused: true}, _holds), do: :stopped
@@ -152,6 +152,7 @@ defmodule Apiary.WorkItems.Standing do
     cond do
       hold == :no_machine and (entry.running or entry.asks == []) -> :stopped
       Enum.any?(entry.asks, & &1.reader) -> :waiting
+      hold == :no_machine -> :stopped
       hold != nil -> :held
       true -> :progress
     end
@@ -440,15 +441,19 @@ defmodule Apiary.WorkItems.Standing do
     waiting =
       for %{run: %{state: :waiting} = run, work_item: %{member_id: nil}} <- entries, do: run
 
-    case waiting do
-      [] ->
-        %{}
+    run_holds(workspace, waiting, now)
+  end
 
-      waiting ->
-        if Apiary.Edition.machines_ready(workspace),
-          do: holds_by_machine(workspace, waiting, now),
-          else: Map.new(waiting, &{&1.id, :no_machine})
-    end
+  # run_holds/3 is `holds/3` of the waiting runs `waiting` of `workspace`, whose work items no
+  # member has.
+  @doc false
+  @spec run_holds(Workspace.t(), [DispatchRun.t()], DateTime.t()) :: %{Ecto.UUID.t() => hold}
+  def run_holds(_workspace, [], _now), do: %{}
+
+  def run_holds(workspace, waiting, now) do
+    if Apiary.Edition.machines_ready(workspace),
+      do: holds_by_machine(workspace, waiting, now),
+      else: Map.new(waiting, &{&1.id, :no_machine})
   end
 
   defp holds_by_machine(workspace, waiting, now) do

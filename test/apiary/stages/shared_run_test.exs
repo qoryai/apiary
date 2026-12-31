@@ -11047,6 +11047,7 @@ defmodule Apiary.Stages.SharedRunTest do
       _gateway = Apiary.DispatchedRunsFixtures.workspace_gateway!(scope)
       pool = Apiary.NodesFixtures.pool_fixture(scope)
       _key = Apiary.AccessKeysFixtures.enrolled_key_fixture(scope, pool)
+      Apiary.NodesFixtures.instance_fixture(pool)
       pool
     end
 
@@ -11259,6 +11260,14 @@ defmodule Apiary.Stages.SharedRunTest do
       fn -> Repo.update_all(keys, set: [revoked_at: nil]) end
     end
 
+    defp needs_person!(_scope, ctx, _run, :silent) do
+      calls = from i in Apiary.Nodes.Instance, where: i.node_id == ^ctx.pool.id
+      now = DateTime.utc_now()
+      before = DateTime.add(now, -600, :second)
+      Repo.update_all(calls, set: [first_seen_at: before, last_seen_at: before])
+      fn -> Repo.update_all(calls, set: [last_seen_at: now]) end
+    end
+
     defp needs_person!(_scope, ctx, run, :machine_type) do
       spec = Apiary.MachineTypesFixtures.spec()
       other = Apiary.MachineTypesFixtures.spec(%{arch: "arm64"})
@@ -11291,12 +11300,35 @@ defmodule Apiary.Stages.SharedRunTest do
       fn -> Repo.delete!(rejection) end
     end
 
-    for {how, needs} <- [
-          variables: [:factory, :workflow_model],
-          member: [:factory, :workflow_model],
-          pool: [:factory, :workflow_model],
-          machine_type: [:factory, :workflow_model],
-          key: [:factory, :workflow_model, :secrets]
+    # The list of the Overview that has the one live work item, for a member whom it does not
+    # ask: a silent machine's row and a provider's stand in Stopped for those that wait.
+    defp listed_once(scope) do
+      lists = Apiary.Overview.lists(scope, DateTime.utc_now())
+      counts = %{waiting: lists.waiting.count, progress: lists.progress.count}
+      counts = Map.put(counts, :stopped, length(lists.stopped))
+      assert [{list, 1}] = for({list, n} <- counts, n > 0, do: {list, n})
+      list
+    end
+
+    test "a work item page looks again on a timer only while a run waits beside its stop",
+         %{scope: scope} do
+      ctx = both_stopped!(scope)
+      timer = &:sys.get_state(on_tab!(scope, &1).pid).socket.assigns.stop_timer
+      assert timer.(ctx.work_item) == nil
+      press_beside!(scope, ctx, @fix_a)
+      assert timer.(ctx.work_item) != nil
+      at = [state: :closed, closed_at: DateTime.utc_now()]
+      Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id), set: at)
+      assert timer.(ctx.work_item) == nil
+    end
+
+    for {how, list, needs} <- [
+          {:variables, :progress, [:factory, :workflow_model]},
+          {:member, :progress, [:factory, :workflow_model]},
+          {:pool, :stopped, [:factory, :workflow_model]},
+          {:silent, :stopped, [:factory, :workflow_model]},
+          {:machine_type, :stopped, [:factory, :workflow_model]},
+          {:key, :stopped, [:factory, :workflow_model, :secrets]}
         ] do
       @tag needs: needs
       test "a queued run of a process beside the stage that waits for a person " <>
@@ -11307,8 +11339,10 @@ defmodule Apiary.Stages.SharedRunTest do
         refute decision_asked?(scope, ctx)
         view = on_tab!(scope, ctx.work_item)
 
+        other = workspace_scope(member_fixture(scope, :member).user, scope.workspace)
         goes_on = needs_person!(scope, ctx, newest_run(ctx.work_item), unquote(how))
         assert decision_asked?(scope, ctx)
+        assert listed_once(other) == unquote(list)
         send(view.pid, :stop_tick)
         assert has?(view, "#work-item-needs")
 

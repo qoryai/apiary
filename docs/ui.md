@@ -3485,11 +3485,12 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   you or its count. The stop is back when the run ends; if its process stopped too, that stop
   comes first. Only a run that goes on without a person hides a stop. These hide none: a
   queued run that a red base or a conflict holds, one that waits for variables, for a new
-  sign-in or value of a model key, or for a pool that can start its machine type, and one
-  whose work item a member has in their program. An open page follows such a change, within
-  five seconds for a model key or a pool. The server takes an act sent from an older page
-  meanwhile. The process's line under the title reads Queued until its newest run is handed
-  over, and is gone once that run ended.
+  sign-in or value of a model key, for a pool that can start its machine type, or for a
+  machine that has not called for as long as makes a run lost, and one whose work item a
+  member has in their program. An open work item page follows such a change, within five
+  seconds for a model key or a pool; the Work items list and its count follow at the next
+  event. The server takes an act sent from an older page meanwhile. The process's line under
+  the title reads Queued until its newest run is handed over, and is gone once that run ended.
 
   A run of a process's start that dies before its first session stops the process too,
   whatever started it: an event, a request for changes, a comment, or a member from the "…"
