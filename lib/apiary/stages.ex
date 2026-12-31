@@ -4435,7 +4435,9 @@ defmodule Apiary.Stages do
   def member_sessions(nil), do: []
 
   def member_sessions(id) when is_binary(id) do
-    for session <- started(sessions(%DispatchRun{id: id})) do
+    started = from s in started_rows(), where: s.dispatch_run_id == ^id, order_by: s.sequence
+
+    for session <- Repo.all(started) do
       %{
         workflow: session.workflow,
         state: session.state,
@@ -4443,6 +4445,17 @@ defmodule Apiary.Stages do
         ended_at: session.state && session.updated_at
       }
     end
+  end
+
+  # started_rows/0 is the rows of the sessions that the runs of the queue started, as
+  # `started/1` has those of one run.
+  @doc false
+  @spec started_rows() :: Ecto.Query.t()
+  def started_rows do
+    from s in Session,
+      as: :session,
+      where: s.sequence >= 1,
+      where: not (is_nil(s.forager_session) and exists(end_answer(:session)))
   end
 
   # newest_session/1 is the newest session of `run`, a run of the queue of a stage with

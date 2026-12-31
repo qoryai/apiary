@@ -637,7 +637,13 @@ defmodule ApiaryWeb.Contract.DiagnosticsControllerTest do
       {1, _} =
         Repo.update_all(
           from(h in Apiary.Harnesses.RunHarness, where: h.dispatch_run_id == ^queued.id),
-          set: [state: :resolved, origin: :none, workflow: "hello"]
+          set: [state: :resolved, origin: :file, workflow: "hello"]
+        )
+
+      {1, _} =
+        Repo.update_all(
+          from(d in Apiary.Dispatches.DispatchRun, where: d.id == ^queued.id),
+          set: [workflow: "hello"]
         )
 
       number =
