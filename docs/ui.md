@@ -3468,6 +3468,15 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   server refuses the same acts as for a paused stage, another round of the stage too; for
   another stop, the list reads the stage's row, so it says that the gate waits.
 
+  While a run of a process beside the stage waits for a machine or runs, the page asks for no
+  decision on a stop, of the stage or of another process beside it
+  (`Apiary.Stages.works_beside/1`): it shows no block, and the stage reads Queued or Running
+  by that run. The Work items list reads the same, and the work item is not in Waiting on
+  you or its count. The stop is back when the run ends; if its process stopped too, that stop
+  comes first. A run that a red base or a conflict holds in the queue hides no stop. The
+  server takes an act sent from an older page meanwhile. The process's line under the title
+  reads Queued until its newest run is handed over.
+
   A run of a process's start that dies before its first session stops the process too,
   whatever started it: an event, a request for changes, a comment, or a member from the "…"
   menu. The block is the same. The note stays unread, so **Analyze feedback again** starts a

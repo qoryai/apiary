@@ -331,7 +331,7 @@ defmodule ApiaryWeb.WorkItemLive.Decision do
   defp at(%{flow: %{state: :waiting_inputs}}), do: :inputs
   defp at(%{flow: %{state: :waiting_workflow}}), do: :workflow
 
-  defp at(%{flow: %{state: :running, explore: true}, explore: %{status: status}})
+  defp at(%{flow: %{state: :running, held_state: nil, explore: true}, explore: %{status: status}})
        when status in [:used_up | @no_result],
        do: :no_result
 

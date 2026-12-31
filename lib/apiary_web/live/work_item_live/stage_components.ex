@@ -453,7 +453,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       )
 
     ~H"""
-    <p :if={!@page.queued} id={"#{@id}-line"}><.rich text={@line} /></p>
+    <p :if={!@page.queued and !@page[:held_state]} id={"#{@id}-line"}><.rich text={@line} /></p>
     """
   end
 

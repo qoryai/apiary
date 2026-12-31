@@ -5676,7 +5676,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp head_status(nil, _item, nil, nil), do: nil
   defp head_status(%{ended: true}, _item, nil, nil), do: nil
 
-  defp head_status(%{at_explore: true, state: state}, %{status: status}, nil, nil)
+  defp head_status(
+         %{at_explore: true, state: state, held_state: nil},
+         %{status: status},
+         nil,
+         nil
+       )
        when state in [:running, :waiting_answers, :at_gate] and status in @explore_statuses,
        do: nil
 
@@ -6089,7 +6094,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # the stage's one card, with the stage's state: the stage card is not shown. Explore's
   # status must match too: after a run that ended without a result, while the stage
   # still runs, both cards show, so the step card shows what happened.
-  defp one_card?(%{explore: true, state: state}, item),
+  defp one_card?(%{explore: true, state: state, held_state: nil}, item),
     do: {state, status(item)} in @one_card
 
   defp one_card?(_flow, _item), do: false

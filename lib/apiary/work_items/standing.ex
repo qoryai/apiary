@@ -16,7 +16,8 @@ defmodule Apiary.WorkItems.Standing do
   #     (no result, lost, at its time limit, cancelled or its attempts used), where the start
   #     run of a work item taken in from a change request ended, and in a stage that the
   #     process no longer has. A stopped process beside the stage asks only as the work item's
-  #     page shows it (`Apiary.Stages.stopped_beside/1`);
+  #     page shows it (`Apiary.Stages.stopped_beside/1`). Neither stop asks while a run of a
+  #     process beside the stage works in its place (`Apiary.Stages.works_beside/1`);
   #   * `:add`, where an input or a workflow is missing.
   #
   # At Explore the words of `Apiary.WorkItems.Explore` say what the place asks, as the pages
@@ -186,12 +187,15 @@ defmodule Apiary.WorkItems.Standing do
           do: work_item.id
 
     runs = active_runs(for {work_item, _rows, _status} <- live, do: work_item.id)
+    works = Stages.works_beside(escalated)
+    stopped = escalated -- Map.keys(works)
 
     read = %{
       process: process,
       runs: runs,
-      beside: if(escalated == [], do: %{}, else: Stages.stopped_beside(escalated)),
-      paused: if(escalated == [], do: MapSet.new(), else: Stages.paused_work_items(escalated)),
+      works: works,
+      beside: if(stopped == [], do: %{}, else: Stages.stopped_beside(stopped)),
+      paused: Stages.paused_work_items(stopped),
       outside: outside(live, process, runs),
       start: start_name(workspace, live)
     }
@@ -358,6 +362,9 @@ defmodule Apiary.WorkItems.Standing do
       place == nil or process.explore == nil or place.stage_id in [nil, process.explore]
 
     cond do
+      is_map_key(read.works, work_item.id) ->
+        if run(work_item, place, read.runs), do: :running
+
       place && place.stage_state not in [nil, :running, :waiting_answers, :at_gate] ->
         stage_state(work_item, place, read)
 

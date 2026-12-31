@@ -90,7 +90,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   def page(scope, row, opts \\ []) do
     case Stages.status(row, scope) do
       nil -> nil
-      status -> page(scope, row, beside_paused(status, row, scope), opts)
+      status -> page(scope, row, beside(status, row, scope), opts)
     end
   end
 
@@ -99,6 +99,28 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # place of what the stage asks, its gate, its question or its inputs, with one button, which
   # runs that process again. The row keeps its state, `held_state`, and once the process
   # passed or its cause is gone, what the stage asks is back.
+  #
+  # While a run of a process beside the stage works in place of either stop
+  # (`Apiary.Stages.works_beside/1`), the page asks for no decision: it draws the stage as
+  # one whose run, `works`, is queued or runs.
+  defp beside(status, row, scope) do
+    case Map.values(Stages.works_beside([row.id])) do
+      [run] ->
+        Map.merge(status, %{
+          state: :running,
+          held_state: status.state,
+          works: run,
+          removed: false,
+          gaps: nil,
+          gate: %{status.gate | approvable?: false},
+          escalation: nil
+        })
+
+      [] ->
+        beside_paused(status, row, scope)
+    end
+  end
+
   defp beside_paused(%{removed: true} = status, _row, _scope), do: status
 
   defp beside_paused(status, row, scope) do
@@ -242,8 +264,19 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
     # The state is the taken-in process's, so a run of another process is none of its runs.
     taken_in? = &is_nil(&1.work_item_process_id)
-    queued = state == :running and match?(%{shows: :queued}, Enum.find(runs, taken_in?))
-    starts = if(queued, do: waiting_starts(scope, Enum.filter(all_runs, taken_in?)))
+    works = get(status, :works)
+
+    queued =
+      if works,
+        do: works.state != :handed_over,
+        else: state == :running and match?(%{shows: :queued}, Enum.find(runs, taken_in?))
+
+    waiting =
+      if works,
+        do: [%{status: works.state, dispatch_run_id: works.id}],
+        else: Enum.filter(all_runs, taken_in?)
+
+    starts = if(queued, do: waiting_starts(scope, waiting))
 
     # A question of a run of a process that starts besides at take in, alone, and a pause
     # offer Run another round and Close.
@@ -287,12 +320,14 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       proposed_reason: proposal && proposal.reason,
       stage: stage,
       state: state,
-      # The state of the stage while a stopped process beside it holds it, nil otherwise.
+      # The state of the stage while a stopped process beside it holds it, or a run of a
+      # process beside it works in place of a stop, nil otherwise.
       held_state: get(status, :held_state),
       removed: removed,
       # Only the trial it is in has its stage (`Apiary.Stages.status/3`).
       only_trial: get(status, :only_trial) == true,
-      # The stage runs, and its newest run still waits for a machine.
+      # The stage runs, and its newest run, or the one that works in place of a stop, still
+      # waits for a machine.
       queued: queued,
       # While it waits, its newest run's wait on its model keys
       # (`Apiary.Runs.Waiting.starts_all/3`), nil for none.
@@ -426,7 +461,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # return: `runs`, the tab's.
   @spec sent_back(map | nil, map | nil, struct, [map]) ::
           %{stage: String.t(), reasons: [map]} | nil
-  def sent_back(%{state: :running, stage: %{id: id}}, %{id: id}, row, runs) do
+  def sent_back(%{state: :running, held_state: nil, stage: %{id: id}}, %{id: id}, row, runs) do
     with %{from: from, reasons: reasons, attempt: attempt} <- Stages.sent_back(row),
          false <-
            Enum.any?(runs, &(&1[:sent] == true and is_nil(&1[:process]) and &1.attempt > attempt)),
@@ -1382,7 +1417,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # keeps its words, and has a mark alone: `:done` where every stage is done, else
   # `:stopped`. A row that is paused, by a stop of its stage or of a process beside it,
   # reads Paused, as on its page (`Apiary.Stages.paused_work_items/1`, read for all the
-  # rows at once).
+  # rows at once). A row where a run of a process beside the stage works in place of a stop
+  # reads Queued or Running, by that run (`Apiary.Stages.works_beside/1`).
   @spec row_statuses(Scope.t(), [map], boolean) :: %{String.t() => map}
   def row_statuses(scope, rows, grouped \\ false)
 
@@ -1391,7 +1427,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   def row_statuses(%Scope{workspace: workspace} = scope, rows, grouped) do
     placed = placed(workspace, for(%{id: id, state: :exploring} <- rows, do: id))
 
-    paused = Stages.paused_work_items(for {_id, work_item} <- placed, do: work_item.id)
+    ids = for {_id, work_item} <- placed, do: work_item.id
+    works = Stages.works_beside(ids)
+    paused = Stages.paused_work_items(ids -- Map.keys(works))
 
     queued = queued_ids(for {_id, %{stage_state: :running} = w} <- placed, do: w.id)
 
@@ -1407,7 +1445,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     for %{id: id} = row <- rows, work_item = placed[id], into: %{} do
       waits = %{
         paused: MapSet.member?(paused, work_item.id),
-        queued: work_item.id in queued
+        queued: work_item.id in queued,
+        works: works[work_item.id]
       }
 
       {id, row_status(scope, row, work_item, status, versions, waits)}
@@ -1456,13 +1495,20 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     had = version_with(versions, work_item.stage_id)
     current = placed_stage(work_item)
     raw = current || stage_of(had, work_item.stage_id)
-    state = if waits.paused, do: :escalated, else: state(work_item.stage_state)
+
+    {state, queued} =
+      cond do
+        waits.works -> {:running, waits.works.state != :handed_over}
+        waits.paused -> {:escalated, false}
+        true -> {state(work_item.stage_state), waits.queued}
+      end
 
     cond do
       is_nil(raw) ->
         nil
 
-      work_item.stage_id == Stages.explore_stage_in(work_item.process_version) and
+      is_nil(waits.works) and
+        work_item.stage_id == Stages.explore_stage_in(work_item.process_version) and
         state in [:running, :waiting_answers, :at_gate] and row.status in @explore_statuses ->
         %{explore_name: stage_map(raw).name}
 
@@ -1472,8 +1518,10 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
         status.(%{
           stage: stage,
           state: state,
-          removed: is_nil(current) and get(had, :status) != :trial and Stages.removed?(work_item),
-          queued: waits.queued,
+          removed:
+            is_nil(waits.works) and is_nil(current) and get(had, :status) != :trial and
+              Stages.removed?(work_item),
+          queued: queued,
           escalation: %{paused: waits.paused},
           can_decide: Access.can?(scope, :"gate.approve", work_item)
         })
@@ -1552,9 +1600,10 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # item's other processes that run, by the row's id: the live rows of processes other
   # than the taken-in one whose stage runs, in the order they started, each with its
   # process's name in the workspace's current process version and its state as
-  # `StageComponents.start_status/1` gives it: Running once a run of the row, or the run of
-  # the start of its process, is handed over, else Queued. A row whose process the version
-  # does not name is left out. One query for any number of rows.
+  # `StageComponents.start_status/1` gives it: Running once its newest run, one of the row
+  # or of the start of its process, is handed over, else Queued: the run before it may still
+  # end. A row whose process the version does not name is left out. One query for any number
+  # of rows.
   @spec row_processes(Scope.t(), [String.t()]) :: %{String.t() => [map]}
   def row_processes(_scope, []), do: %{}
 
@@ -1576,19 +1625,23 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
         order_by: [asc: p.inserted_at, asc: p.id],
         select:
           {w.public_id, p.process_id,
-           exists(
+           subquery(
              from r in DispatchRun,
-               where: r.state == :handed_over,
                where:
                  r.work_item_process_id == parent_as(:row).id or
                    (is_nil(r.work_item_process_id) and
                       r.list_entry_id == parent_as(:row).process_id and
                       r.work_item_id == parent_as(:work_item).id and
-                      r.take_in == parent_as(:work_item).take_in)
+                      r.take_in == parent_as(:work_item).take_in),
+               order_by: [desc: r.take_in, desc: r.attempt],
+               limit: 1,
+               select: r.state
            )}
 
-    for {id, process_id, running} <- Repo.all(query), Map.has_key?(names, process_id) do
-      status = StageComponents.start_status(if running, do: :running, else: :queued)
+    for {id, process_id, newest} <- Repo.all(query), Map.has_key?(names, process_id) do
+      status =
+        StageComponents.start_status(if newest == :handed_over, do: :running, else: :queued)
+
       {id, Map.put(status, :name, names[process_id])}
     end
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
