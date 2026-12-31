@@ -3662,7 +3662,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # the pools, which tell no page of a work item: the page reads it, and draws itself again
   # where it changed.
   def handle_info(:stop_tick, %{assigns: %{row: %{} = row, flow: %{} = flow}} = socket) do
-    if Workflow.stop_shown?(flow) and Workflow.stop_changed?(flow, row),
+    if Workflow.stop_waits?(flow) and Workflow.stop_changed?(flow, row),
       do: {:noreply, changed(socket)},
       else: {:noreply, stop_timer(socket)}
   end
@@ -3735,13 +3735,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     if socket.redirected, do: socket, else: socket |> load() |> next.()
   end
 
-  # One timer at most, and none but where the page shows a stop, or a run in place of one
-  # (`Workflow.stop_shown?/1`).
+  # One timer at most, and none but where a run of the queue may come to hide the stop that
+  # the page shows, or hide it no more (`Workflow.stop_waits?/1`).
   defp stop_timer(socket) do
     if timer = socket.assigns.stop_timer, do: Process.cancel_timer(timer)
 
     timer =
-      if connected?(socket) and Workflow.stop_shown?(socket.assigns.flow),
+      if connected?(socket) and Workflow.stop_waits?(socket.assigns.flow),
         do: Process.send_after(self(), :stop_tick, @quiet_tick_ms)
 
     assign(socket, :stop_timer, timer)
