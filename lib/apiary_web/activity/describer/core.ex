@@ -13,7 +13,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   use Gettext, backend: ApiaryWeb.Gettext
   use ApiaryWeb, :verified_routes
 
-  import ApiaryWeb.RichText, only: [rich_gettext: 2, rich_ngettext: 4]
+  import QoryUI.RichText, only: [rich_gettext: 2, rich_ngettext: 4]
   import ApiaryWeb.Activity.Describer, only: [text: 1, from_to: 2]
 
   alias Apiary.{Access, Adapters, Features}

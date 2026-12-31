@@ -1665,7 +1665,7 @@ defmodule ApiaryWeb.RunListTest do
     defp line(refused, fix) do
       cause = PreparationComponents.built_cause(%{refused: refused, fix: fix})
       codes = for {:code, value} <- List.flatten(List.wrap(cause)), do: value
-      {ApiaryWeb.RichText.plain_text(cause), codes}
+      {QoryUI.RichText.plain_text(cause), codes}
     end
 
     test "each cause states what happened, with the values that differ as code" do

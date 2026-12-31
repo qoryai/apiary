@@ -4831,6 +4831,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   ran last, on the Runs page, in `GET /v1/runs` and in the header of its page, and is found by
   each workflow it ran. **Where the work was** on the Overview counts its time. Before, the
   lists had its first workflow alone, its page had none, and the Overview left its time out.
+- **Time to done** on the Overview counts the time of a run that a member had and that ended
+  without a result, such as one handed back or freed, as the agents' time. Before, it counted
+  that time as waiting.
 - When a new version of the process is saved while a run of a process beside a stage, such
   as Fix failed checks, is queued, that run stays queued and the stage goes on as it was.
   The run starts under the new version. It ends only where that version no longer has its
@@ -5517,6 +5520,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Upgrading
 
+- The two fonts have a new address, `/qory_ui/fonts/` instead of `/fonts/`. If a proxy in
+  front of Qory Apiary passes only certain paths, add it.
 - On an instance without the 19 migrations (Migrations, below), such as one on Qory
   Apiary 0.1.0, they run at the first boot after the upgrade, then every organisation
   is adopted, in one transaction that is safe to run again. Each organisation is an

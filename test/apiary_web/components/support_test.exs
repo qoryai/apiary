@@ -9,7 +9,7 @@ defmodule ApiaryWeb.SupportTest do
 
   import Phoenix.Component
   import Phoenix.LiveViewTest
-  import ApiaryWeb.RichText
+  import QoryUI.RichText
 
   use Gettext, backend: ApiaryWeb.Gettext
 

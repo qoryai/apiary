@@ -33,9 +33,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     PauseWords,
     People,
     PreparationComponents,
-    RichText,
     SettingsComponents
   }
+
+  alias QoryUI.RichText
 
   alias ApiaryWeb.ArtifactLive.Markdown
   alias ApiaryWeb.WorkItemComponents
@@ -133,7 +134,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :check, :any,
     default: nil,
     doc:
-      "Check the harness again: `:checking`, `{:still_missing, workflow}`, `{:failed, message}` with `message` as rich text (`ApiaryWeb.RichText`), or nil"
+      "Check the harness again: `:checking`, `{:still_missing, workflow}`, `{:failed, message}` with `message` as rich text (`QoryUI.RichText`), or nil"
 
   attr :notice, :string,
     default: nil,

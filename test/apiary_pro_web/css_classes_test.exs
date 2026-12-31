@@ -16,8 +16,8 @@ defmodule ApiaryProWeb.CssClassesTest do
   is meant.
 
   The test reads the source: the edition's rules are the end of `assets/css/app.css`, from the
-  line that starts them (`@pro_start`), and the core's are the rest of that file and the
-  other `*.css` under `assets/css`. Comments
+  line that starts them (`@pro_start`), and the core's are the rest of that file, the
+  other `*.css` under `assets/css` and the shared look's under `ui/priv/css`. Comments
   and strings are blanked, braces are walked through `@layer` and `@media`, and every
   class of every selector counts, in compound and descendant selectors and inside
   `:is()`, `:where()`, `:not()` and `:has()`; attribute selectors are not classes.
@@ -28,6 +28,7 @@ defmodule ApiaryProWeb.CssClassesTest do
   @pro_root Path.expand("../..", __DIR__)
   @css_dir Path.join(@pro_root, "assets/css")
   @app_css Path.join(@css_dir, "app.css")
+  @look_dir Path.join(@pro_root, "ui/priv/css")
 
   # The comment that starts the edition's rules in `assets/css/app.css`.
   @pro_start "/* ======== The edition's rules"
@@ -37,8 +38,8 @@ defmodule ApiaryProWeb.CssClassesTest do
   # drawn, as the core itself would, and touches nothing else. Add a root here only with
   # its component.
   @core_roots %{
-    "q-find" => "ApiaryWeb.CoreComponents.list_search/1",
-    "q-toggle-line" => "ApiaryWeb.CoreComponents.switch/1"
+    "q-find" => "QoryUI.Lists.list_search/1",
+    "q-toggle-line" => "QoryUI.Form.switch/1"
   }
 
   # Classes both stylesheets define, where the edition's rule is meant: each with why. An entry
@@ -142,17 +143,24 @@ defmodule ApiaryProWeb.CssClassesTest do
         do: {@app_css, line, selector}
   end
 
-  # The core's: `assets/css/app.css` before `@pro_start`, and every other `*.css` there.
+  # The core's: `assets/css/app.css` before `@pro_start`, every other `*.css` there, and
+  # the shared look's.
   defp scan_core do
     {core, _pro} = split_app_css()
 
     others =
-      for path <- Path.wildcard(Path.join(@css_dir, "*.css")),
+      for path <- Path.wildcard(Path.join([@css_dir, "*.css"])) ++ look_files(),
           path != @app_css,
           {line, selector} <- rules(File.read!(path)),
           do: {path, line, selector}
 
     for({line, selector} <- rules(core), do: {@app_css, line, selector}) ++ others
+  end
+
+  defp look_files do
+    files = Path.wildcard(Path.join(@look_dir, "*.css"))
+    assert Path.join(@look_dir, "frame.css") in files
+    files
   end
 
   defp split_app_css do

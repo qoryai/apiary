@@ -16,11 +16,11 @@ defmodule ApiaryWeb.OverviewComponents do
   import ApiaryWeb.ArtifactComponents, only: [version_path: 3]
   import ApiaryWeb.BacklogComponents, only: [compact_time: 1]
 
-  import ApiaryWeb.CoreComponents,
-    only: [badge: 1, button: 1, code_block: 1, external_link: 1, icon: 1, listening: 1, steps: 1]
+  import QoryUI.Core,
+    only: [badge: 1, code_block: 1, external_link: 1, listening: 1, steps: 1, button: 1, icon: 1]
 
   import ApiaryWeb.ExternalText, only: [external_text: 1]
-  import ApiaryWeb.RichText
+  import QoryUI.RichText
 
   import ApiaryWeb.RunComponents,
     only: [exit_note: 1, refusal_cause: 1, relative_time: 1, shown_refusal_code: 1]

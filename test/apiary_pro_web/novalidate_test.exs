@@ -3,7 +3,7 @@ defmodule ApiaryProWeb.NovalidateTest do
   Every form of the edition is `novalidate`, as every form of the core is
   (`ApiaryWeb.NovalidateTest`): the browser's own checks, and their bubbles, are off, and
   the page answers a field that is wrong under it, from the server
-  (`ApiaryWeb.CoreComponents.input/1`). The attributes that help a person still stand on
+  (`QoryUI.Form.input/1`). The attributes that help a person still stand on
   the fields (`required`, `type="email"`, `inputmode`), for assistive technology and the
   keyboard a phone shows.
 

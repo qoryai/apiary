@@ -806,6 +806,41 @@ defmodule Apiary.OverviewTest do
       assert %{done: 1, agents: 0, waiting: 7200} = day(days, yesterday)
     end
 
+    test "a run that its member handed back counts to when they left it", %{scope: scope} do
+      work_item = finished!(scope, at("02:00"), @noon)
+
+      left_run!(scope, work_item, at("04:00"), 45,
+        reason: "released",
+        released_at: at("04:45")
+      )
+
+      assert %{agents: 2700, waiting: 33_300} = days(scope)
+      assert [_read, %{key: @draft, seconds: 2700}] = work(scope)
+    end
+
+    test "a freed run counts to when it was freed, once where another run overlaps it", ctx do
+      %{scope: scope} = ctx
+      work_item = finished!(scope, at("02:00"), @noon)
+      left_run!(scope, work_item, at("04:00"), 60, cancel_requested_by_id: scope.user.id)
+      run!(scope, work_item, at("04:30"), at("05:30"))
+      # In part before the take in.
+      left_run!(scope, work_item, at("01:30"), 60, cancel_requested_by_id: scope.user.id)
+
+      assert %{agents: 7200, waiting: 28_800} = days(scope)
+    end
+
+    # A run that its member left after `minutes`, in its first session: no exit, but a
+    # duration.
+    defp left_run!(scope, work_item, from, minutes, fields) do
+      member_run!(
+        scope,
+        work_item,
+        from,
+        [exited_at: nil, state: "cancelled", duration_ms: minutes * 60_000] ++ fields,
+        [{"write-draft", from, nil, nil}]
+      )
+    end
+
     test "names a program that reports no cost, and not one that stopped before it did", ctx do
       %{scope: scope} = ctx
       work_item = live!(scope, @draft, :running)
@@ -1078,6 +1113,9 @@ defmodule Apiary.OverviewTest do
     ready_pool!(scope, ago(600))
     read = fn -> {lists(scope), days(scope), work(scope), Overview.empty?(scope)} end
     fill!(scope, 1)
+    # The first read of the Qory harness's workflow names loads the files of its commit, and
+    # `Apiary.Harnesses.Qory.Memo` keeps the names for every later test.
+    Apiary.Stages.workflow_names(scope.workspace)
     few = queries(read)
     fill!(scope, 4)
     many = queries(read)

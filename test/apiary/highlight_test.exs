@@ -4,7 +4,7 @@ defmodule Apiary.HighlightTest do
   alias Apiary.Highlight
 
   test "light and dark are --q-ring of the stylesheet's light and dark themes" do
-    css = File.read!(Path.expand("../../assets/css/app.css", __DIR__))
+    css = ApiaryWeb.Stylesheet.read()
 
     for {theme, value} <- [{"qory", Highlight.light()}, {"qory-dark", Highlight.dark()}] do
       [_all, rule] = Regex.run(~r/\[data-theme="#{theme}"\]\s*\{([^}]*)\}/, css)

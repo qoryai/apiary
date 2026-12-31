@@ -20,19 +20,11 @@ defmodule ApiaryWeb.RunPageComponents do
   use Phoenix.Component
   use Gettext, backend: ApiaryWeb.Gettext
 
-  import ApiaryWeb.RichText
+  import QoryUI.RichText
   import ApiaryWeb.ExternalText, only: [external_text: 1]
 
-  import ApiaryWeb.CoreComponents,
-    only: [
-      badge: 1,
-      icon: 1,
-      notice: 1,
-      empty_state: 1,
-      external_link: 1,
-      listening: 1,
-      term: 1
-    ]
+  import QoryUI.Core,
+    only: [badge: 1, empty_state: 1, external_link: 1, listening: 1, term: 1, icon: 1, notice: 1]
 
   import ApiaryWeb.RunComponents,
     only: [

@@ -2,10 +2,10 @@ defmodule ApiaryWeb.Storybook.Page.PageHeader do
   @moduledoc false
   use PhoenixStorybook.Story, :component
 
-  def function, do: &ApiaryWeb.PageComponents.page_header/1
+  def function, do: &QoryUI.Page.page_header/1
 
   def imports,
-    do: [{ApiaryWeb.CoreComponents, icon: 1, button: 1, badge: 1}]
+    do: [{QoryUI.Core, badge: 1, icon: 1, button: 1}]
 
   def container, do: {:div, class: "w-full p-6"}
 

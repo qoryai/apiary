@@ -66,7 +66,7 @@ defmodule ApiaryWeb.RunDiagnosticsControllerTest do
   test "answers the request the run page's Copy diagnostics sends", %{conn: conn, path: path} do
     # fetch sends `accept: */*` unless told otherwise, and the hook sends no accept header:
     # the browser pipeline refuses `application/json`.
-    hook = File.read!(Path.expand("../../../assets/js/hooks/copy_to_clipboard.js", __DIR__))
+    hook = File.read!(Path.expand("../../../ui/priv/js/hooks/copy_to_clipboard.js", __DIR__))
     refute hook =~ ~r/headers:\s*\{[^}]*accept/i
 
     conn = conn |> put_req_header("accept", "*/*") |> get(path)

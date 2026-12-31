@@ -60,7 +60,6 @@ defmodule ApiaryWeb.IntegrationLive.Definition do
       <.page_form
         id="definition-page"
         title={form_title(@live_action)}
-        cancel={cancel_path(@current_scope, @definition)}
       >
         <:description>
           {gettext(

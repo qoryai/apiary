@@ -6,13 +6,14 @@ defmodule ApiaryProWeb.ConfirmComponents do
 
   `typed_confirm/1` is the core's `ApiaryWeb.SettingsComponents.deletion_confirm/1` with
   the act's words on its button, since not every such act is a deletion: what is lost,
-  the field to type, then the core's `ApiaryWeb.CoreComponents.inline_confirm/1`, its
+  the field to type, then the core's `QoryUI.Lists.inline_confirm/1`, its
   question, its red button, enabled once the field matches, and Cancel.
   """
   use Phoenix.Component
   use Gettext, backend: ApiaryProWeb.Gettext
 
-  import ApiaryWeb.CoreComponents, only: [button: 1, inline_confirm: 1]
+  import QoryUI.Lists, only: [inline_confirm: 1]
+  import QoryUI.Core, only: [button: 1]
 
   alias Phoenix.LiveView.JS
 

@@ -17,7 +17,7 @@ defmodule ApiaryWeb.Activity.Describer do
   """
 
   use Gettext, backend: ApiaryWeb.Gettext
-  import ApiaryWeb.RichText, only: [rich_gettext: 2]
+  import QoryUI.RichText, only: [rich_gettext: 2]
 
   alias Apiary.Accounts.Scope
   alias Apiary.Audit
@@ -68,7 +68,7 @@ defmodule ApiaryWeb.Activity.Describer do
 
   @doc """
   The change in a few words, from the entry's before, after and details: rich text
-  (`ApiaryWeb.RichText`) or a list of it, a line each. Nil for none, and for an action the
+  (`QoryUI.RichText`) or a list of it, a line each. Nil for none, and for an action the
   describer does not know.
   """
   @callback change(action :: atom, before :: map, after_ :: map, details :: map) :: term

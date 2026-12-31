@@ -1,0 +1,258 @@
+## This file is a PO Template file.
+##
+## "msgid"s here are often extracted from source code.
+## Add new messages manually only if they're dynamic
+## messages that can't be statically extracted.
+##
+## Run "mix gettext.extract" to bring this file up to
+## date. Leave "msgstr"s empty as changing them here has no
+## effect: edit them in PO (.po) files instead.
+#
+msgid ""
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "%{count} organisations match."
+msgstr ""
+
+#: lib/qory_ui/core.ex
+#, elixir-autogen, elixir-format
+msgid "%{email} (you)"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "%{product} menu"
+msgstr ""
+
+#: lib/qory_ui/form.ex
+#, elixir-autogen, elixir-format
+msgid "%{shown} of %{total} options"
+msgstr ""
+
+#: lib/qory_ui/core.ex
+#, elixir-autogen, elixir-format
+msgid "(opens in a new tab)"
+msgstr ""
+
+#: lib/qory_ui/field.ex
+#: lib/qory_ui/form.ex
+#, elixir-autogen, elixir-format
+msgid "(optional)"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "1 organisation matches."
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Account"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Account menu, %{email}"
+msgstr ""
+
+#: lib/qory_ui/lists.ex
+#, elixir-autogen, elixir-format
+msgid "Actions"
+msgstr ""
+
+#: lib/qory_ui/core.ex
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Auto"
+msgstr ""
+
+#: lib/qory_ui/lists.ex
+#, elixir-autogen, elixir-format
+msgid "Back to every filter"
+msgstr ""
+
+#: lib/qory_ui/form.ex
+#: lib/qory_ui/lists.ex
+#, elixir-autogen, elixir-format
+msgid "Cancel"
+msgstr ""
+
+#: lib/qory_ui/lists.ex
+#, elixir-autogen, elixir-format
+msgid "Clear"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Close menu"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Collapse sidebar"
+msgstr ""
+
+#: lib/qory_ui/core.ex
+#, elixir-autogen, elixir-format
+msgid "Connection lost."
+msgstr ""
+
+#: lib/qory_ui/core.ex
+#, elixir-autogen, elixir-format
+msgid "Copied"
+msgstr ""
+
+#: lib/qory_ui/core.ex
+#, elixir-autogen, elixir-format
+msgid "Copy"
+msgstr ""
+
+#: lib/qory_ui/core.ex
+#, elixir-autogen, elixir-format
+msgid "Copy block"
+msgstr ""
+
+#: lib/qory_ui/core.ex
+#, elixir-autogen, elixir-format
+msgid "Copy command"
+msgstr ""
+
+#: lib/qory_ui/core.ex
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Dark"
+msgstr ""
+
+#: lib/qory_ui/core.ex
+#, elixir-autogen, elixir-format
+msgid "Dismiss"
+msgstr ""
+
+#: lib/qory_ui/core.ex
+#, elixir-autogen, elixir-format
+msgid "Done:"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Expand sidebar"
+msgstr ""
+
+#: lib/qory_ui/lists.ex
+#, elixir-autogen, elixir-format
+msgid "Filter"
+msgstr ""
+
+#: lib/qory_ui/lists.ex
+#, elixir-autogen, elixir-format
+msgid "Filter by"
+msgstr ""
+
+#: lib/qory_ui/form.ex
+#, elixir-autogen, elixir-format
+msgid "Find a %{filter}"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Find an organisation"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Find an organisation…"
+msgstr ""
+
+#: lib/qory_ui/core.ex
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Light"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Log out"
+msgstr ""
+
+#: lib/qory_ui/form.ex
+#, elixir-autogen, elixir-format
+msgid "No option matches. Clear the search to see every option."
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "No organisation matches."
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Open menu"
+msgstr ""
+
+#: lib/qory_ui/core.ex
+#, elixir-autogen, elixir-format
+msgid "Reconnecting."
+msgstr ""
+
+#: lib/qory_ui/core.ex
+#, elixir-autogen, elixir-format
+msgid "Reconnecting. Your changes are safe."
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Skip to content"
+msgstr ""
+
+#: lib/qory_ui/core.ex
+#, elixir-autogen, elixir-format
+msgid "Something went wrong on our side."
+msgstr ""
+
+#: lib/qory_ui/lists.ex
+#, elixir-autogen, elixir-format
+msgid "Sort"
+msgstr ""
+
+#: lib/qory_ui/lists.ex
+#, elixir-autogen, elixir-format
+msgid "Sort: %{order}"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Switch organisation"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Switch organisation, current: %{name}"
+msgstr ""
+
+#: lib/qory_ui/core.ex
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Theme"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Top bar"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Where you are"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Your organisations"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Your personal account"
+msgstr ""

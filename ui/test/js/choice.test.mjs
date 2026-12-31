@@ -1,11 +1,11 @@
-// What a choice field's search keeps (assets/js/hooks/choice.js, `matches`): an option
+// What a choice field's search keeps (priv/js/hooks/choice.js, `matches`): an option
 // whose title and subtitle hold every word typed, in any case and any order.
-// `node --test 'assets/js/test/*.test.mjs'` (no npm).
+// `node --test 'test/js/*.test.mjs'` (no npm).
 
 import {test} from "node:test"
 import assert from "node:assert/strict"
 
-import {matches, narrowed, next, putBack, words} from "../hooks/choice.js"
+import {matches, narrowed, next, putBack, words} from "../../priv/js/hooks/choice.js"
 
 const OPUS = "Claude Opus 5.5 claude-opus-5-5"
 

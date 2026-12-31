@@ -12,7 +12,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
   import Phoenix.LiveViewTest
   import Phoenix.Component, only: [sigil_H: 2]
 
-  alias ApiaryWeb.RichText
+  alias QoryUI.RichText
   alias ApiaryWeb.WorkItemComponents, as: C
 
   @now ~U[2026-10-17 10:00:00Z]
@@ -175,7 +175,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
   # app.css without its comments.
   defp app_css do
-    File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
+    ApiaryWeb.Stylesheet.read()
     |> String.replace(~r{/\*.*?\*/}s, "")
   end
 
@@ -2220,7 +2220,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
                ["Priya answered 2 hours ago"]
 
       css =
-        File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
+        ApiaryWeb.Stylesheet.read()
         |> String.replace(~r{/\*.*?\*/}s, "")
 
       assert [_, selectors, separator] =

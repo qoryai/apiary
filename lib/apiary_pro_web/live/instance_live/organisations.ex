@@ -107,8 +107,6 @@ defmodule ApiaryProWeb.InstanceLive.Organisations do
       <.page_form
         id="organisation-page"
         title={form_title(@live_action, @organisations, @target_id)}
-        cancel={list_path(@list, [])}
-        cancel_by="patch"
       >
         <:description :if={form_sentence(@live_action, @organisations, @target_id)}>
           {form_sentence(@live_action, @organisations, @target_id)}

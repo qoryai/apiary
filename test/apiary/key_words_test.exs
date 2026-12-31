@@ -11,7 +11,14 @@ defmodule Apiary.KeyWordsTest do
 
   @root Path.expand("../..", __DIR__)
 
-  @files ["lib/**/*", "docs/**/*", "guides/**/*", "priv/gettext/**/*"]
+  @files [
+    "lib/**/*",
+    "docs/**/*",
+    "guides/**/*",
+    "priv/gettext/**/*",
+    "ui/lib/**/*",
+    "ui/priv/gettext/**/*"
+  ]
 
   @words [
     ~r/\bmachine(?:'s)?(?:\s|#)+keys?\b/i,
@@ -67,6 +74,8 @@ defmodule Apiary.KeyWordsTest do
     held = files()
     assert "lib/apiary_web/live/node_live/access_key.ex" in held
     assert "priv/gettext/default.pot" in held
+    assert "ui/lib/qory_ui/frame.ex" in held
+    assert "ui/priv/gettext/qory_ui.pot" in held
     assert "lib/apiary/stacks/documents.schema.json" in held
 
     found = Enum.flat_map(held, &findings/1)

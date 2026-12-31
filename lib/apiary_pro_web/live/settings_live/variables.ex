@@ -15,11 +15,11 @@ defmodule ApiaryProWeb.SettingsLive.Variables do
 
   Nothing opens over the page: each act is at a separate path. New variable
   (`/new`) and Change value (`/:id/change`) are form pages of the section
-  (`ApiaryWeb.PageComponents.page_form/1`): their title, one sentence, the form, its
+  (`QoryUI.Page.page_form/1`): their title, one sentence, the form, its
   button, and Cancel back to the list; the breadcrumb's Secrets and variables leads back
   too.
   Lock (`/:id/lock`), Unlock (`/:id/unlock`) and Delete (`/:id/delete`) ask to confirm in
-  place, on the variable's row (`CoreComponents.inline_confirm/1`): a lock and an unlock
+  place, on the variable's row (`QoryUI.Lists.inline_confirm/1`): a lock and an unlock
   reach every workspace, so neither acts from the menu at once. A refusal of the back end
   keeps the confirmation open, says why under its question, and keeps the focus on its
   button. Cancel, Escape and a lock or an unlock done give the focus back to the row's
@@ -73,8 +73,6 @@ defmodule ApiaryProWeb.SettingsLive.Variables do
       <.page_form
         id="variable-page"
         title={form_title(assigns)}
-        cancel={list_path(@current_scope, @query)}
-        cancel_by="patch"
       >
         <:description>{form_sentence(assigns)}</:description>
         <.not_in_runs />
@@ -550,7 +548,7 @@ defmodule ApiaryProWeb.SettingsLive.Variables do
         do: reason(variable, error)
       )
 
-  # Whether the input shows the field's errors (`CoreComponents.input/1`): once it is used.
+  # Whether the input shows the field's errors (`QoryUI.Form.input/1`): once it is used.
   defp errors_shown?(field), do: field.errors != [] and Phoenix.Component.used_input?(field)
 
   defp form_title(%{act: :new}), do: gettext("New variable")

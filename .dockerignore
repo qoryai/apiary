@@ -28,12 +28,14 @@
 /cover/
 /doc/
 /test/
+/ui/test/
 /tmp/
 .elixir_ls
 
 # Mix artifacts
 /_build/
 /deps/
+/ui/_build/
 *.ez
 
 # Generated on crash by the VM

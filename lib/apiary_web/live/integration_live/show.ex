@@ -59,7 +59,6 @@ defmodule ApiaryWeb.IntegrationLive.Show do
       <.page_form
         id="version-page"
         title={gettext("Change the version of %{name}", name: Common.label(@names))}
-        cancel={Common.connection_path(@current_scope, @connection, :settings)}
       >
         <:description>
           {gettext("It is at %{version}, from %{source}.",

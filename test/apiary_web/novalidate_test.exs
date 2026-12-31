@@ -2,18 +2,18 @@ defmodule ApiaryWeb.NovalidateTest do
   @moduledoc """
   Every form in the application is `novalidate`: the browser's own checks, and their
   bubbles, are off, and the page answers a field that is wrong under it, from the server
-  (`ApiaryWeb.CoreComponents.input/1`). The attributes that help a person still stand on
+  (`QoryUI.Form.input/1`). The attributes that help a person still stand on
   the fields (`required`, `type="email"`, `inputmode`), for assistive technology and the
   keyboard a phone shows.
 
-  The test reads the source: each `<form` and `<.form` tag under `lib/`, which may span
-  lines and hold `{...}` expressions with `>` in them, such as a pipe of JS commands.
+  The test reads the source: each `<form` and `<.form` tag under `lib/` and the shared look's
+  `ui/lib/`, which may span lines and hold `{...}` expressions with `>` in them, such as a pipe of JS commands.
   """
   use ExUnit.Case, async: true
 
-  @root Path.expand("../../lib", __DIR__)
+  @root Path.expand("../..", __DIR__)
 
-  test "every form tag under lib/ is novalidate" do
+  test "every form tag under lib/ and ui/lib/ is novalidate" do
     tags =
       for path <- sources(), {line, tag} <- form_tags(File.read!(path)), do: {path, line, tag}
 
@@ -22,7 +22,7 @@ defmodule ApiaryWeb.NovalidateTest do
 
     missing =
       for {path, line, tag} <- tags, not Regex.match?(~r/\snovalidate(?=[\s=>]|$)/, tag) do
-        "#{Path.relative_to(path, Path.dirname(@root))}:#{line}"
+        "#{Path.relative_to(path, @root)}:#{line}"
       end
 
     assert missing == [], """
@@ -50,7 +50,9 @@ defmodule ApiaryWeb.NovalidateTest do
   end
 
   defp sources do
-    Path.wildcard(Path.join(@root, "**/*.{ex,heex}"))
+    for dir <- ["lib", "ui/lib"],
+        path <- Path.wildcard(Path.join([@root, dir, "**/*.{ex,heex}"])),
+        do: path
   end
 
   # Each form tag with the line it starts on: from `<form` or `<.form`, followed by a space

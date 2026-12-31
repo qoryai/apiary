@@ -61,6 +61,7 @@ jobs:
             _build/dev
             _build/prod
             _build/tailwind-*
+            ui/_build
           key: mix-checks-${{ runner.os }}-${{ hashFiles('mise.toml', 'mix.lock') }}-${{ github.sha }}
           restore-keys: |
             mix-checks-${{ runner.os }}-${{ hashFiles('mise.toml', 'mix.lock') }}-
@@ -81,13 +82,37 @@ jobs:
       - name: Check the Gettext catalogues are extracted
         run: mix gettext.extract --check-up-to-date
 
+      # The shared look alone, as another application uses it. `mix compile` above compiles
+      # it as a dependency, whose warnings are no errors.
+      - name: Compile the shared look without warnings, and test it
+        working-directory: ui
+        env:
+          MIX_ENV: test
+        run: |
+          mix compile --warnings-as-errors
+          mix gettext.extract --check-up-to-date
+          mix test
+
       # The hooks' own tests, under Node's test runner and its WebCrypto, with no npm: the
       # key a browser makes against the contract's known answer, and what it sends Qory.
       - name: Test the browser scripts
-        run: node --test 'assets/js/test/*.test.mjs'
+        run: node --test 'assets/js/test/*.test.mjs' 'ui/test/js/*.test.mjs'
 
       - name: Build the documentation without warnings
         run: mix docs --warnings-as-errors
+
+      # As in the Dockerfile: tailwind's installer refuses the certificate chain of GitHub's
+      # downloads. curl places the CLI where the installer looks for it, when the cache has
+      # none.
+      - name: Download the Tailwind CLI
+        run: |
+          file=_build/tailwind-linux-x64-4.3.0
+          if [ ! -x "$file" ]; then
+            curl -fsSL --retry 3 -o "$file" \
+              https://github.com/tailwindlabs/tailwindcss/releases/download/v4.3.0/tailwindcss-linux-x64
+            chmod 755 "$file"
+          fi
+          echo "73f0e5459054e5cfaa8ab6f3b940f3fbe0f13cc7fd83bc24e7c655033c203400  $file" | sha256sum -c -
 
       - name: Build the assets
         env:
@@ -104,6 +129,7 @@ jobs:
             _build/dev
             _build/prod
             _build/tailwind-*
+            ui/_build
           key: ${{ steps.restore.outputs.cache-primary-key }}
 
   # Elixir tests, in legs side by side, each on a separate runner with a separate Postgres.

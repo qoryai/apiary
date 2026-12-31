@@ -168,7 +168,7 @@ defmodule ApiaryPro.FeaturePartsTest do
       said =
         :"instance.grant_features"
         |> ActivityDescriber.change(entry.before, entry.after, %{})
-        |> ApiaryWeb.RichText.plain_text(%{})
+        |> QoryUI.RichText.plain_text(%{})
 
       assert said =~ ~r/^Runs, Terminal tab, Security policy.* → Runs, Security policy/
     end

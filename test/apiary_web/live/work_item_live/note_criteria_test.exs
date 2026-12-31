@@ -1150,7 +1150,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
     end
   end
 
-  # The note and the list have the classes of the standard fields (`CoreComponents.input/1`,
+  # The note and the list have the classes of the standard fields (`QoryUI.Form.input/1`,
   # `type="textarea"` and `type="select"`): a bare textarea or select has no border and no
   # fill.
   describe "the note's and the list's fields" do

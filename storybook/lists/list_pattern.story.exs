@@ -3,7 +3,8 @@ defmodule ApiaryWeb.Storybook.Lists.ListPattern do
   use PhoenixStorybook.Story, :page
   use Phoenix.Component
 
-  import ApiaryWeb.CoreComponents
+  import QoryUI.Core
+  import QoryUI.Lists
 
   alias ApiaryWeb.RunComponents
 

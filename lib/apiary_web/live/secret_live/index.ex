@@ -10,10 +10,10 @@ defmodule ApiaryWeb.SecretLive.Index do
   The second column marks the section as the page on Secrets, and as its parent
   (`aria-current="true"`) on Variables and on every page of a form, which shows no tabs.
   Nothing opens over the page: each act is at a separate path, a form a separate page
-  (`ApiaryWeb.PageComponents.page_form/1`: its title, one sentence, the form, its button
+  (`QoryUI.Page.page_form/1`: its title, one sentence, the form, its button
   and Cancel back to the tab, the breadcrumb ending with the section and the page), and
   so is the list of a variable's targets; a deletion asks to confirm in place, on its row
-  (`CoreComponents.inline_confirm/1`). Lock and Unlock act at once from the row's menu;
+  (`QoryUI.Lists.inline_confirm/1`). Lock and Unlock act at once from the row's menu;
   their paths, which must not act as they open, ask on the row first. A confirmation the
   context refuses stays open and says why under its question.
 
@@ -163,8 +163,6 @@ defmodule ApiaryWeb.SecretLive.Index do
       <.page_form
         id={if @view == :secrets, do: "secret-page", else: "variable-page"}
         title={form_title(assigns)}
-        cancel={list_path(@current_scope, @view, @query, @target)}
-        cancel_by="patch"
       >
         <:description :if={@sentence}>{@sentence}</:description>
         <.not_on_runs :if={@view == :variables or @package_shown}>
@@ -223,7 +221,7 @@ defmodule ApiaryWeb.SecretLive.Index do
     """
   end
 
-  # A form is a page of its own (`ApiaryWeb.PageComponents.page_form/1`): the section's
+  # A form is a page of its own (`QoryUI.Page.page_form/1`): the section's
   # list beside it as the frame's second column, the breadcrumb ending with the section and
   # the page, its title, one sentence, the line of what a run receives (`not_on_runs_words/1`),
   # the form, its button and Cancel back to the tab.
@@ -247,8 +245,6 @@ defmodule ApiaryWeb.SecretLive.Index do
       <.page_form
         id={if @view == :secrets, do: "secret-page", else: "variable-page"}
         title={form_title(assigns)}
-        cancel={list_path(@current_scope, @view, @query)}
-        cancel_by="patch"
       >
         <:description :if={@sentence}>{@sentence}</:description>
         <div class="grid gap-1">
@@ -2036,7 +2032,7 @@ defmodule ApiaryWeb.SecretLive.Index do
       do: Enum.join(["#{field.id}-hint" | List.wrap(warning && "variable-warning")], " ")
   end
 
-  # Whether the input shows the field's errors (`CoreComponents.input/1`): once it is used.
+  # Whether the input shows the field's errors (`QoryUI.Form.input/1`): once it is used.
   defp errors_shown?(field), do: field.errors != [] and Phoenix.Component.used_input?(field)
 
   ## Paths

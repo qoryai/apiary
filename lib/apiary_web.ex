@@ -31,7 +31,7 @@ defmodule ApiaryWeb do
   # Not `docs`: `priv/static/docs` holds a tree of the documentation per set of features,
   # and the endpoint serves /docs from the instance's tree alone (ApiaryWeb.DocsController).
   def static_paths,
-    do: ~w(assets fonts images favicon.ico favicon.svg favicon-32.png robots.txt)
+    do: ~w(assets images favicon.ico favicon.svg favicon-32.png robots.txt)
 
   def router do
     quote do
@@ -134,20 +134,29 @@ defmodule ApiaryWeb do
 
   defp html_helpers(router, gettext) do
     quote do
-      # Translation, and the rich text's (`ApiaryWeb.RichText`), with this backend
+      # Translation, and the rich text's (`QoryUI.RichText`), with this backend
       use Gettext, backend: unquote(gettext)
 
       # HTML escaping functionality
       import Phoenix.HTML
-      # Core UI components
+      # The components of the shared look (ui/). An application's page may define `content`
+      # and `save`; `avatar` is the application's.
+      import QoryUI.Core, except: [avatar: 1]
+      import QoryUI.Form, except: [save: 1]
+      import QoryUI.Lists
+
+      import QoryUI.Page,
+        only: [page_header: 1, page_form: 1, page_form_foot: 1, context_column: 1]
+
+      # What the application adds to them
       import ApiaryWeb.CoreComponents
       # The components of the runs, run and connections pages
       import ApiaryWeb.RunComponents
-      # The patterns every page is built from: its header, a thing's tabs, a settings
+      # The patterns every page is built from: a thing's tabs, a settings
       # page, a form page, the line of what a run receives
       import ApiaryWeb.PageComponents
       # Whole translated sentences with marked-up parts
-      import ApiaryWeb.RichText
+      import QoryUI.RichText
       # A text of one line an external system sent, isolated and shown safely
       import ApiaryWeb.ExternalText
 
@@ -174,7 +183,8 @@ defmodule ApiaryWeb do
       use Phoenix.VerifiedRoutes,
         endpoint: ApiaryWeb.Endpoint,
         router: unquote(router),
-        statics: ApiaryWeb.static_paths()
+        # `/qory_ui`: the fonts of the shared look (`ApiaryWeb.Endpoint`)
+        statics: ["qory_ui" | ApiaryWeb.static_paths()]
     end
   end
 

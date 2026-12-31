@@ -136,6 +136,21 @@ defmodule ApiaryWeb.LingoCatalogueTest do
 
   @fixture Path.expand("../support/gettext_fallback", __DIR__)
 
+  # The shared look's texts have no domain's catalogue, so a page shows each source string as it
+  # is: none may use a word that a domain says its way.
+  test "the shared look's texts use no word of the engine, of a domain or of an apiary" do
+    priv = Path.expand("../../ui/priv/gettext", __DIR__)
+    texts = priv |> pot_files() |> Enum.flat_map(&messages/1)
+
+    assert length(texts) > 10
+    assert locales(priv) == []
+    assert Enum.filter(texts, &engine_word?/1) == []
+    assert software_words_in(priv) == []
+    assert change_request_texts_in(priv, []) == []
+    assert apiary_words_in(priv) == []
+    assert fuzzy_in(priv) == []
+  end
+
   describe "the software words" do
     test "no source string says one, but in the plain context, a workspace type's line or the integration release form" do
       failures = software_words_in(@priv, @integration_release_form)

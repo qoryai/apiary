@@ -1,14 +1,9 @@
-// The console's LiveView hooks, the external ones, each under hooks/: app.js registers
+// The console's LiveView hooks, the external ones: the shared look's (ui/priv/js/hooks.js)
+// and those under hooks/. app.js registers
 // them beside the colocated hooks of its application, and an edition's bundle imports
-// this collection to register the same ones beside its own. `autoDismiss` is the toasts'
-// timer, which app.js also runs for a page a controller rendered.
-import {CopyToClipboard} from "./hooks/copy_to_clipboard"
-import {Menu} from "./hooks/menu"
-import {Choice} from "./hooks/choice"
-import {NavDrawer} from "./hooks/nav_drawer"
-import {Switcher} from "./hooks/switcher"
+// this collection to register the same ones beside its own.
+import {hooks as qoryUiHooks} from "lib/qory_ui/priv/js/hooks.js"
 import {Palette} from "./hooks/palette"
-import {Toast, autoDismiss} from "./hooks/toast"
 import {Ticker} from "./hooks/ticker"
 import {RunList} from "./hooks/runs"
 import {LiveEnd} from "./hooks/live_end"
@@ -34,16 +29,9 @@ import {QueueMedia} from "./hooks/queue_media"
 import {RevealPicture, RevealRow} from "./hooks/reveal_row"
 import {VerifyFilm} from "./hooks/verify_film"
 
-export {autoDismiss}
-
 export const hooks = {
-  CopyToClipboard,
-  Menu,
-  Choice,
-  NavDrawer,
-  Switcher,
+  ...qoryUiHooks,
   Palette,
-  Toast,
   Ticker,
   RunList,
   LiveEnd,

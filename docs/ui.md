@@ -12,7 +12,9 @@ of its column (`width`), on a page of a level's settings the level's sections an
 page's section (`sections`, `section`), on a list narrowed to one target that target
 (`narrowed`) and, in `crumb` slots, the page's segments of the breadcrumb. The shell shows
 one scope's sidebar at a time, the one the page belongs to, or, on a person's
-page and an Instance page, the one the person came from (Two levels, below).
+page and an Instance page, the one the person came from (Two levels, below). It fills
+`QoryUI.Frame.shell/1`, the frame of the shared look, with the entries of that scope: the bar
+(`top_bar/1`), the sidebar (`side_menu/1`), the second column and the page.
 
 - **A page belongs to one scope**: a workspace, an organisation, the person or the
   Instance. The navigation is data, `ApiaryWeb.Nav.Entry` values, and the entry a page
@@ -21,7 +23,7 @@ page and an Instance page, the one the person came from (Two levels, below).
   `ApiaryWeb.Edition.nav_entries/1`, and never in a page. A page that no entry names
   passes its scope as `place` instead: its sidebar is that scope's, with no entry current.
   An Instance page passes `:instance`, and keeps the sidebar the person came from.
-- **The top bar** is one `<header aria-label="Top bar">`, 48 px, across the window and
+- **The top bar** (`QoryUI.Frame.top_bar/1`) is one `<header aria-label="Top bar">`, 48 px, across the window and
   above the sidebar, first in the tab order after Skip to content. From the left: the
   **breadcrumb** (`<nav id="breadcrumb">`: the organisation first, its tile and its name,
   then the workspace, each a link to its home, and the page's segments, a target or a
@@ -42,7 +44,7 @@ page and an Instance page, the one the person came from (Two levels, below).
   **New** and the **account menu**. The bar has no mark: Qory Apiary is the sidebar's
   foot. A page's title stays its `<h1>`; the breadcrumb is navigation. A page without a
   person has no sidebar, and the Qory Apiary menu opens downward from the bar's left.
-- **The organisation menu and the workspace menu.** The chevron beside the organisation
+- **The organisation menu and the workspace menu** (`QoryUI.Frame.switcher/1`). The chevron beside the organisation
   opens the organisation menu, and the one beside the workspace the workspace menu, each a
   separate dropdown under its segment (a disclosure: the chevron's `aria-expanded` and
   `aria-controls`, the panel a named `role="group"`; the `Switcher` hook). A menu shows only
@@ -110,9 +112,9 @@ page and an Instance page, the one the person came from (Two levels, below).
   the core's of their group (`ApiaryWeb.Edition.account_menu_entries/1`), its group
   `:instance` after the theme. Nothing in it is about Qory Apiary itself, and so not the
   Instance level: Instance settings is the Qory Apiary menu's (below).
-- **The sidebar** holds the scope's pages, in groups, and at its foot the way out of them:
-  the connected applications, the scope's settings and the Qory Apiary menu. Each group is
-  a named `<nav>`: a workspace's Overview, then Record (Runs, Targets, Machines) and Guard
+- **The sidebar** (`QoryUI.Frame.side_menu/1`) holds the scope's pages, in groups, and at
+  its foot the way out of them: the connected applications, the scope's settings and the
+  Qory Apiary menu. Each group is a named `<nav>`: a workspace's Overview, then Record (Runs, Targets, Machines) and Guard
   (Network access, then Policy, which carries the policy's mode word alone, how many
   targets override the mode in its title; without `security` Network access alone, the record
   of it), then the targets the person pinned (`counts.pins`, the first seven in the
@@ -213,7 +215,7 @@ page and an Instance page, the one the person came from (Two levels, below).
   `Instance settings / Configuration`.
 - **Landmarks.** A Skip to content link is the first thing in the tab order and targets
   the one `<main id="main">`. A page has one `<h1>`, the title of its header
-  (`PageComponents.page_header/1`, or `<.header>`), which also holds a one-line
+  (`QoryUI.Page.page_header/1`, or `<.header>`), which also holds a one-line
   description and at most one primary and one default action, or, where the page makes
   two peer kinds (Machines: New machine and New pool), two default actions and no
   primary. Card titles are `<h2>`.
@@ -351,13 +353,13 @@ place:
   on, with one sentence under it; its form fills the 720 px column, its first field takes
   the focus, and its foot is the primary button with Cancel back to where it was opened
   from (`SettingsComponents.save/1`, `cancel`). Its header has no Back link: Cancel and
-  the breadcrumb lead back (`PageComponents.page_form/1`, `page_form_foot/1`). A step of
+  the breadcrumb lead back (`QoryUI.Page.page_form/1`, `page_form_foot/1`). A step of
   the set-up has Back at its foot instead (The set-up, below). A save goes back with a
   flash; a refused one stays, the error under its field. What a save shows once,
   such as a generated key's secret, it shows on the page the save leads to, never again
   once the reader leaves it.
   A settings page whose form needs context has a column beside the form, **About this
-  page** (`PageComponents.context_column/1`, the `context` slot of `settings_page/1` and
+  page** (`QoryUI.Page.context_column/1`, the `context` slot of `settings_page/1` and
   `SettingsComponents.layout/1`): why the page exists, what it changes, and the steps the
   reader takes outside it, never a field, an option or a button the form shows. It is
   300 px wide beside the form once the section has 840 px for both (from a 1366 px screen
@@ -1472,7 +1474,7 @@ address under `/machines`, with what followed `/nodes` and the query.
   `/machines/new` and `/machines/new-pool`, on the pattern of a form page (Settings, A form is a
   page, above) in the `read` width: the workspace's sidebar, the breadcrumb ending
   `Machines / New machine` (Machines a link back to the list), the page's heading
-  (`PageComponents.page_form/1`, no Back link) and one sentence of what the kind is, with
+  (`QoryUI.Page.page_form/1`, no Back link) and one sentence of what the kind is, with
   "You can't change the kind later"; then the form, a name (it takes the focus), and for a
   pool its machine limit (a whole number up to 10,000, or empty for none), and its foot,
   Add machine or Add pool with Cancel back to the list (`page_form_foot/1`). One who may
@@ -1783,7 +1785,7 @@ a tab 14 px and regular, the current one medium (and a tab's underline honey, th
 step); a count 12 px in the sans face, a tab's in a filled pill and a tab's denials red
 words without one; a pinned target 12.5 px mono; an entry of the second column 14 px, in the column and in
 its disclosure alike.
-The classes of the shell are in `app.css`'s shell block, and they are
+The classes of the shell are in `ui/priv/css/frame.css`, in `ui/priv/css/sidebar.css` and in `app.css`'s shell block, and they are
 `@layer qory`: a Tailwind display utility on the same element loses to them, so the shell
 hides its parts on phones in that block.
 
@@ -1938,28 +1940,32 @@ mark and the theme menu.
 ## Components
 
 A page composes components; it never writes a custom button, input, table, modal or
-badge. The general ones are in `ApiaryWeb.CoreComponents` (`core_components.ex`); the
+badge. Those of the shared look are in `ui/` ([its README](../ui/README.md)): `QoryUI.Core` has the
+mark, messages, buttons, tooltips, badges, the theme choice and icons, `QoryUI.Form` the fields
+and a form's foot, `QoryUI.Lists` tables, menus, filters and a confirmation in place,
+`QoryUI.Page` the main column, a page's header and a form's page, `QoryUI.Frame` the frame, the
+top bar and its menus, and the side menu, and `QoryUI.RichText` a translated sentence with
+markup in it. The console's general ones are in
+`ApiaryWeb.CoreComponents` (`core_components.ex`); the
 ones a group of pages shares are beside them: `RunComponents` for the runs list (its
 Filter menu's sections, the rail, the pager, the runs table and the preview), the run page
 and Network access, `RunPageComponents` for the run page,
 `PolicyComponents` and `OverviewComponents` for theirs, `PageComponents` for the patterns
-every page is built from inside the frame, `SettingsComponents` for the settings', and
-`ApiaryWeb.RichText` for a translated sentence with markup in it. A look a second page
-needs becomes a component, or an attribute of one, not a copy.
+every page is built from inside the frame, and `SettingsComponents` for the settings'. A
+look a second page needs becomes a component, or an attribute of one, not a copy.
 
-- **`ApiaryWeb.PageComponents`**: `page_header/1`, a page's title (its one `<h1>`,
-  `tabindex="-1"`), one line of what it is for and its actions; `page_tabs/1`, a thing's
+- **`QoryUI.Page.page_header/1`**: a page's title (its one `<h1>`, `tabindex="-1"`), one line
+  of what it is for and its actions. `page_form/1` with `page_form_foot/1` is a form as a
+  separate page, its title, one line and the form, with no Back link in its header, since
+  Cancel at its foot and the breadcrumb lead back (a link at a page's foot that names where
+  it leads stays where a page has one). `context_column/1` is a form with an `<aside>` beside
+  it, headed "About" and the page's topic, such as **About models**, and labelled by that
+  heading, in the muted text with no box (A form is a page, under No modals).
+- **`ApiaryWeb.PageComponents`**: `page_tabs/1`, a thing's
   tabs (a target's, a machine's, a run's), links, Settings, where the thing has it, last and
   set apart at the bar's right end, and a settings section's
   (`place="section"`, in the flow, wrapping); `settings_page/1`, a page of a level's
-  settings, whose sections the frame lists (Two levels, under The shell); `page_form/1` with
-  `page_form_foot/1`, a form as a separate page, its title, one line and the form, with
-  no Back link in its header, since Cancel at its foot and the breadcrumb lead back (a
-  link at a page's foot that names where it leads stays
-  where a page has one); `context_column/1`, a form with an `<aside>` beside it, headed
-  "About" and the page's topic, such as **About models**, and labelled by that heading,
-  in the muted text with no box (A form is a page,
-  under No modals); and
+  settings, whose sections the frame lists (Two levels, under The shell); and
   `not_on_runs/1`, the one plain line a page over a workspace's secrets, variables or
   integrations says, in the page's sentence (`inner_block`, required): the component adds
   no words. With the feature `factory`, the Secrets tab and the organisation's Secrets
@@ -2003,7 +2009,7 @@ needs becomes a component, or an attribute of one, not a copy.
   group named like the field, so the form sends the value as it sent the select's, and
   `form/3` in a test sets it as it sets a select. The chosen option has a check mark;
   the radios' circles are hidden, and the row shows the focus ring. The `Choice` hook
-  (`assets/js/hooks/choice.js`) has the menus' keys (below): a click opens the panel and
+  (`ui/priv/js/hooks/choice.js`) has the menus' keys (below): a click opens the panel and
   leaves the focus on the button; Enter, Space and ArrowDown open it and focus the
   search box, else the chosen radio, else the first. The arrow keys move among the
   radios and check them, as radios do; Enter or Space, or a click on an option, chooses
@@ -2082,7 +2088,7 @@ needs becomes a component, or an attribute of one, not a copy.
   is the one landmark with the section's name.
 - **Tooltips** (`.tooltip` with `data-tip`) take no box while hidden, so a right-hand one
   never widens a phone's page; shown, they wrap at 36ch or the window. Escape hides the
-  one under the pointer or focus until the pointer leaves or focus moves (`app.js`).
+  one under the pointer or focus until the pointer leaves or focus moves (`ui/priv/js/page.js`).
 - **`<.avatar>`** draws a first letter on a circle. In a list of people it sits beside the
   person's address, decorative and hidden from screen readers. In a line of text it stands
   for the person (`email`): the first character of the address, upper case, as an `<abbr>`
@@ -2094,8 +2100,8 @@ needs becomes a component, or an attribute of one, not a copy.
   keeps the word. Two people of one letter look alike, and the tooltip tells them apart.
   A deleted account is the words Former member, with no letter. A tooltip or a label is
   plain text, so it names the person by the whole address.
-- **`<.row_menu>`** is a row's ⋯ menu; `<.views>`, `<.list_search>` (with `suggest`, a
-  combobox of suggestions), `<.filter_menu>`, `<.sort_menu>` and `<.filter_tokens>` are a
+- **`<.row_menu>`** is a row's ⋯ menu; `<.views>`, `<.list_search>` (or
+  `<.host_search>`, a combobox that suggests hosts), `<.filter_menu>`, `<.sort_menu>` and `<.filter_tokens>` are a
   list's controls; `<.state_word>` says a
   row's state in words; `<.sparkline>` draws runs a day.
 - **`<.empty_state>`** says what is missing and offers the one next step. Where it titles
@@ -2116,7 +2122,8 @@ needs becomes a component, or an attribute of one, not a copy.
   at 16 px; `Apiary.Lingo.Domain.change_icon/2` gives a state's icon and colour, and
   every other domain gets the general Heroicons.
 
-The styles are in `assets/css/app.css`. Overrides of daisyUI are in `@layer utilities`,
+The styles of the shared look are in `ui/priv/css`, and those of this application alone in
+`assets/css/app.css`, which imports them. Overrides of daisyUI are in `@layer utilities`,
 wrapped in `:where()` so a Tailwind utility on the element still wins; the classes a group
 of pages owns are in `@layer qory` and start with `q-`, clear of daisyUI's names.
 
@@ -2178,8 +2185,8 @@ reloads the page when one changes.
 
 ## Colour and themes
 
-`app.css` defines two daisyUI themes, `qory` (light, the default) and `qory-dark`. The
-script in `root.html.heex` sets `data-theme` from the theme menu (Auto, Light or Dark,
+`ui/priv/css/theme.css` defines two daisyUI themes, `qory` (light, the default) and `qory-dark`. The
+script in the page's head (`QoryUI.Page.theme_script/1`) sets `data-theme` from the theme menu (Auto, Light or Dark,
 kept in `localStorage`); Auto follows the system, and without JavaScript the
 `prefers-color-scheme` block does the same. The dark theme is designed separately, not
 inverted.
@@ -2255,8 +2262,8 @@ in), else the body's, so the server never re-renders for a clock. The full time 
 `title`. Everything else a person reads as a date, time or number goes through
 `ApiaryWeb.Format`.
 
-**Scripts.** A hook lives under `assets/js/hooks/` and is registered in `hooks.js`, the
-collection `app.js` and an edition's bundle import. It holds no words (see
+**Scripts.** A hook lives under `assets/js/hooks/`, or, for the shared look, under
+`ui/priv/js/hooks/` (`Choice`, `CopyToClipboard`, `Menu`, `NavDrawer`, `Switcher`, `Toast`), and is registered in `assets/js/hooks.js`, the collection `app.js` and an edition's bundle import. It holds no words (see
 [lingo.md](lingo.md)), and keeps in `localStorage` only a reading preference, such as
 the theme, the sidebar's fold or the keyboard shortcuts; filters, the order, the page and
 a chosen row are query parameters.
@@ -2496,7 +2503,7 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
 - **A run's title and kind** are each isolated in a `<bdi>` wherever they show as markup
   (the run page's `<h1>` and About, the runs list's row and preview, a target's runs,
   Network access's hits and ⌘K's results), in a sentence too (`{:bdi, title}` of
-  `ApiaryWeb.RichText`); a tooltip, the page's `<title>`, an `aria-label` and an
+  `QoryUI.RichText`); a tooltip, the page's `<title>`, an `aria-label` and an
   announcement hold them as plain text.
 - **The events are an overview of the run** (`Apiary.Runs.Record.Overview`). They are
   the run's and the sessions' events, one row per agent, the agents' texts, the artifact
@@ -3952,7 +3959,7 @@ decision's reason in the line of a fold, an option's title, a point under **Your
 Build**, the fix after "To fix:", a criterion after its id, why the work started at a stage,
 an agent's option given as the answer, the lines of a gate's changes, a scenario's title and
 steps, and the agent's last message after "How it ended". A tooltip, an `aria-label` and the
-line under Verify's film have the same words without marks (`RichText.plain_text/1`). What a
+line under Verify's film have the same words without marks (`QoryUI.RichText.plain_text/1`). What a
 person wrote shows as written.
 
 ## A work item's Executions tab
@@ -4685,7 +4692,7 @@ member's cancel of a run winds down, the menu has no item.
 ## Words
 
 Every visible or announced string goes through Gettext in engine words, one whole sentence
-per msgid, and markup inside a sentence goes through `ApiaryWeb.RichText`; the rules are
+per msgid, and markup inside a sentence goes through `QoryUI.RichText`; the rules are
 in [lingo.md](lingo.md). A page says organisation and workspace as plain words, and names
 the product Qory Apiary. Where an instance admin set a name in Instance settings › General
 (`Apiary.ProductName`), it replaces Qory Apiary in the browser title, the Qory Apiary
@@ -4735,7 +4742,7 @@ the Activity page's.
   field, and only while Preferences' **Keyboard shortcuts** is on, as it is unless the
   reader turned it off (WCAG 2.1.4): a reading preference of the browser
   (`qory:shortcuts` in `localStorage`), written on `<html>` as `data-shortcuts="off"`
-  before the first paint, which every hook asks through `singleKeys()`
+  before the first paint, which every hook asks, the application's through `singleKeys()`
   (`assets/js/hooks/shortcuts.js`). A shortcut with ⌘ or Ctrl, such as ⌘K, asks nothing.
   In an output's text the arrow keys move the button **Comment** from sentence to sentence
   while it has the focus: one stop for Tab, whatever the length of the text.
@@ -4758,7 +4765,7 @@ the Activity page's.
 - **Motion.** Motion shows cause and effect for what floats; layout, rows and streamed
   inserts never animate. The only loops mean "still being written": the spinner, the
   skeleton and the alive ripple. Under `prefers-reduced-motion: reduce` the global block
-  in `app.css` zeroes every duration, the loops stand still, and a hook that scrolls uses
+  in `ui/priv/css/base.css` zeroes every duration, the loops stand still, and a hook that scrolls uses
   `behavior: "auto"`.
 
 ## Phones and touch

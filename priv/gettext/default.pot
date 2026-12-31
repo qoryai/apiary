@@ -504,11 +504,6 @@ msgstr ""
 msgid "%{disk} disk, %{arch}, virtualization"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{email} (you)"
-msgstr ""
-
 #: lib/apiary_web/live/member_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "%{email} is active again."
@@ -3096,11 +3091,6 @@ msgstr[1] ""
 msgid "%{process}: start or limits changed."
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "%{product} menu"
-msgstr ""
-
 #: lib/apiary_web/components/model_tiers.ex
 #, elixir-autogen, elixir-format
 msgid "%{provider} at %{address}"
@@ -3264,11 +3254,6 @@ msgstr ""
 #: lib/apiary_web/live/provider_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "%{set_up} first, then add a model provider key in its Model step."
-msgstr ""
-
-#: lib/apiary_web/components/core_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{shown} of %{total} options"
 msgstr ""
 
 #: lib/apiary_web/live/adapter_live/show.ex
@@ -4419,14 +4404,12 @@ msgid "(none)"
 msgstr ""
 
 #: lib/apiary/sources/body.ex
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/artifact_live/markdown.ex
 #, elixir-autogen, elixir-format
 msgid "(opens in a new tab)"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/components/model_key_components.ex
 #, elixir-autogen, elixir-format
 msgid "(optional)"
@@ -5332,18 +5315,12 @@ msgstr ""
 msgid "Account"
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Account menu, %{email}"
-msgstr ""
-
 #: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/live/activity_live.ex
 #, elixir-autogen, elixir-format
 msgid "Action"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/components/integration_components.ex
 #: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/controllers/jump_controller.ex
@@ -7205,7 +7182,6 @@ msgstr ""
 msgid "Auth"
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
 #: lib/apiary_web/components/settings_components.ex
 #, elixir-autogen, elixir-format
 msgid "Auto"
@@ -7246,11 +7222,6 @@ msgstr ""
 #: lib/apiary_web/live/change_request_live/take_in.ex
 #, elixir-autogen, elixir-format
 msgid "Back to change requests"
-msgstr ""
-
-#: lib/apiary_web/components/core_components.ex
-#, elixir-autogen, elixir-format
-msgid "Back to every filter"
 msgstr ""
 
 #: lib/apiary_web/live/policy_live/show.ex
@@ -7416,14 +7387,12 @@ msgstr ""
 
 #: lib/apiary_web/components/change_request_components.ex
 #: lib/apiary_web/components/change_request_list_components.ex
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/components/harness_components.ex
 #: lib/apiary_web/components/harness_update_components.ex
 #: lib/apiary_web/components/integration_components.ex
 #: lib/apiary_web/components/model_key_components.ex
 #: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/components/run_components.ex
-#: lib/apiary_web/components/settings_components.ex
 #: lib/apiary_web/components/spend_dialog.ex
 #: lib/apiary_web/live/change_request_live/take_in.ex
 #: lib/apiary_web/live/harness_live.ex
@@ -8578,7 +8547,6 @@ msgstr ""
 msgid "Cinema: the player takes the width of the page"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
@@ -8660,11 +8628,6 @@ msgstr ""
 #: lib/apiary_web/live/stages_live/inspector.ex
 #, elixir-autogen, elixir-format
 msgid "Close"
-msgstr ""
-
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Close menu"
 msgstr ""
 
 #: lib/apiary_web/components/backlog_components.ex
@@ -8758,11 +8721,6 @@ msgstr ""
 #: lib/apiary_web/components/transcript_components.ex
 #, elixir-autogen, elixir-format
 msgid "Collapse all"
-msgstr ""
-
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Collapse sidebar"
 msgstr ""
 
 #: lib/apiary_web/live/adapter_live/access_key.ex
@@ -9082,11 +9040,6 @@ msgstr ""
 msgid "Connecting…"
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Connection lost."
-msgstr ""
-
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
 msgid "Connections before this item were decided by %{version}."
@@ -9153,7 +9106,6 @@ msgstr ""
 msgid "Continues in run %{number}"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/components/work_item_components.ex
@@ -9167,7 +9119,6 @@ msgstr ""
 msgid "Copied from the workspace type, %{date}"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/live/policy_live/views.ex
 #, elixir-autogen, elixir-format
 msgid "Copy"
@@ -9193,12 +9144,6 @@ msgstr ""
 msgid "Copy again in a minute. If it fails again, %{contact_support} with run %{run}. Qory Apiary could not build the diagnostics."
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
-#, elixir-autogen, elixir-format
-msgid "Copy block"
-msgstr ""
-
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #: lib/apiary_web/live/node_live/access_key.ex
@@ -9516,7 +9461,6 @@ msgstr ""
 msgid "Danger zone"
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
 #: lib/apiary_web/components/settings_components.ex
 #, elixir-autogen, elixir-format
 msgid "Dark"
@@ -10161,7 +10105,6 @@ msgstr ""
 msgid "Disk (GiB)"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/live/instance_live/machine_types.ex
 #, elixir-autogen, elixir-format
 msgid "Dismiss"
@@ -10228,11 +10171,6 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgctxt "ticket task"
 msgid "Done"
-msgstr ""
-
-#: lib/apiary_web/components/core_components.ex
-#, elixir-autogen, elixir-format
-msgid "Done:"
 msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
@@ -10889,11 +10827,6 @@ msgstr ""
 msgid "Expand all"
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Expand sidebar"
-msgstr ""
-
 #: lib/apiary_web/components/artifact_components.ex
 #: lib/apiary_web/live/artifact_live/show.ex
 #: lib/apiary_web/live/work_item_live/verify_tab.ex
@@ -11098,16 +11031,6 @@ msgstr ""
 msgid "Film"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
-#, elixir-autogen, elixir-format
-msgid "Filter"
-msgstr ""
-
-#: lib/apiary_web/components/core_components.ex
-#, elixir-autogen, elixir-format
-msgid "Filter by"
-msgstr ""
-
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Filter by %{filter}"
@@ -11145,7 +11068,6 @@ msgstr ""
 msgid "Find a %{collection}"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Find a %{filter}"
@@ -13601,7 +13523,6 @@ msgstr ""
 msgid "Level"
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
 #: lib/apiary_web/components/settings_components.ex
 #, elixir-autogen, elixir-format
 msgid "Light"
@@ -13865,7 +13786,6 @@ msgstr ""
 msgid "Log in to %{name}"
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
 #: lib/apiary_web/live/user_live/organisations.ex
 #, elixir-autogen, elixir-format
 msgid "Log out"
@@ -15452,11 +15372,6 @@ msgstr ""
 #: lib/apiary_web/live/change_request_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "No open work item #%{number}."
-msgstr ""
-
-#: lib/apiary_web/components/core_components.ex
-#, elixir-autogen, elixir-format
-msgid "No option matches. Clear the search to see every option."
 msgstr ""
 
 #: lib/apiary_web/components/layouts.ex
@@ -17132,11 +17047,6 @@ msgstr ""
 msgid "Open it"
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Open menu"
-msgstr ""
-
 #: lib/apiary_web/components/backlog_components.ex
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/work_item_live/comments.ex
@@ -18709,16 +18619,6 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Reconnecting"
-msgstr ""
-
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Reconnecting."
-msgstr ""
-
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Reconnecting. Your changes are safe."
 msgstr ""
 
 #: lib/apiary_web/components/layouts.ex
@@ -21428,12 +21328,6 @@ msgstr ""
 msgid "Someone took this %{item} in already, in another workspace."
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Something went wrong on our side."
-msgstr ""
-
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/live/backlog_live/index.ex
 #: lib/apiary_web/live/work_item_live/index.ex
 #, elixir-autogen, elixir-format
@@ -21444,11 +21338,6 @@ msgstr ""
 #: lib/apiary_web/live/work_item_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Sort by"
-msgstr ""
-
-#: lib/apiary_web/components/core_components.ex
-#, elixir-autogen, elixir-format
-msgid "Sort: %{order}"
 msgstr ""
 
 #: lib/apiary_web/components/harness_update_components.ex
@@ -24453,7 +24342,6 @@ msgstr ""
 msgid "The workspaces of this organisation, and the ones waiting to be purged."
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
 #: lib/apiary_web/components/settings_components.ex
 #: lib/apiary_web/controllers/jump_controller.ex
 #: lib/apiary_web/live/user_live/settings.ex
@@ -25220,11 +25108,6 @@ msgstr ""
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Tools"
-msgstr ""
-
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Top bar"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -26482,11 +26365,6 @@ msgstr ""
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "Where the work was"
-msgstr ""
-
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Where you are"
 msgstr ""
 
 #: lib/apiary_web/components/node_components.ex
@@ -27866,11 +27744,6 @@ msgstr ""
 #: lib/apiary_web/controllers/user_session_controller.ex
 #, elixir-autogen, elixir-format
 msgid "Your password is updated."
-msgstr ""
-
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Your personal account"
 msgstr ""
 
 #: lib/apiary_web/components/member_components.ex

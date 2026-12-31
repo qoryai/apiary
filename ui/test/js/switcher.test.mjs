@@ -1,6 +1,6 @@
-// The breadcrumb's menus (assets/js/hooks/switcher.js): what the keys do, what a search
+// The breadcrumb's menus (priv/js/hooks/switcher.js): what the keys do, what a search
 // leaves and how the status line says it, and the page a link carries.
-// `node --test 'assets/js/test/*.test.mjs'` (no npm).
+// `node --test 'test/js/*.test.mjs'` (no npm).
 
 import {test} from "node:test"
 import assert from "node:assert/strict"
@@ -16,7 +16,7 @@ import {
   statusWords,
   step,
   withPage,
-} from "../hooks/switcher.js"
+} from "../../priv/js/hooks/switcher.js"
 
 // Acme with production and staging, Example Org with research, and Initech with none.
 const ORGANISATIONS = [
@@ -109,7 +109,7 @@ test("↑ and ↓ stay within a panel; ↑ from the first row leaves it", () => 
   assert.equal(step("next", -1, 0), -1)
 })
 
-test("a link carries the page after the workspace's own path, and nothing off a workspace's page", () => {
+test("a link carries the page after the page's base", () => {
   const base = "/acme/production"
   const link = "/example-org/research/switch/runs"
 
@@ -121,8 +121,6 @@ test("a link carries the page after the workspace's own path, and nothing off a 
   assert.equal(withPage(link, "/acme/production", base), `${link}?page=`)
   // Written again, the page is the reader's, not added twice.
   assert.equal(withPage(`${link}?page=%2Fold`, "/acme/production/nodes", base), `${link}?page=%2Fnodes`)
-  // An organisation's page has no base: the link alone.
-  assert.equal(withPage(`${link}?page=%2Fnodes`, "/acme/settings/people", undefined), link)
   // A path that only starts like the base is not under it.
   assert.equal(withPage(link, "/acme/production-2/runs", base), link)
 })
@@ -157,4 +155,9 @@ test("a closed menu gives the focus to its chevron, or to the control a drawer's
   // A control the page no longer has: the chevron itself.
   assert.equal(focusBack({dataset: {switcherBack: "gone"}}, byId).dataset.switcherBack, "gone")
   assert.equal(focusBack(undefined, byId), undefined)
+})
+
+test("without a base a link stays as the application gave it, query included", () => {
+  assert.equal(withPage("/acme?from=switch&tab=2", "/acme/orders", undefined), "/acme?from=switch&tab=2")
+  assert.equal(withPage("/acme", "/acme/orders", undefined), "/acme")
 })
