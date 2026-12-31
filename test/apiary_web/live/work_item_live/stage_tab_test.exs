@@ -8177,11 +8177,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       # A stop that is not stored says that the run stopped.
       Repo.delete_all(from e in Stages.Escalation, where: e.work_item_id == ^work_item.id)
-      view = reader_view!(scope, work_item)
-      assert line(view, "#work-item-needs-h") == "Shape · Waits for a person"
 
-      assert line(view, "#work-item-needs-point-1-text") ==
-               "The agent stopped before it finished."
+      assert scope |> reader_view!(work_item) |> line("#work-item-needs") ==
+               "Shape · Waits for a person The agent stopped before it finished."
     end
 
     test "a member who may not decide reads that the stage needs answers", %{scope: scope} do
