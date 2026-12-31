@@ -123,7 +123,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   @doc false
   # stop_waits?/1 is whether the page of a live work item shows a stop of the stage or of a
-  # process beside it, or a run in place of one (`works`), while a run waits in the queue
+  # process beside it, or a run in place of one (`works`), while a run has not started
   # (`waits`): that run may come to hide the stop, or hide it no more.
   @spec stop_waits?(map | nil) :: boolean
   def stop_waits?(%{ended: ended, waits: waits}), do: waits and not ended
@@ -138,8 +138,13 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     (now && {now.id, now.state}) != (works && {works.id, works.state})
   end
 
-  defp waits?(%{id: id}),
-    do: Repo.exists?(from r in DispatchRun, where: r.work_item_id == ^id and r.state == :waiting)
+  # A claimed run counts too: a lease that lapses and a pool that gives the run back put it
+  # in the queue again, and tell no page of the work item.
+  defp waits?(%{id: id}) do
+    Repo.exists?(
+      from r in DispatchRun, where: r.work_item_id == ^id and r.state in [:waiting, :claimed]
+    )
+  end
 
   defp beside_paused(%{removed: true} = status, _row, _scope), do: status
 
@@ -347,7 +352,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       # none.
       works: works,
       # Whether the page shows a stop, or a run in place of one, and a run of the work item
-      # waits in the queue.
+      # waits in the queue or is claimed.
       waits: (state == :escalated or get(status, :held_state) != nil) and waits?(row),
       removed: removed,
       # Only the trial it is in has its stage (`Apiary.Stages.status/3`).

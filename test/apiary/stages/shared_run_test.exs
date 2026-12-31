@@ -11322,6 +11322,26 @@ defmodule Apiary.Stages.SharedRunTest do
       assert timer.(ctx.work_item) == nil
     end
 
+    test "an open page asks again once the lease of the run beside the stage lapses and no " <>
+           "machine is heard from",
+         %{scope: scope} do
+      ctx = both_stopped!(scope)
+      press_beside!(scope, ctx, @fix_a)
+      %{access_key: key} = Apiary.AccessKeysFixtures.enrolled_key_fixture(scope, ctx.pool)
+      now = Apiary.Dispatches.now()
+      assert {:ok, %{run: %{id: id}}} = Apiary.DispatchedRunsFixtures.walked_claim(key, now)
+      assert %DispatchRun{id: ^id, state: :claimed} = newest_run(ctx.work_item)
+      view = on_tab!(scope, ctx.work_item)
+      refute has?(view, "#work-item-needs")
+      assert :sys.get_state(view.pid).socket.assigns.stop_timer != nil
+
+      needs_person!(scope, ctx, newest_run(ctx.work_item), :silent)
+      Apiary.Dispatches.sweep(DateTime.add(now, 1, :day))
+      assert %DispatchRun{id: ^id, state: :waiting} = newest_run(ctx.work_item)
+      send(view.pid, :stop_tick)
+      assert has?(view, "#work-item-needs")
+    end
+
     for {how, list, needs} <- [
           {:variables, :progress, [:factory, :workflow_model]},
           {:member, :progress, [:factory, :workflow_model]},
