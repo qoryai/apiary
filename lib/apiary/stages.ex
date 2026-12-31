@@ -10403,11 +10403,9 @@ defmodule Apiary.Stages do
   # escalation, else, where it waits for a person or for answers with none stored, its
   # newest run (`rows`, newest first); nil for none, and while a run of a process beside
   # the stage works in place of its stop (`works_beside/1`).
-  defp waits_on(%WorkItem{stage_state: :escalated} = work_item, rows),
-    do: if(works_beside([work_item.id]) == %{}, do: asks_on(work_item, rows))
-
-  defp waits_on(%WorkItem{stage_state: :waiting_answers} = work_item, rows),
-    do: asks_on(work_item, rows)
+  defp waits_on(%WorkItem{stage_state: state} = work_item, rows)
+       when state in [:escalated, :waiting_answers],
+       do: if(works_beside([work_item.id]) == %{}, do: asks_on(work_item, rows))
 
   defp waits_on(_work_item, _rows), do: nil
 
