@@ -20,7 +20,7 @@ defmodule Apiary.Dispatches.VariablesWaitTest do
   alias Apiary.Runs.{Projector, Run, Waiting}
   alias Apiary.Variables
   alias Apiary.WorkItems.WorkItem
-  alias ApiaryWeb.{PreparationComponents}
+  alias ApiaryWeb.PreparationComponents
   alias QoryUI.RichText
 
   @moduletag needs: [:factory, :secrets, :workflow_model]

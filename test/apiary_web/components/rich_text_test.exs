@@ -1,4 +1,4 @@
-defmodule QoryUI.RichTextTest do
+defmodule ApiaryWeb.RichTextTest do
   use ExUnit.Case, async: true
 
   import Phoenix.Component
