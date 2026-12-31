@@ -435,9 +435,13 @@ defmodule ApiaryWeb.AttemptLimitsTest do
   end
 
   describe "a log-in link" do
+    # The link is looked up and emailed after the page's answer.
+    setup do: on_exit(&await_tasks/0)
+
     defp ask_link(email, conn \\ build_conn()) do
       {:ok, lv, _html} = live(conn, ~p"/users/log-in")
       html = lv |> form("#login_form", user: %{email: email}) |> render_submit()
+      await_tasks()
       {lv, html}
     end
 
@@ -498,6 +502,7 @@ defmodule ApiaryWeb.AttemptLimitsTest do
 
       assert shows_message?(html)
       refute html =~ "a log-in link is on its way"
+      await_tasks()
       assert Repo.aggregate(UserToken, :count) == sent
     end
   end

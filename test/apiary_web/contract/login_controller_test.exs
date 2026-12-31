@@ -52,13 +52,6 @@ defmodule ApiaryWeb.Contract.LoginControllerTest do
     end
   end
 
-  defp await_tasks do
-    for pid <- Task.Supervisor.children(Apiary.Runs.TaskSupervisor) do
-      ref = Process.monitor(pid)
-      assert_receive {:DOWN, ^ref, :process, ^pid, _reason}
-    end
-  end
-
   defp send_json(path, body, opts \\ []) do
     body = if is_binary(body), do: body, else: Jason.encode!(body)
 

@@ -15,6 +15,8 @@ defmodule ApiaryWeb.UserLive.Login do
   """
   use ApiaryWeb, :live_view
 
+  require Logger
+
   alias Apiary.Accounts
   alias ApiaryWeb.AttemptLimits
 
@@ -258,23 +260,34 @@ defmodule ApiaryWeb.UserLive.Login do
       true ->
         email = params["email"]
 
-        # Counted before the address is looked up (`ApiaryWeb.AttemptLimits`): the same
-        # answer whether or not the address has an account, within the limit and past it.
+        # Counted, and answered, before the address is looked up (`ApiaryWeb.AttemptLimits`,
+        # `send_link/1`): the same answer, as soon, whether or not the address has an
+        # account, within the limit and past it.
         case AttemptLimits.link_request(email, socket.assigns.client) do
           :ok ->
-            if user = Accounts.get_user_by_email(email) do
-              Accounts.deliver_login_instructions(
-                user,
-                &url(~p"/users/log-in/#{&1}")
-              )
-            end
-
+            send_link(email)
             {:noreply, assign(socket, :sent_to, email)}
 
           :limited ->
             {:noreply, put_flash(socket, :error, AttemptLimits.message())}
         end
     end
+  end
+
+  # The lookup, the link and its email, in a task: the page answers without them, and does
+  # not learn of a failure. Of an exception the class alone is logged, never the address or the link.
+  defp send_link(email) do
+    Task.Supervisor.start_child(Apiary.Runs.TaskSupervisor, fn ->
+      try do
+        if user = Accounts.get_user_by_email(email),
+          do: Accounts.deliver_login_instructions(user, &url(~p"/users/log-in/#{&1}"))
+      rescue
+        exception ->
+          Logger.error("a log-in link was not sent: #{inspect(exception.__struct__)}")
+      catch
+        kind, _reason -> Logger.error("a log-in link was not sent: #{kind}")
+      end
+    end)
   end
 
   # The line under the heading: none on the password form without mail, where the fields
