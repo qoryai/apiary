@@ -8,7 +8,7 @@ defmodule ApiaryWeb.Storybook.Policy.RuleList do
   def function, do: &ApiaryWeb.PolicyComponents.rule_list/1
   def layout, do: :one_column
   def container, do: {:div, class: "grid w-full grid-cols-[minmax(0,1fr)] gap-3 p-3"}
-  def imports, do: [{ApiaryWeb.CoreComponents, inline_confirm: 1, button: 1}]
+  def imports, do: [{ApiaryWeb.CoreComponents, inline_confirm: 1}, {QoryUI.Core, button: 1}]
 
   # The section's header, as the workspace's policy page draws it: its link and its line.
   @section_slots [

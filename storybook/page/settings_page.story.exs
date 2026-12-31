@@ -3,7 +3,7 @@ defmodule ApiaryWeb.Storybook.Page.SettingsPage do
   use PhoenixStorybook.Story, :component
 
   def function, do: &ApiaryWeb.PageComponents.settings_page/1
-  def imports, do: [{ApiaryWeb.CoreComponents, icon: 1, button: 1}]
+  def imports, do: [{QoryUI.Core, icon: 1, button: 1}]
   def container, do: {:div, class: "w-full p-6"}
 
   def variations do

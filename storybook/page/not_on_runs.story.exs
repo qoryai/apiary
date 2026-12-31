@@ -3,7 +3,7 @@ defmodule ApiaryWeb.Storybook.Page.NotOnRuns do
   use PhoenixStorybook.Story, :component
 
   def function, do: &ApiaryWeb.PageComponents.not_on_runs/1
-  def imports, do: [{ApiaryWeb.CoreComponents, icon: 1}]
+  def imports, do: [{QoryUI.Core, icon: 1}]
   def container, do: {:div, class: "w-full p-6"}
 
   def variations do

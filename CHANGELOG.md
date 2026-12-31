@@ -5503,6 +5503,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Upgrading
 
+- The two fonts have a new address, `/qory_ui/fonts/` instead of `/fonts/`. If a proxy in
+  front of Qory Apiary passes only certain paths, add it.
 - On an instance without the 19 migrations (Migrations, below), such as one on Qory
   Apiary 0.1.0, they run at the first boot after the upgrade, then every organisation
   is adopted, in one transaction that is safe to run again. Each organisation is an

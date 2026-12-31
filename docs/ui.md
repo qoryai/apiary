@@ -21,7 +21,7 @@ page and an Instance page, the one the person came from (Two levels, below).
   `ApiaryWeb.Edition.nav_entries/1`, and never in a page. A page that no entry names
   passes its scope as `place` instead: its sidebar is that scope's, with no entry current.
   An Instance page passes `:instance`, and keeps the sidebar the person came from.
-- **The top bar** is one `<header aria-label="Top bar">`, 48 px, across the window and
+- **The top bar** (`QoryUI.Frame.top_bar/1`) is one `<header aria-label="Top bar">`, 48 px, across the window and
   above the sidebar, first in the tab order after Skip to content. From the left: the
   **breadcrumb** (`<nav id="breadcrumb">`: the organisation first, its tile and its name,
   then the workspace, each a link to its home, and the page's segments, a target or a
@@ -42,7 +42,7 @@ page and an Instance page, the one the person came from (Two levels, below).
   **New** and the **account menu**. The bar has no mark: Qory Apiary is the sidebar's
   foot. A page's title stays its `<h1>`; the breadcrumb is navigation. A page without a
   person has no sidebar, and the Qory Apiary menu opens downward from the bar's left.
-- **The organisation menu and the workspace menu.** The chevron beside the organisation
+- **The organisation menu and the workspace menu** (`QoryUI.Frame.switcher/1`). The chevron beside the organisation
   opens the organisation menu, and the one beside the workspace the workspace menu, each a
   separate dropdown under its segment (a disclosure: the chevron's `aria-expanded` and
   `aria-controls`, the panel a named `role="group"`; the `Switcher` hook). A menu shows only
@@ -213,7 +213,7 @@ page and an Instance page, the one the person came from (Two levels, below).
   `Instance settings / Configuration`.
 - **Landmarks.** A Skip to content link is the first thing in the tab order and targets
   the one `<main id="main">`. A page has one `<h1>`, the title of its header
-  (`PageComponents.page_header/1`, or `<.header>`), which also holds a one-line
+  (`QoryUI.Page.page_header/1`, or `<.header>`), which also holds a one-line
   description and at most one primary and one default action, or, where the page makes
   two peer kinds (Machines: New machine and New pool), two default actions and no
   primary. Card titles are `<h2>`.
@@ -1777,7 +1777,7 @@ a tab 14 px and regular, the current one medium (and a tab's underline honey, th
 step); a count 12 px in the sans face, a tab's in a filled pill and a tab's denials red
 words without one; a pinned target 12.5 px mono; an entry of the second column 14 px, in the column and in
 its disclosure alike.
-The classes of the shell are in `app.css`'s shell block, and they are
+The classes of the shell are in `ui/priv/css/frame.css` and in `app.css`'s shell block, and they are
 `@layer qory`: a Tailwind display utility on the same element loses to them, so the shell
 hides its parts on phones in that block.
 
@@ -1932,7 +1932,10 @@ mark and the theme menu.
 ## Components
 
 A page composes components; it never writes a custom button, input, table, modal or
-badge. The general ones are in `ApiaryWeb.CoreComponents` (`core_components.ex`); the
+badge. Those of the shared look are in `ui/` ([its README](../ui/README.md)): `QoryUI.Core` has the
+mark, messages, buttons, tooltips, the theme choice and icons, `QoryUI.Page` the main column and
+a page's header, `QoryUI.Frame` the top bar and its menus. The console's general ones are in
+`ApiaryWeb.CoreComponents` (`core_components.ex`); the
 ones a group of pages shares are beside them: `RunComponents` for the runs list (its
 Filter menu's sections, the rail, the pager, the runs table and the preview), the run page
 and Network access, `RunPageComponents` for the run page,
@@ -1941,8 +1944,9 @@ every page is built from inside the frame, `SettingsComponents` for the settings
 `ApiaryWeb.RichText` for a translated sentence with markup in it. A look a second page
 needs becomes a component, or an attribute of one, not a copy.
 
-- **`ApiaryWeb.PageComponents`**: `page_header/1`, a page's title (its one `<h1>`,
-  `tabindex="-1"`), one line of what it is for and its actions; `page_tabs/1`, a thing's
+- **`QoryUI.Page.page_header/1`**: a page's title (its one `<h1>`, `tabindex="-1"`), one line
+  of what it is for and its actions.
+- **`ApiaryWeb.PageComponents`**: `page_tabs/1`, a thing's
   tabs (a target's, a machine's, a run's), links, Settings, where the thing has it, last and
   set apart at the bar's right end, and a settings section's
   (`place="section"`, in the flow, wrapping); `settings_page/1`, a page of a level's
@@ -2076,7 +2080,7 @@ needs becomes a component, or an attribute of one, not a copy.
   is the one landmark with the section's name.
 - **Tooltips** (`.tooltip` with `data-tip`) take no box while hidden, so a right-hand one
   never widens a phone's page; shown, they wrap at 36ch or the window. Escape hides the
-  one under the pointer or focus until the pointer leaves or focus moves (`app.js`).
+  one under the pointer or focus until the pointer leaves or focus moves (`ui/priv/js/page.js`).
 - **`<.avatar>`** draws a first letter on a circle. In a list of people it sits beside the
   person's address, decorative and hidden from screen readers. In a line of text it stands
   for the person (`email`): the first character of the address, upper case, as an `<abbr>`
@@ -2110,7 +2114,8 @@ needs becomes a component, or an attribute of one, not a copy.
   at 16 px; `Apiary.Lingo.Domain.change_icon/2` gives a state's icon and colour, and
   every other domain gets the general Heroicons.
 
-The styles are in `assets/css/app.css`. Overrides of daisyUI are in `@layer utilities`,
+The styles of the shared look are in `ui/priv/css`, and those of this application alone in
+`assets/css/app.css`, which imports them. Overrides of daisyUI are in `@layer utilities`,
 wrapped in `:where()` so a Tailwind utility on the element still wins; the classes a group
 of pages owns are in `@layer qory` and start with `q-`, clear of daisyUI's names.
 
@@ -2172,8 +2177,8 @@ reloads the page when one changes.
 
 ## Colour and themes
 
-`app.css` defines two daisyUI themes, `qory` (light, the default) and `qory-dark`. The
-script in `root.html.heex` sets `data-theme` from the theme menu (Auto, Light or Dark,
+`ui/priv/css/theme.css` defines two daisyUI themes, `qory` (light, the default) and `qory-dark`. The
+script in the page's head (`QoryUI.Page.theme_script/1`) sets `data-theme` from the theme menu (Auto, Light or Dark,
 kept in `localStorage`); Auto follows the system, and without JavaScript the
 `prefers-color-scheme` block does the same. The dark theme is designed separately, not
 inverted.
@@ -2249,8 +2254,8 @@ in), else the body's, so the server never re-renders for a clock. The full time 
 `title`. Everything else a person reads as a date, time or number goes through
 `ApiaryWeb.Format`.
 
-**Scripts.** A hook lives under `assets/js/hooks/` and is registered in `hooks.js`, the
-collection `app.js` and an edition's bundle import. It holds no words (see
+**Scripts.** A hook lives under `assets/js/hooks/`, or, as `Menu`, `Switcher` and `Toast`, under
+`ui/priv/js/hooks/`, and is registered in `assets/js/hooks.js`, the collection `app.js` and an edition's bundle import. It holds no words (see
 [lingo.md](lingo.md)), and keeps in `localStorage` only a reading preference, such as
 the theme, the sidebar's fold or the keyboard shortcuts; filters, the order, the page and
 a chosen row are query parameters.
@@ -4741,7 +4746,7 @@ the Activity page's.
 - **Motion.** Motion shows cause and effect for what floats; layout, rows and streamed
   inserts never animate. The only loops mean "still being written": the spinner, the
   skeleton and the alive ripple. Under `prefers-reduced-motion: reduce` the global block
-  in `app.css` zeroes every duration, the loops stand still, and a hook that scrolls uses
+  in `ui/priv/css/base.css` zeroes every duration, the loops stand still, and a hook that scrolls uses
   `behavior: "auto"`.
 
 ## Phones and touch

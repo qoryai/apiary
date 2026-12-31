@@ -321,7 +321,7 @@ defmodule ApiaryWeb.PolicyComponentsTest do
     end
 
     test "fits its box at every width: a host and a path wrap, each column to its floor" do
-      css = File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
+      css = ApiaryWeb.Stylesheet.read()
 
       rule = fn selector ->
         [body] =
@@ -626,9 +626,9 @@ defmodule ApiaryWeb.PolicyComponentsTest do
           >
             This takes effect within a heartbeat.
             <:action>
-              <ApiaryWeb.CoreComponents.button variant="danger" size="xs">
+              <QoryUI.Core.button variant="danger" size="xs">
                 Yes, remove
-              </ApiaryWeb.CoreComponents.button>
+              </QoryUI.Core.button>
             </:action>
           </ApiaryWeb.CoreComponents.inline_confirm>
         </:confirm>
@@ -903,7 +903,7 @@ defmodule ApiaryWeb.PolicyComponentsTest do
     end
 
     test "whose mode it is wraps on a phone rather than widen the page" do
-      css = File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
+      css = ApiaryWeb.Stylesheet.read()
 
       [badge] =
         Regex.run(~r/\n  \.q-modecard-title > \.badge \{([^}]*)\}/, css, capture: :all_but_first)

@@ -410,7 +410,7 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
   end
 
   test "the filling box puts the side beside the canvas from 1328 px on Stages and Workspace types, from 1024 px elsewhere and in Focus and Full screen" do
-    css = File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
+    css = ApiaryWeb.Stylesheet.read()
 
     # The rules of the media block that starts with the filling box's page, as
     # {selector, declarations}, with comments and line breaks removed.

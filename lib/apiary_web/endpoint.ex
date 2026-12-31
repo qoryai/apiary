@@ -34,10 +34,17 @@ defmodule ApiaryWeb.Endpoint do
     ],
     longpoll: [connect_info: [:peer_data, :user_agent, :x_headers, session: @session_options]]
 
+  # The fonts of the shared look (`ui/`), at an address that no build changes: a browser keeps
+  # a font for a year, so a changed font gets a new file name.
+  plug Plug.Static,
+    at: "/qory_ui",
+    from: {:qory_ui, "priv/static"},
+    only: ~w(fonts),
+    cache_control_for_etags: "public, max-age=31536000, immutable"
+
   # Serve at "/" the static files from "priv/static" directory: the edition's first, when
   # it is an application of its own (`ApiaryWeb.Edition.static_app/0`), so that its built
-  # assets shadow the core's, then the core's, whose fonts and images an edition serves as
-  # they are.
+  # assets shadow the core's, then the core's, whose images an edition serves as they are.
   #
   # When code reloading is disabled (e.g., in production),
   # the `gzip` option is enabled to serve compressed

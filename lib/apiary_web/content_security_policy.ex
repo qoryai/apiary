@@ -38,7 +38,7 @@ defmodule ApiaryWeb.ContentSecurityPolicy do
     an injected style cannot send what a page shows anywhere else.
   - `img-src 'self' data:`: the console's images, and the `data:` SVGs its stylesheet
     draws icons and select arrows with.
-  - `font-src 'self'`: the fonts under `/fonts`.
+  - `font-src 'self'`: the fonts under `/qory_ui/fonts`.
   - `connect-src 'self' ws(s)://<host>`: LiveView's socket and its long-poll fallback, and
     the console's requests. CSP Level 3 counts a `ws:` or `wss:` address of the page's
     host and port as `'self'`; the socket's origin from the endpoint's URL

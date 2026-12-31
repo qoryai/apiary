@@ -1,0 +1,653 @@
+defmodule QoryUI.Frame do
+  @moduledoc """
+  The frame of a signed-in page: the top bar with the breadcrumb, the switchers that open
+  from it, the account menu and the product's menu.
+
+  The application gives data: which places the reader may see, their order, their names and
+  their links. The package draws them, and knows no scope, route or right. A menu shows
+  where the application gives one.
+
+      <QoryUI.Frame.skip_link />
+      <QoryUI.Frame.top_bar crumbs={[
+        %{label: "Acme", avatar: true, navigate: "/acme", menu: "organisation-menu", phone: :keep},
+        %{label: "Members"}
+      ]}>
+        <:start>…</:start>
+        <:menu>
+          <QoryUI.Frame.switcher
+            id="organisation-menu"
+            items={[
+              %{key: "acme", name: "Acme", href: "/acme", current: true},
+              %{key: "example", name: "Example", href: "/example"}
+            ]}
+            links={[
+              %{key: "organisations", label: "Your organisations", icon: "hero-building-office-2", href: "/organisations"}
+            ]}
+          />
+        </:menu>
+        <:account>
+          <QoryUI.Frame.account_menu email="dana@example.com" log_out="/log-out" links={[]} />
+        </:account>
+      </QoryUI.Frame.top_bar>
+
+  The menus need the hooks `Menu` and `Switcher` (`priv/js/hooks.js`).
+  """
+  use Phoenix.Component
+  use Gettext, backend: QoryUI.Gettext
+
+  import QoryUI.Core
+
+  alias Phoenix.LiveView.JS
+
+  @doc """
+  The page's first link, shown on focus: it leads past the bar to the main column
+  (`QoryUI.Page.content/1`).
+  """
+  def skip_link(assigns) do
+    ~H"""
+    <a
+      id="skip-to-content"
+      href="#main"
+      phx-mounted={JS.ignore_attributes(["inert"])}
+      class="btn btn-sm sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70]"
+    >
+      {gettext("Skip to content")}
+    </a>
+    """
+  end
+
+  @doc """
+  The top bar: 48 px, across the window. Its left says where the page is, its right what the
+  person may do from anywhere.
+
+  `crumbs` are the breadcrumb's segments, in order, the last one the page. Each is a map:
+
+    * `label`: its words, a string or what `render_slot/1` returns. Required;
+    * `navigate` or `patch`: where it leads. A segment with neither is plain text, and the
+      last of them is marked as the page;
+    * `id`: the id of the link or the text;
+    * `title`: the whole of a name that may be cut, shown on hover;
+    * `place`: `true` for a place, such as an organisation or a workspace: its name is the
+      title of the whole segment;
+    * `avatar`: `true` for an organisation, which is a place with the first letter of its
+      name before it;
+    * `menu`: the id of the `switcher/1` that its chevron opens, and `menu_label`, the
+      chevron's name, by default "Switch organisation, current: " and the label;
+    * `phone`: below 768 px the bar shows the last segment alone. `:keep` keeps this one too,
+      with its chevron: give it to the segment whose menu a phone reaches nowhere else. An
+      organisation before the page is then its first letter and the chevron.
+      `:back` keeps a link that stands just before the last, as the way back to the page's
+      parent.
+
+  Without `crumbs` the bar has no breadcrumb, for a page without a person.
+  """
+  attr :crumbs, :list, default: nil
+
+  attr :page_base, :string,
+    default: nil,
+    doc:
+      "the path the page is under, such as `/acme/production`: the switchers' links then carry the rest of the page's path as `?page=`, in place of any query. Without it a link stays as it is given"
+
+  slot :start, doc: "before the breadcrumb: a drawer's button, or `brand_menu/1`"
+  slot :menu, doc: "each `switcher/1` that a segment's chevron opens"
+  slot :actions, doc: "at the right end, before the account menu"
+  slot :account, doc: "`account_menu/1`"
+
+  def top_bar(assigns) do
+    ~H"""
+    <header
+      id="top-bar"
+      aria-label={gettext("Top bar")}
+      class="q-topbar"
+      phx-mounted={JS.ignore_attributes(["inert"])}
+    >
+      {render_slot(@start)}
+      <.breadcrumb :if={@crumbs} crumbs={@crumbs} page_base={@page_base} menu={@menu} />
+
+      <div class="flex-1"></div>
+
+      <div class="flex flex-none items-center gap-1.5 md:gap-2">
+        {render_slot(@actions)}
+        {render_slot(@account)}
+      </div>
+    </header>
+    """
+  end
+
+  attr :crumbs, :list, required: true
+  attr :page_base, :string, required: true
+  attr :menu, :list, required: true
+
+  defp breadcrumb(assigns) do
+    menus? = Enum.any?(assigns.crumbs, & &1[:menu])
+
+    # The block that the Switcher hook drives, or, with no menu, the organisation's.
+    block =
+      cond do
+        menus? -> "breadcrumb-menus"
+        List.first(assigns.crumbs)[:avatar] -> "organisation-block"
+        true -> nil
+      end
+
+    assigns = assign(assigns, menus?: menus?, block: block)
+
+    ~H"""
+    <nav id="breadcrumb" aria-label={gettext("Where you are")} class="q-trail-nav">
+      <div
+        :if={@block}
+        id={@block}
+        class="contents"
+        phx-hook={@menus? && "Switcher"}
+        data-page-base={@menus? && @page_base}
+      >
+        <.trail crumbs={@crumbs} />
+        {render_slot(@menu)}
+      </div>
+      <.trail :if={!@block && @crumbs != []} crumbs={@crumbs} />
+    </nav>
+    """
+  end
+
+  attr :crumbs, :list, required: true
+
+  defp trail(assigns) do
+    assigns = assign(assigns, :segments, segments(assigns.crumbs))
+
+    ~H"""
+    <ol class="q-trail">
+      <li
+        :for={{crumb, at} <- @segments}
+        class={[
+          "q-trail-item",
+          at.lead && "q-trail-lead",
+          at.up && "q-trail-up",
+          at.tile && "q-trail-tile"
+        ]}
+      >
+        <span
+          :if={!at.first}
+          class={["q-trail-sep", !at.after_kept && "max-md:hidden"]}
+          aria-hidden="true"
+          phx-no-format
+        >/</span>
+        <.link
+          :if={at.link}
+          id={crumb[:id]}
+          navigate={crumb[:navigate]}
+          patch={crumb[:patch]}
+          class="q-trail-link"
+          title={at.place && crumb.label}
+        >
+          <.avatar :if={crumb[:avatar]} name={crumb.label} kind="organisation" size="xs" />
+          <.icon :if={at.up} name="hero-chevron-left-micro" class="q-trail-back" /><span
+            class="truncate"
+            title={crumb[:title]}
+          >{crumb.label}</span>
+        </.link>
+        <span
+          :if={!at.link}
+          id={crumb[:id]}
+          class="q-trail-link q-trail-page"
+          aria-current={at.last && "page"}
+        >
+          <span class="truncate" title={crumb[:title]}>{crumb.label}</span>
+        </span>
+        <button
+          :if={crumb[:menu]}
+          id={"#{crumb.menu}-button"}
+          type="button"
+          class="q-trail-chev"
+          data-switcher-open
+          aria-expanded="false"
+          aria-controls={crumb.menu}
+          aria-label={
+            crumb[:menu_label] || gettext("Switch organisation, current: %{name}", name: crumb.label)
+          }
+          phx-mounted={JS.ignore_attributes(["aria-expanded"])}
+        >
+          <.icon name="hero-chevron-up-down-micro" class="size-4" />
+        </button>
+      </li>
+    </ol>
+    """
+  end
+
+  # Each segment with what its place in the breadcrumb makes of it. A phone's bar hides those
+  # that lead to the page (`q-trail-lead`) and shows the page's parent again (`q-trail-up`). Of
+  # a kept organisation before the page it shows the tile (`q-trail-tile`).
+  defp segments(crumbs) do
+    last = length(crumbs) - 1
+    kept = Enum.find_index(crumbs, &(&1[:phone] == :keep))
+
+    for {crumb, i} <- Enum.with_index(crumbs) do
+      link = is_binary(crumb[:navigate]) or is_binary(crumb[:patch])
+
+      {crumb,
+       %{
+         first: i == 0,
+         last: i == last,
+         link: link,
+         place: crumb[:place] || crumb[:avatar],
+         lead: i < last and crumb[:phone] != :keep,
+         up: i == last - 1 and link and crumb[:phone] == :back,
+         tile: i < last and crumb[:avatar] == true and crumb[:phone] == :keep,
+         after_kept: kept != nil and kept < i
+       }}
+    end
+  end
+
+  @doc """
+  A menu to go from one place to another: a search, the places, and links at its foot. It
+  opens from the chevron of the breadcrumb's segment whose `menu` is this `id`.
+
+  `items` are the places, in their order, only those the reader may see:
+
+    * `key`: unique in the menu, such as the slug;
+    * `name` and `href`. The link loads the page afresh;
+    * `current`: `true` for the place the page is in;
+    * `words`: what the search reads, by default the name;
+    * `id`: the link's id, by default the menu's id, `-switch-` and the key;
+    * `children`: the places inside this one, such as an organisation's workspaces, each a
+      map with the same keys; `[]` where it has none.
+
+  With `children` the menu has two panels: the items, and beside them the children of the
+  one pointed at. Without, it has one, under its segment of the breadcrumb.
+
+  `links` are `%{key:, label:, icon:}` with `href` or `navigate`, each with the id of the
+  menu and its key.
+
+  `words` replaces any of the menu's texts, which are those of a menu of organisations:
+
+    * `label`, the menu's name; `search` and `placeholder` of the search; `heading` of the
+      items;
+    * `none`, `one` and `other`, what a search left, `%{count}` the number in `other`.
+
+  A menu with `children` gives these too, `%{name}` the name of the item in the first two:
+  `show`, the name of the button that shows the children; `children`, their heading; `back`,
+  a phone's way back to the items; `empty`, for an item with no children.
+  """
+  attr :id, :string, required: true
+  attr :items, :list, required: true
+  attr :links, :list, default: []
+  attr :words, :map, default: %{}
+
+  def switcher(assigns) do
+    assigns =
+      assign(assigns,
+        two: Enum.any?(assigns.items, &is_list(&1[:children])),
+        words: Map.merge(organisation_words(), assigns.words)
+      )
+
+    ~H"""
+    <div
+      id={@id}
+      class={["q-switcher", if(@two, do: "q-switcher-two", else: "q-switcher-one")]}
+      role="group"
+      aria-label={@words.label}
+      hidden
+      phx-mounted={JS.ignore_attributes(["hidden", if(@two, do: "data-view", else: "style")])}
+    >
+      <div class="q-switcher-search">
+        <.icon name="hero-magnifying-glass" class="size-4 flex-none text-faint" />
+        <input
+          id={"#{@id}-search"}
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          aria-label={@words.search}
+          aria-controls={"#{@id}-places"}
+          placeholder={@words.placeholder}
+        />
+      </div>
+      <div :if={@two} class="q-switcher-cols">
+        <div id={"#{@id}-places"} class="q-switcher-list q-switcher-main" data-panel>
+          <section class="q-switcher-group" data-group>
+            <h3 id={"#{@id}-group"} class="q-switcher-heading">{@words.heading}</h3>
+            <ul aria-labelledby={"#{@id}-group"}>
+              <li
+                :for={item <- @items}
+                class="q-switcher-org"
+                data-org={item.key}
+                data-search={search_text(item)}
+              >
+                <.link
+                  id={item_id(@id, item)}
+                  href={item.href}
+                  class="q-switcher-place"
+                  aria-current={item[:current] && "true"}
+                  data-switch
+                >
+                  <.avatar name={item.name} kind="organisation" size="xs" />
+                  <.place_name item={item} />
+                </.link>
+                <button
+                  type="button"
+                  class="q-switcher-more"
+                  aria-label={named(@words.show, item)}
+                  aria-controls={"#{@id}-workspaces"}
+                  aria-expanded={to_string(item[:current] == true)}
+                  phx-mounted={JS.ignore_attributes(["aria-expanded"])}
+                  data-show
+                >
+                  <.icon name="hero-chevron-right-micro" class="size-4" />
+                </button>
+              </li>
+            </ul>
+          </section>
+          <.search_result id={@id} words={@words} />
+        </div>
+        <div id={"#{@id}-workspaces"} class="q-switcher-list q-switcher-side" data-panel>
+          <%!-- A phone shows one panel at a time: this one leads back to the other. --%>
+          <button type="button" class="q-switcher-place q-switcher-back" data-back>
+            <.icon name="hero-chevron-left-micro" class="size-4 text-faint" />
+            {@words.back}
+          </button>
+          <section
+            :for={item <- @items}
+            id={"#{@id}-of-#{item.key}"}
+            data-workspaces={item.key}
+            hidden={!item[:current]}
+            phx-mounted={JS.ignore_attributes(["hidden"])}
+          >
+            <h3 id={"#{@id}-heading-#{item.key}"} class="q-switcher-heading">
+              {named(@words.children, item)}
+            </h3>
+            <ul aria-labelledby={"#{@id}-heading-#{item.key}"}>
+              <li :for={child <- item[:children] || []}>
+                <.place id={@id} item={child} />
+              </li>
+              <li :if={item[:children] in [nil, []]}>
+                <span class="q-switcher-place q-switcher-none">{@words.empty}</span>
+              </li>
+            </ul>
+          </section>
+        </div>
+      </div>
+      <div :if={!@two} id={"#{@id}-places"} class="q-switcher-list" data-panel>
+        <h3 id={"#{@id}-heading"} class="q-switcher-heading">{@words.heading}</h3>
+        <ul aria-labelledby={"#{@id}-heading"}>
+          <li :for={item <- @items}><.place id={@id} item={item} /></li>
+        </ul>
+        <.search_result id={@id} words={@words} />
+      </div>
+      <div :if={@links != []} class="q-switcher-foot">
+        <.link
+          :for={link <- @links}
+          id={"#{@id}-#{link.key}"}
+          href={link[:href]}
+          navigate={link[:navigate]}
+          class="q-switcher-place"
+        >
+          <.icon name={link.icon} class="size-4 text-faint" />
+          {link.label}
+        </.link>
+      </div>
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :item, :map, required: true
+
+  defp place(assigns) do
+    ~H"""
+    <.link
+      id={item_id(@id, @item)}
+      href={@item.href}
+      class="q-switcher-place"
+      aria-current={@item[:current] && "true"}
+      data-switch
+      data-search={search_text(@item)}
+    >
+      <.place_name item={@item} />
+    </.link>
+    """
+  end
+
+  attr :item, :map, required: true
+
+  defp place_name(assigns) do
+    ~H"""
+    <span class="truncate" title={@item.name}>{@item.name}</span>
+    <.icon
+      :if={@item[:current]}
+      name="hero-check-micro"
+      class="ml-auto size-4 flex-none text-accent"
+    />
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :words, :map, required: true
+
+  # What the search left, said by the Switcher hook in these words.
+  defp search_result(assigns) do
+    ~H"""
+    <p id={"#{@id}-empty"} class="q-switcher-empty" hidden>{@words.none}</p>
+    <p
+      id={"#{@id}-status"}
+      role="status"
+      class="sr-only"
+      data-none={@words.none}
+      data-one={@words.one}
+      data-other={@words.other}
+    >
+    </p>
+    """
+  end
+
+  defp organisation_words do
+    %{
+      label: gettext("Switch organisation"),
+      search: gettext("Find an organisation"),
+      placeholder: gettext("Find an organisation…"),
+      heading: gettext("Your organisations"),
+      none: gettext("No organisation matches."),
+      one: gettext("1 organisation matches."),
+      other: gettext("%{count} organisations match.", count: "%{count}")
+    }
+  end
+
+  defp item_id(id, item), do: item[:id] || "#{id}-switch-#{item.key}"
+
+  defp named(words, item), do: String.replace(words, "%{name}", item.name)
+
+  defp search_text(item) do
+    (item[:words] || [item.name])
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
+    |> String.downcase()
+  end
+
+  @doc """
+  The account menu at the right end of the top bar: the person's address, the links
+  of the account, the theme, further links, and Log out.
+
+  `links` and `more_links` are `%{key:, label:, icon:, href:}`; a link's id is `user-menu-`
+  and its key.
+  """
+  attr :email, :string, required: true
+
+  attr :links, :list, default: [], doc: "after the address"
+  attr :more_links, :list, default: [], doc: "after the theme"
+  attr :log_out, :string, required: true, doc: "the path that `DELETE` logs the person out at"
+
+  def account_menu(assigns) do
+    ~H"""
+    <div
+      id="user-menu"
+      class="dropdown dropdown-end"
+      phx-hook="Menu"
+      phx-mounted={JS.ignore_attributes(["class"])}
+    >
+      <button
+        id="user-menu-button"
+        type="button"
+        class="btn btn-ghost btn-keep h-9 min-h-0 min-w-9 rounded-full p-0.5 aria-expanded:bg-base-300"
+        aria-haspopup="menu"
+        aria-expanded="false"
+        aria-label={gettext("Account menu, %{email}", email: @email)}
+        phx-mounted={JS.ignore_attributes(["aria-expanded"])}
+      >
+        <.avatar name={@email} kind="self" size="md" />
+      </button>
+      <ul
+        class="menu menu-sm dropdown-content right-0 top-full mt-1.5 w-64"
+        role="menu"
+        aria-label={gettext("Account")}
+      >
+        <li role="presentation">
+          <div class="grid cursor-default grid-flow-row gap-0 px-2 pb-2 pt-1.5 hover:bg-transparent">
+            <span class="truncate font-medium" title={@email}>{@email}</span>
+            <span id="user-menu-account" class="truncate text-xs/4 text-faint">
+              {gettext("Your personal account")}
+            </span>
+          </div>
+        </li>
+        <li :if={@links != []} class="menu-divider" role="separator"></li>
+        <.account_link :for={link <- @links} link={link} />
+        <li class="menu-divider" role="separator"></li>
+        <li role="none" class="q-theme-row">
+          <div role="group" aria-labelledby="user-menu-theme" class="hover:bg-transparent">
+            <span id="user-menu-theme" class="flex items-center gap-2">
+              <.icon name="hero-swatch" class="size-4" /> {gettext("Theme")}
+            </span>
+            <span class="q-theme-seg">
+              <button
+                :for={
+                  {theme, label} <- [
+                    {"system", gettext("Auto")},
+                    {"light", gettext("Light")},
+                    {"dark", gettext("Dark")}
+                  ]
+                }
+                id={"theme-menu-#{theme}"}
+                type="button"
+                role="menuitemradio"
+                tabindex="-1"
+                phx-click={JS.dispatch("phx:set-theme")}
+                phx-mounted={JS.ignore_attributes(["aria-checked"])}
+                data-phx-theme={theme}
+                aria-checked="false"
+              >
+                {label}
+              </button>
+            </span>
+          </div>
+        </li>
+        <.account_link :for={link <- @more_links} link={link} />
+        <li class="menu-divider" role="separator"></li>
+        <li role="none">
+          <.link
+            href={@log_out}
+            method="delete"
+            role="menuitem"
+            tabindex="-1"
+            id="user-menu-log-out"
+          >
+            <.icon name="hero-arrow-right-start-on-rectangle" class="size-4" /> {gettext("Log out")}
+          </.link>
+        </li>
+      </ul>
+    </div>
+    """
+  end
+
+  attr :link, :map, required: true
+
+  defp account_link(assigns) do
+    ~H"""
+    <li role="none">
+      <.link href={@link.href} role="menuitem" tabindex="-1" id={"user-menu-#{@link.key}"}>
+        <.icon name={@link.icon} class="size-4" /> {@link.label}
+      </.link>
+    </li>
+    """
+  end
+
+  @doc """
+  The product's menu, on the brand: the mark and the product's name (`name`), cut with an
+  ellipsis where it is too long and whole on hover. It opens downward from the bar, or
+  upward from the foot of a column. It holds what is about the product, not about the
+  person.
+
+      <QoryUI.Frame.brand_menu name="Example">
+        <:item id="brand-menu-docs" href="/docs" icon="hero-book-open">Docs</:item>
+        <:item separator />
+        <:item id="brand-menu-source" href="https://example.com" icon="hero-code-bracket-micro" external>
+          Source
+        </:item>
+      </QoryUI.Frame.brand_menu>
+  """
+  attr :name, :string, required: true, doc: "the product's name"
+  attr :direction, :string, default: "down", values: ~w(up down)
+
+  slot :item, doc: "an entry: a link; a rule (`separator`); or, without `href`, plain content" do
+    attr :id, :string, doc: "the link's id, or the plain entry's"
+    attr :href, :string
+    attr :icon, :string
+    attr :external, :boolean, doc: "a link that opens in a new tab, and is marked so"
+    attr :separator, :boolean
+    attr :class, :string, doc: "of the entry's `li`"
+  end
+
+  def brand_menu(assigns) do
+    ~H"""
+    <div
+      id="brand-menu"
+      class={["q-brand dropdown", @direction == "up" && "dropdown-top"]}
+      phx-hook="Menu"
+      phx-mounted={JS.ignore_attributes(["class"])}
+    >
+      <button
+        id="brand-menu-button"
+        type="button"
+        class="q-brand-btn"
+        aria-haspopup="menu"
+        aria-expanded="false"
+        aria-label={gettext("%{product} menu", product: @name)}
+        phx-mounted={JS.ignore_attributes(["aria-expanded"])}
+      >
+        <.logo_mark class="size-[18px]" />
+        <span class="q-brand-name" title={@name}>{@name}</span>
+        <.icon
+          name={if @direction == "up", do: "hero-chevron-up-micro", else: "hero-chevron-down-micro"}
+          class="q-brand-chev size-4"
+        />
+      </button>
+      <ul
+        class={[
+          "menu menu-sm dropdown-content w-56",
+          if(@direction == "up", do: "left-0 bottom-full mb-1.5", else: "left-0 top-full mt-1.5")
+        ]}
+        role="menu"
+        aria-label={@name}
+      >
+        <%= for item <- @item do %>
+          <li :if={item[:separator]} class={["menu-divider", item[:class]]} role="separator"></li>
+          <li :if={item[:href]} role="none" {Map.take(item, [:class])}>
+            <.link
+              href={item.href}
+              target={item[:external] && "_blank"}
+              rel={item[:external] && "noopener"}
+              role="menuitem"
+              tabindex="-1"
+              id={item[:id]}
+            >
+              <.icon :if={item[:icon]} name={item.icon} class="size-4" /> {render_slot(item)}
+              <.icon
+                :if={item[:external]}
+                name="hero-arrow-top-right-on-square-micro"
+                class="ml-auto size-3.5 text-faint"
+              />
+            </.link>
+          </li>
+          <li :if={!item[:separator] && !item[:href]} role="none" {Map.take(item, [:id, :class])}>
+            {render_slot(item)}
+          </li>
+        <% end %>
+      </ul>
+    </div>
+    """
+  end
+end

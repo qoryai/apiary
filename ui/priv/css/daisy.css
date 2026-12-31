@@ -1,0 +1,714 @@
+/* Qory's overrides of daisyUI. daisyUI 5 ships its components in a nested
+   cascade layer inside `utilities`, so rules written here (same layer, no
+   sub-layer) win over it whatever their specificity. Selectors are wrapped in
+   :where() to stay at zero specificity: any Tailwind utility on the element
+   still wins over them. */
+@layer utilities {
+  /* ---- Button ---- */
+  :where(.btn) {
+    --size: 2rem;
+    height: var(--size);
+    gap: 0.375rem;
+    padding-inline: 0.75rem;
+    border: 1px solid var(--q-border-strong);
+    border-radius: var(--radius-field);
+    background-color: var(--color-base-100);
+    background-image: none;
+    color: var(--color-base-content);
+    font-size: 0.8125rem;
+    line-height: 1rem;
+    font-weight: 500;
+    white-space: nowrap;
+    text-shadow: none;
+    box-shadow: var(--q-shadow-xs);
+    outline-color: var(--q-ring);
+    transition-property: color, background-color, border-color, box-shadow;
+    transition-duration: 120ms;
+    transition-timing-function: var(--q-ease-out);
+  }
+  :where(.btn):hover {
+    background-color: var(--color-base-200);
+    border-color: var(--q-border-field);
+  }
+  :where(.btn):active,
+  :where(.btn):active:not(.btn-active) {
+    background-color: var(--color-base-300);
+    translate: none;
+    transform: none;
+  }
+  :where(.btn-sm) {
+    --size: 2rem;
+    font-size: 0.8125rem;
+    padding-inline: 0.75rem;
+  }
+  :where(.btn-md) {
+    --size: 2.5rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    padding-inline: 1rem;
+  }
+  :where(.btn-xs) {
+    --size: 1.5rem;
+    font-size: 0.75rem;
+    padding-inline: 0.5rem;
+    border-radius: var(--radius-selector);
+  }
+  :where(.btn-square) {
+    width: var(--size);
+    padding-inline: 0;
+  }
+
+  :where(.btn-primary) {
+    background-color: var(--color-primary);
+    color: var(--color-primary-content);
+    border-color: color-mix(in oklab, var(--color-primary) 82%, black);
+    box-shadow: var(--q-shadow-xs), var(--q-highlight);
+  }
+  :where(.btn-primary):hover {
+    background-color: color-mix(in oklab, var(--color-primary) 92%, black);
+    border-color: color-mix(in oklab, var(--color-primary) 74%, black);
+  }
+  :where(.btn-primary):active,
+  :where(.btn-primary):active:not(.btn-active) {
+    background-color: color-mix(in oklab, var(--color-primary) 86%, black);
+  }
+
+  :where(.btn-error) {
+    background-color: var(--color-error);
+    color: var(--color-error-content);
+    border-color: color-mix(in oklab, var(--color-error) 85%, black);
+    box-shadow: var(--q-shadow-xs), var(--q-highlight);
+  }
+  :where(.btn-error):hover {
+    background-color: color-mix(in oklab, var(--color-error) 90%, black);
+    border-color: color-mix(in oklab, var(--color-error) 75%, black);
+  }
+  :where(.btn-error):active,
+  :where(.btn-error):active:not(.btn-active) {
+    background-color: color-mix(in oklab, var(--color-error) 84%, black);
+  }
+
+  :where(.btn-ghost) {
+    background-color: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    color: var(--q-muted);
+  }
+  :where(.btn-ghost):hover,
+  :where(.btn-ghost):active,
+  :where(.btn-ghost):active:not(.btn-active) {
+    background-color: var(--color-base-300);
+    border-color: transparent;
+    color: var(--color-base-content);
+  }
+  :where(.btn-ghost.btn-danger) {
+    color: var(--color-error);
+  }
+  :where(.btn-ghost.btn-danger):hover,
+  :where(.btn-ghost.btn-danger):active:not(.btn-active) {
+    background-color: var(--q-error-soft);
+    color: var(--q-error-soft-content);
+  }
+
+  :where(.btn):disabled,
+  :where(.btn)[disabled],
+  :where(.btn.btn-disabled) {
+    opacity: 0.5;
+    cursor: not-allowed;
+    box-shadow: none;
+    pointer-events: none;
+  }
+  /* daisyUI greys a disabled button out; Qory keeps the variant and fades it. */
+  :where(.btn-primary):disabled {
+    background-color: var(--color-primary);
+    color: var(--color-primary-content);
+    border-color: color-mix(in oklab, var(--color-primary) 82%, black);
+  }
+  :where(.btn:not(.btn-primary, .btn-error, .btn-ghost)):disabled {
+    background-color: var(--color-base-100);
+    color: var(--color-base-content);
+    border-color: var(--q-border-strong);
+  }
+
+  /* Loading: the label and its gerund share one grid cell, so the button
+     keeps its width while the spinner and "Creating" replace the label.
+     `is-busy` is set by page.js on submit; LiveView sets phx-click-loading. */
+  .btn[data-busy] {
+    display: inline-grid;
+    grid-template-columns: auto;
+  }
+  .btn[data-busy] > :where(.btn-label, .btn-busy) {
+    grid-area: 1 / 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+  }
+  .btn[data-busy] > .btn-busy {
+    visibility: hidden;
+  }
+  .btn[data-busy]:where(.is-busy, .phx-click-loading) {
+    pointer-events: none;
+  }
+  .btn[data-busy]:where(.is-busy, .phx-click-loading) > .btn-label {
+    visibility: hidden;
+  }
+  .btn[data-busy]:where(.is-busy, .phx-click-loading) > .btn-busy {
+    visibility: visible;
+  }
+  :where(.btn-busy) > :where(.loading) {
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+
+  /* ---- Fields ---- */
+  :where(.fieldset) {
+    display: grid;
+    gap: 0.375rem;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    font-size: inherit;
+  }
+
+  :where(.input, .select, .textarea) {
+    --size: 2rem;
+    width: 100%;
+    min-width: 0;
+    height: var(--size);
+    padding-inline: 0.625rem;
+    border: 1px solid var(--q-border-field);
+    border-radius: var(--radius-field);
+    background-color: var(--color-base-100);
+    color: var(--color-base-content);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    box-shadow: var(--q-shadow-xs);
+    outline: none;
+    transition-property: border-color, box-shadow;
+    transition-duration: 120ms;
+    transition-timing-function: var(--q-ease-out);
+  }
+  :where(.textarea) {
+    height: auto;
+    min-height: 6rem;
+    padding-block: 0.375rem;
+  }
+  :where(.input-md, .select-md) {
+    --size: 2.5rem;
+    padding-inline: 0.75rem;
+    font-size: 0.9375rem;
+  }
+  :where(.input)::placeholder {
+    color: var(--q-faint);
+    opacity: 1;
+  }
+  :where(.input, .select, .textarea):hover {
+    border-color: var(--q-muted);
+  }
+  :where(.input, .select, .textarea):focus,
+  :where(.input, .select, .textarea):focus-within {
+    outline: none;
+    border-color: var(--q-ring);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--q-ring) 28%, transparent);
+  }
+  :where(.input-error, .select-error),
+  :where(.input-error, .select-error):hover {
+    border-color: var(--color-error);
+  }
+  :where(.input-error, .select-error):focus {
+    border-color: var(--color-error);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-error) 24%, transparent);
+  }
+  :where(.input, .select, .textarea):disabled,
+  :where(.input, .textarea)[readonly] {
+    background-color: var(--color-base-200);
+    color: var(--q-muted);
+    border-color: var(--q-border-strong);
+    box-shadow: none;
+  }
+  :where(.input, .select, .textarea):disabled {
+    cursor: not-allowed;
+  }
+  :where(.input, .textarea)[readonly]:focus {
+    border-color: var(--q-border-field);
+    box-shadow: none;
+  }
+
+  :where(.select) {
+    appearance: none;
+    padding-inline: 0.625rem 1.875rem;
+    cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23857f7a' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.5 8 10 4.5 13.5 8M6.5 12l3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.5rem center;
+    background-size: 1rem;
+  }
+  :where(.select-xs) {
+    --size: 1.5rem;
+    width: auto;
+    padding-inline: 0.5rem 1.625rem;
+    border-radius: var(--radius-selector);
+    font-size: 0.78125rem;
+    font-weight: 500;
+    background-position: right 0.3125rem center;
+    background-size: 0.875rem;
+  }
+  /* A disabled select has the disabled text field's colours (above); its chevron, an image
+     of a fixed colour, fades too, so the field does not look as if it opens. */
+  :where(.select):disabled {
+    cursor: not-allowed;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23857f7a' stroke-opacity='0.35' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.5 8 10 4.5 13.5 8M6.5 12l3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+  }
+
+  :where(.checkbox) {
+    --size: 1rem;
+    padding: 0.125rem;
+    border-radius: var(--radius-selector);
+    box-shadow: var(--q-shadow-xs);
+    transition-property: background-color, border-color;
+    transition-duration: 120ms;
+  }
+  :where(.checkbox):not(:checked) {
+    border-color: var(--q-border-field);
+    background-color: var(--color-base-100);
+  }
+  :where(.checkbox):checked {
+    border-color: color-mix(in oklab, var(--color-primary) 78%, black);
+  }
+  :where(.checkbox):focus-visible {
+    outline: 2px solid var(--q-ring);
+    outline-offset: 2px;
+  }
+  :where(.checkbox):disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  /* A radio as a checkbox: its ring the field's border (3:1 on the page, where honey is
+     2:1), honey only once it is chosen, the ring then darker, as a checked box's. */
+  :where(.radio):not(:checked) {
+    border-color: var(--q-border-field);
+    background-color: var(--color-base-100);
+  }
+  :where(.radio):checked {
+    border-color: color-mix(in oklab, var(--color-primary) 78%, black);
+  }
+  :where(.radio):focus-visible {
+    outline: 2px solid var(--q-ring);
+    outline-offset: 2px;
+  }
+
+  /* 40 px controls and 16 px text below 768 px, and everywhere on touch. */
+  @media (max-width: 767.98px) {
+    :where(.input, .select):not(.select-xs) {
+      --size: 2.5rem;
+      padding-inline: 0.75rem;
+      font-size: 1rem;
+    }
+    :where(.select):not(.select-xs) {
+      padding-inline-end: 2rem;
+    }
+    :where(.btn):not(.btn-xs, .btn-keep) {
+      --size: 2.5rem;
+      font-size: 0.875rem;
+      padding-inline: 1rem;
+    }
+    :where(.btn-square):not(.btn-xs, .btn-keep) {
+      padding-inline: 0;
+    }
+  }
+  @media (pointer: coarse) {
+    :where(.btn-xs):not(.btn-keep) {
+      min-height: 2.5rem;
+      min-width: 2.5rem;
+    }
+    :where(.select-xs) {
+      --size: 2.5rem;
+      font-size: 1rem;
+    }
+  }
+
+  /* ---- Badge ---- */
+  :where(.badge) {
+    --size: 1.25rem;
+    height: 1.25rem;
+    gap: 0.3125rem;
+    padding-inline: 0.4375rem;
+    border: 1px solid var(--q-border-subtle);
+    border-radius: 9999px;
+    background-color: var(--color-base-200);
+    color: var(--q-muted);
+    font-size: 0.71875rem;
+    line-height: 1rem;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  :where(.badge-dot)::before {
+    content: "";
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 9999px;
+    background-color: currentColor;
+  }
+
+  /* ---- Card ---- */
+  :where(.card) {
+    min-width: 0;
+    border-radius: var(--radius-box);
+  }
+  :where(.card-border) {
+    border: 1px solid var(--q-border-subtle);
+  }
+
+  /* ---- Stats ---- */
+  :where(.stats) {
+    display: grid;
+    grid-auto-flow: row;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    overflow: hidden;
+    border-radius: var(--radius-box);
+  }
+  :where(.stat) {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.125rem;
+    padding: 1rem 1.25rem;
+    margin-left: -1px;
+    margin-top: -1px;
+    border: 0;
+    border-left: 1px solid var(--q-border-subtle);
+    border-top: 1px solid var(--q-border-subtle);
+    transition: background-color 120ms var(--q-ease-out);
+  }
+  :where(.stats) > :where(.stat):not(:last-child) {
+    border-inline-end: 0;
+    border-block-end: 0;
+  }
+  :where(a.stat):hover {
+    background-color: var(--color-base-200);
+  }
+  :where(a.stat):focus-visible {
+    outline-offset: -2px;
+  }
+  :where(.stat-title) {
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 500;
+    letter-spacing: 0.005em;
+    color: var(--q-muted);
+  }
+  :where(.stat-value) {
+    font-size: 1.5rem;
+    line-height: 2rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+  :where(.stat-desc) {
+    font-size: 0.78125rem;
+    line-height: 1.125rem;
+    color: var(--q-faint);
+  }
+
+  /* ---- Table ----
+     The row spec (docs/ui.md, Lists): a body cell is small and muted by default; the
+     row's title, what needs someone and what is tertiary are marked (`q-td-title`,
+     `q-hot`, `q-faint`). */
+  :where(.table) {
+    width: 100%;
+    border-radius: 0;
+    color: var(--q-muted);
+    font-size: 0.78125rem;
+    line-height: 1.125rem;
+  }
+  :where(.table) :where(th, td) {
+    padding: 0.25rem 0.75rem;
+    white-space: nowrap;
+    vertical-align: middle;
+    text-align: left;
+  }
+  :where(.table) :where(tbody td) {
+    height: 2.75rem;
+  }
+  :where(.table) :where(th, td):first-child {
+    padding-left: 1rem;
+  }
+  :where(.table) :where(th, td):last-child {
+    padding-right: 1rem;
+  }
+  :where(.table) :where(td.cell-actions):last-child {
+    padding-left: 0.25rem;
+    padding-right: 0.5rem;
+  }
+  :where(.table) :where(thead) :where(th) {
+    height: 2.25rem;
+    padding-block: 0;
+    background-color: var(--color-base-200);
+    color: var(--q-muted);
+    font-size: 0.78125rem;
+    line-height: 1rem;
+    font-weight: 500;
+  }
+  :where(.table) :where(thead tr, tbody tr:not(:last-child)) {
+    border-bottom: 1px solid var(--q-border-subtle);
+  }
+  :where(.table) :where(tbody tr) {
+    transition: background-color 120ms var(--q-ease-out);
+  }
+  :where(.table) :where(tbody tr):hover {
+    background-color: var(--color-base-200);
+  }
+  :where(.table) :where(tr.row-off td) {
+    color: var(--q-faint);
+  }
+  /* The row's copy button shows on hover and focus; always on touch. */
+  @media (hover: hover) {
+    :where(.table) :where(tbody tr) .row-reveal {
+      opacity: 0;
+      transition: opacity 120ms var(--q-ease-out);
+    }
+    :where(.table) :where(tbody tr):hover .row-reveal,
+    :where(.table) :where(tbody tr) .row-reveal:focus-within,
+    :where(.table) :where(tbody tr) .row-reveal:has([data-copied]) {
+      opacity: 1;
+    }
+  }
+
+  /* ---- Alert ---- */
+  :where(.alert) {
+    display: grid;
+    grid-template-columns: 1rem 1fr;
+    grid-auto-flow: row;
+    justify-items: start;
+    align-items: start;
+    gap: 0.625rem;
+    padding: 0.625rem 0.75rem;
+    border: 0;
+    border-radius: var(--radius-field);
+    box-shadow: none;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    text-align: left;
+  }
+
+  /* ---- Tooltip ----
+     A hidden tooltip takes no box (`display: none`), so the absolutely placed text of a
+     right-hand term never widens the page on a phone; it is laid out only while shown,
+     wraps at 36ch or the window, and Escape hides it until the pointer or focus leaves
+     (`data-tip-hidden`, set by page.js). */
+  :where(.tooltip) {
+    --tt-off: calc(100% + 0.375rem);
+    --tt-bg: var(--color-neutral);
+  }
+  :where(.tooltip)[data-tip]::before {
+    display: none;
+    padding: 0.25rem 0.5rem;
+    border-radius: var(--radius-field);
+    background-color: var(--color-neutral);
+    color: var(--color-neutral-content);
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 500;
+    letter-spacing: 0;
+    white-space: normal;
+    width: max-content;
+    max-width: min(36ch, calc(100vw - 2rem));
+    box-shadow: var(--q-shadow-pop);
+    z-index: 30;
+    transition: opacity 120ms var(--q-ease-out), transform 120ms var(--q-ease-out),
+      display 120ms allow-discrete;
+    transition-delay: 0ms;
+  }
+  :where(.tooltip)::after {
+    display: none;
+  }
+  :where(.tooltip:is(:hover, :focus-visible, :has(:focus-visible), .tooltip-open))[data-tip]::before {
+    display: block;
+  }
+  @starting-style {
+    :where(.tooltip:is(:hover, :focus-visible, :has(:focus-visible), .tooltip-open))[data-tip]::before {
+      opacity: 0;
+    }
+  }
+  :where(.tooltip):hover::before {
+    transition-delay: 300ms;
+  }
+  :where(.tooltip):focus-visible::before,
+  :where(.tooltip):has(:focus-visible)::before {
+    opacity: 1;
+    transition-delay: 0ms;
+  }
+  /* A tip inside a link or a row that opens has no tab stop, since a control may not hold
+     another: it opens when that link or row has keyboard focus. A tip there that has a tab
+     stop opens only on that stop. */
+  :where(:is(a, summary):focus-visible .tooltip:not([tabindex]))[data-tip]::before {
+    display: block;
+    opacity: 1;
+    transition-delay: 0ms;
+  }
+  :where(.tooltip)[data-tip][data-tip-hidden]::before {
+    display: none;
+    transition: none;
+  }
+  @media (hover: none) {
+    :where(.tooltip:not(.term))[data-tip]::before {
+      display: none;
+    }
+  }
+
+  /* A hint above a lock at a row's end: moved left, so the table's edge does not cut it. */
+  .q-tip-inset[data-tip]::before {
+    translate: -1.5rem 0;
+  }
+
+  /* ---- Dropdown and menu ---- */
+  :where(.dropdown-content) {
+    z-index: 50;
+    transition-property: opacity, scale, translate, display;
+    transition-duration: 180ms;
+    transition-timing-function: var(--q-ease-out);
+    animation: q-menu-in 180ms var(--q-ease-out);
+  }
+  /* A menu hangs from its trigger: it arrives from 4 px above. One that opens
+     upwards arrives from 4 px below. The reduced-motion block zeroes both. */
+  @keyframes q-menu-in {
+    from {
+      opacity: 0;
+      translate: 0 -4px;
+    }
+  }
+  :where(.dropdown-top) > :where(.dropdown-content) {
+    animation-name: q-menu-in-up;
+  }
+  /* A closed dropdown is not there. daisyUI hides it with `display`, and the `.menu`
+     rule below, in this layer, would win over that and leave a transparent menu hanging
+     over whatever is under it (a row's closed menu took the click meant for the row
+     below). So the closed condition is said again here, as daisyUI has it. */
+  :where(.dropdown):not(.dropdown-open, :focus-within) > :where(.dropdown-content) {
+    display: none;
+  }
+  /* A menu the Menu hook drives opens by the hook alone, never by focus: Tab passes
+     over a closed menu's trigger and on to the next control. */
+  :where(.dropdown[phx-hook="Menu"]):not(.dropdown-open) > :where(.dropdown-content) {
+    display: none;
+  }
+  @keyframes q-menu-in-up {
+    from {
+      opacity: 0;
+      translate: 0 4px;
+    }
+  }
+  :where(.menu) {
+    display: flex;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    min-width: 13.75rem;
+    padding: 0.25rem;
+    gap: 1px;
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-100);
+    box-shadow: var(--q-shadow-pop);
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+  }
+  :where(.menu) :where(li) {
+    display: block;
+  }
+  :where(.menu) :where(li) > :where(a, button) {
+    display: flex;
+    width: 100%;
+    height: 1.875rem;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0 0.5rem;
+    border-radius: var(--radius-field);
+    background-color: transparent;
+    color: var(--color-base-content);
+    font-size: 0.8125rem;
+    text-align: left;
+    cursor: pointer;
+    box-shadow: none;
+    outline-offset: -2px;
+    transition: background-color 120ms var(--q-ease-out);
+  }
+  :where(.menu) :where(li) > :where(a, button):hover,
+  :where(.menu) :where(li) > :where(a, button):focus-visible,
+  :where(.menu) :where(li) > :where(a, button):active {
+    background-color: var(--color-base-200);
+    color: var(--color-base-content);
+    box-shadow: none;
+  }
+  :where(.menu) :where(li) > :where(a, button) > :where([class*="hero-"]) {
+    color: var(--q-faint);
+  }
+  :where(.menu) :where(li.menu-danger) > :where(a, button),
+  :where(.menu) :where(li.menu-danger) > :where(a, button) > :where([class*="hero-"]) {
+    color: var(--color-error);
+  }
+  :where(.menu) :where(li.menu-title) {
+    padding: 0.375rem 0.5rem 0.125rem;
+    color: var(--q-faint);
+    font-size: 0.71875rem;
+    line-height: 1rem;
+    font-weight: 500;
+  }
+  :where(.menu) :where(li.menu-divider) {
+    height: 0;
+    margin: 3px -0.25rem;
+    border-top: 1px solid var(--q-border-subtle);
+  }
+  @media (max-width: 767.98px) {
+    :where(.menu) :where(li) > :where(a, button) {
+      height: 2.5rem;
+      font-size: 0.875rem;
+    }
+  }
+
+  /* ---- Toast ---- */
+  :where(.toast) {
+    gap: 0.5rem;
+    white-space: normal;
+    min-width: 0;
+  }
+  :where(.toast) > * {
+    animation: q-toast-in 180ms var(--q-ease-out);
+  }
+  @keyframes q-toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+
+  /* ---- Drawer ---- */
+  :where(.drawer-side) > :where(.drawer-overlay) {
+    background-color: var(--q-overlay);
+    transition: opacity 160ms var(--q-ease-in);
+  }
+  :where(.drawer-side) > :where(*:not(.drawer-overlay)) {
+    transition: translate 160ms var(--q-ease-in);
+    will-change: auto;
+  }
+  :where(.drawer-toggle):checked ~ :where(.drawer-side) > :where(*:not(.drawer-overlay)) {
+    transition: translate 240ms var(--q-ease-out);
+  }
+  :where(.drawer-toggle):checked ~ :where(.drawer-side) > :where(.drawer-overlay) {
+    background-color: var(--q-overlay);
+    transition: opacity 240ms var(--q-ease-out);
+  }
+
+  /* ---- Avatar ---- */
+  :where(.avatar) > :where(div) {
+    display: grid;
+    place-items: center;
+    font-weight: 600;
+    text-transform: uppercase;
+    line-height: 1;
+  }
+
+  /* ---- Skeleton ---- */
+  :where(.skeleton) {
+    border-radius: var(--radius-selector);
+  }
+}

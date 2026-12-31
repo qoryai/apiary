@@ -184,7 +184,8 @@ The web side is under `lib/apiary_web/`:
   says the person reaches none yet.
 - `controllers/`: health, the home page, the guides, a run's log, an invitation's link,
   and the session controllers.
-- `components/`: `core_components.ex` and the layouts. A page composes these; it does not
+- `components/`: `core_components.ex` and the layouts, beside the components of the shared
+  look, the package in `ui/`. A page composes these; it does not
   write a button itself. `extension.ex` is the named places of the core's pages where an
   edition renders what it adds, and `settings_components.ex` the tabs of the
   organisation's settings, the core's and the edition's.

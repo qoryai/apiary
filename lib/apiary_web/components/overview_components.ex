@@ -17,7 +17,9 @@ defmodule ApiaryWeb.OverviewComponents do
   import ApiaryWeb.BacklogComponents, only: [compact_time: 1]
 
   import ApiaryWeb.CoreComponents,
-    only: [badge: 1, button: 1, code_block: 1, external_link: 1, icon: 1, listening: 1, steps: 1]
+    only: [badge: 1, code_block: 1, external_link: 1, listening: 1, steps: 1]
+
+  import QoryUI.Core, only: [button: 1, icon: 1]
 
   import ApiaryWeb.ExternalText, only: [external_text: 1]
   import ApiaryWeb.RichText

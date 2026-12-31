@@ -4,9 +4,9 @@ const path = require("path")
 
 module.exports = plugin(function({matchComponents, theme}) {
   // The `heroicons` dependency's icons: in a deps directory on NODE_PATH, which the
-  // tailwind profile sets to the building project's, or else this checkout's own.
+  // tailwind profile sets to the building project's, or else the one of this repository.
   let depsDirs = (process.env.NODE_PATH || "").split(path.delimiter).filter(Boolean)
-  let iconsDir = [...depsDirs, path.join(__dirname, "../../deps")]
+  let iconsDir = [...depsDirs, path.join(__dirname, "../../../deps")]
     .map(dir => path.join(dir, "heroicons/optimized"))
     .find(dir => fs.existsSync(dir))
   let values = {}

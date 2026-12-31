@@ -1,11 +1,11 @@
-// Where a floating menu's list goes (assets/js/hooks/menu.js, `spot`): under its trigger,
+// Where a floating menu's list goes (priv/js/hooks/menu.js, `spot`): under its trigger,
 // right edges aligned, and never nearer than 8px to the viewport's left edge.
-// `node --test 'assets/js/test/*.test.mjs'` (no npm).
+// `node --test 'test/js/*.test.mjs'` (no npm).
 
 import {test} from "node:test"
 import assert from "node:assert/strict"
 
-import {spot} from "../hooks/menu.js"
+import {spot} from "../../priv/js/hooks/menu.js"
 
 const VIEWPORT = {width: 1280, height: 800}
 

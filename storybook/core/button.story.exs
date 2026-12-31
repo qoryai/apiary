@@ -2,8 +2,8 @@ defmodule ApiaryWeb.Storybook.Core.Button do
   @moduledoc false
   use PhoenixStorybook.Story, :component
 
-  def function, do: &ApiaryWeb.CoreComponents.button/1
-  def imports, do: [{ApiaryWeb.CoreComponents, icon: 1}]
+  def function, do: &QoryUI.Core.button/1
+  def imports, do: [{QoryUI.Core, icon: 1}]
   def container, do: {:div, class: "flex w-full flex-wrap items-center gap-3 p-3"}
 
   def variations do

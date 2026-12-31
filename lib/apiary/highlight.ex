@@ -1,14 +1,14 @@
 defmodule Apiary.Highlight do
   # Highlight is Qory Apiary's highlight colour, `--q-ring` of the console's stylesheet,
-  # read from `assets/css/app.css` when this module compiles, so the colour is written in
+  # read from `ui/priv/css/theme.css` when this module compiles, so the colour is written in
   # one place: `light/0` is its light theme's value (`[data-theme="qory"]`) and `dark/0`
   # its dark theme's (`[data-theme="qory-dark"]`). A run's explore inputs carry the light
   # value as `highlight` (`Apiary.Dispatches.Inputs`), and a mockup's frame draws its
   # clickable areas in both (`ApiaryWeb.ArtifactMockupController`). The release's build
-  # copies the stylesheet before it compiles (`Dockerfile`).
+  # copies `ui/` before it compiles (`Dockerfile`).
   @moduledoc false
 
-  @css Path.expand("../../assets/css/app.css", __DIR__)
+  @css Path.expand("../../ui/priv/css/theme.css", __DIR__)
   @external_resource @css
 
   [light, dark] =

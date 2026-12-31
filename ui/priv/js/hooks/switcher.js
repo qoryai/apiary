@@ -1,5 +1,7 @@
-// The breadcrumb's two menus (ApiaryWeb.Layouts), each a panel opened by its chevron: the
-// organisation menu beside the organisation, the workspace menu beside the workspace.
+// The breadcrumb's menus (`QoryUI.Frame.switcher/1`), each a panel opened by its chevron.
+// The words here are those of an application whose organisations have workspaces: the menu
+// with two panels is its organisation menu, the one with a single panel its workspace menu.
+// An application with organisations alone has a menu with a single panel, of organisations.
 //
 // The organisation menu has two panels under its search: the organisations on the left,
 // and on the right the workspaces of the one pointed at. On opening, the organisation
@@ -23,10 +25,10 @@
 // bar, and Escape closes it and gives the focus to the control its chevron names
 // (`data-switcher-back`, the bar's menu button), the chevron being gone with the drawer.
 //
-// On a workspace's page every link of the menus carries the page, the path after its
-// /:org/:workspace (`data-page-base`), as `?page=`, written when the menu opens and again
-// as a link is followed, so the destination keeps it (ApiaryWeb.SwitchController). Every
-// word is in the markup.
+// Where the page has a base (`data-page-base`, such as /:org/:workspace), every link of the
+// menus carries the page, the path after the base, as `?page=`, written when the menu opens
+// and again as a link is followed, so the destination can keep it. Without a base a link
+// stays as the application gave it. Every word is in the markup.
 
 // The places opened last, which an earlier switcher kept, are not a preference any more.
 const OLD_KEY = "qory:recent-places"
@@ -59,11 +61,11 @@ export const statusWords = (q, count, {none, one, other}) => {
   return (words || "").replace("%{count}", String(count))
 }
 
-// A link's `href` with the reader's page: `?page=` and the path after `base` (the page's
-// own /:org/:workspace), where the page is under it; else the link alone.
+// A link's `href` with the reader's page: `?page=` and the path after `base`, where the page
+// is under it, else the link alone; without a `base` the `href` as it is, query included.
 export const withPage = (href, pathname, base) => {
+  if (!base) return href
   const link = href.split("?")[0]
-  if (!base) return link
   const page = pathname.startsWith(base) ? pathname.slice(base.length) : null
   if (page === null || (page !== "" && !page.startsWith("/"))) return link
   return `${link}?page=${encodeURIComponent(page)}`
@@ -254,7 +256,7 @@ export const Switcher = {
   },
 
   workspacesOf(row) {
-    return document.getElementById(`organisation-menu-of-${row.dataset.org}`)
+    return document.getElementById(`${this.menu.id}-of-${row.dataset.org}`)
   },
 
   writePage(link) {
