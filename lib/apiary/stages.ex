@@ -7778,12 +7778,12 @@ defmodule Apiary.Stages do
 
   # Whether the run, claimed or in the queue, starts without an act of a person: no red
   # base or conflict holds it, it waits for no variables, no member has its work item in
-  # their program, neither the pools nor the model keys need a person
-  # (`Apiary.Runs.Waiting.needs_person?/1`), and a machine that can take it is heard from
-  # (`Apiary.WorkItems.Standing.run_holds/3`).
+  # their program, no model key needs a person before the end of its time limit
+  # (`Apiary.Runs.Waiting.needs_key?/1`), and a pool that is ready, that can take it and that
+  # is heard from serves it (`Apiary.WorkItems.Standing.run_holds/3`).
   defp goes_on?(%DispatchRun{state: :waiting} = run, work_item) do
     is_nil(run.waits_for_variables) and not WorkItem.with_member?(work_item) and
-      not queue_held?(run) and not Apiary.Runs.Waiting.needs_person?(run) and
+      not queue_held?(run) and not Apiary.Runs.Waiting.needs_key?(run) and
       Standing.run_holds(Repo.get!(Workspace, run.workspace_id), [run], DateTime.utc_now()) ==
         %{}
   end
