@@ -627,12 +627,20 @@ defmodule ApiaryWeb.Contract.LoginControllerTest do
           do: assert_unauthorized(log_in(unique_user_email(), proof, opts))
 
       assert limited(log_in(ctx.email, proof, opts)) in 1..3
-      assert limited(ask(ctx.email, opts)) in 1..3
+
+      # A request for a code is counted as a log-in link asked for, not as a log-in.
+      assert ask(ctx.email, opts).status == 200
     end
 
     test "of the client hold for requests for a code to many addresses", ctx do
       opts = [remote_ip: ctx.remote_ip]
-      for _n <- 1..20, do: assert(ask(unique_user_email(), opts).status == 200)
+      client = ctx.remote_ip |> :inet.ntoa() |> List.to_string()
+
+      # Ten of the log-in page's, and ten from the terminal, each counted once.
+      for _n <- 1..10,
+          do: assert(AttemptLimits.link_request(unique_user_email(), client) == :ok)
+
+      for _n <- 1..10, do: assert(ask(unique_user_email(), opts).status == 200)
       await_tasks()
 
       report_lookups()

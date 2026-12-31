@@ -144,16 +144,48 @@ defmodule ApiaryWeb.AttemptLimitsTest do
 
     test "a log-in link: the bucket is not dropped, full, while it refills" do
       email = unique_user_email()
-      for _ <- 1..3, do: assert(AttemptLimits.link_request(email, @client) == :ok)
+      client = "198.51.100.51"
+      for _ <- 1..3, do: assert(AttemptLimits.link_request(email, client) == :ok)
 
       # Ten minutes and a second idle, then the table's sweep: two of the three are back.
-      rewind(address_key(:link_address, email, @client), 601_000)
+      rewind(address_key(:link_address, email, client), 601_000)
       send(@table, :sweep)
       :sys.get_state(@table)
 
-      assert AttemptLimits.link_request(email, @client) == :ok
-      assert AttemptLimits.link_request(email, @client) == :ok
-      assert AttemptLimits.link_request(email, @client) == :limited
+      assert AttemptLimits.link_request(email, client) == :ok
+      assert AttemptLimits.link_request(email, client) == :ok
+      assert AttemptLimits.link_request(email, client) == :limited
+    end
+
+    test "log-in links: 20 per client address, then 1 every 3 seconds; another client is not counted" do
+      client = "198.51.100.52"
+
+      for _ <- 1..20,
+          do: assert(AttemptLimits.link_request(unique_user_email(), client) == :ok)
+
+      assert AttemptLimits.link_request(unique_user_email(), client) == :limited
+      assert AttemptLimits.link_request(unique_user_email(), "198.51.100.53") == :ok
+
+      key = {AttemptLimits, :link_client, client}
+      rewind(key, 2_900)
+      assert AttemptLimits.link_request(unique_user_email(), client) == :limited
+      rewind(key, 100)
+      assert AttemptLimits.link_request(unique_user_email(), client) == :ok
+      assert AttemptLimits.link_request(unique_user_email(), client) == :limited
+    end
+
+    test "a log-in link: a client past its limit spends no address's bucket" do
+      email = unique_user_email()
+      client = "198.51.100.54"
+
+      for _ <- 1..20,
+          do: assert(AttemptLimits.link_request(unique_user_email(), client) == :ok)
+
+      for _ <- 1..5, do: assert(AttemptLimits.link_request(email, client) == :limited)
+
+      # The same network, so the same bucket of the address: all 3 are left.
+      for _ <- 1..3, do: assert(AttemptLimits.link_request(email, "198.51.100.55") == :ok)
+      assert AttemptLimits.link_request(email, "198.51.100.55") == :limited
     end
 
     test "a password log-in: a stranger's network past an address's 5 does not lock out its owner's network" do
@@ -403,8 +435,8 @@ defmodule ApiaryWeb.AttemptLimitsTest do
   end
 
   describe "a log-in link" do
-    defp ask_link(email) do
-      {:ok, lv, _html} = live(build_conn(), ~p"/users/log-in")
+    defp ask_link(email, conn \\ build_conn()) do
+      {:ok, lv, _html} = live(conn, ~p"/users/log-in")
       html = lv |> form("#login_form", user: %{email: email}) |> render_submit()
       {lv, html}
     end
@@ -429,6 +461,29 @@ defmodule ApiaryWeb.AttemptLimitsTest do
       end
 
       assert Repo.aggregate(UserToken, :count) == sent + 3
+    end
+
+    test "past a client's 20, an address with an account and one without get the same answer, and nothing is sent" do
+      client = "198.51.100.56"
+      user = user_fixture()
+
+      for _ <- 1..20,
+          do: assert(AttemptLimits.link_request(unique_user_email(), client) == :ok)
+
+      sent = Repo.aggregate(UserToken, :count)
+
+      for email <- [user.email, unique_user_email()] do
+        {lv, html} = ask_link(email, from(client))
+        assert shows_message?(html)
+        refute html =~ "a log-in link is on its way"
+        assert has_element?(lv, "#login_form")
+      end
+
+      assert Repo.aggregate(UserToken, :count) == sent
+
+      {_lv, html} = ask_link(user.email, from("198.51.100.57"))
+      assert html =~ "a log-in link is on its way"
+      assert Repo.aggregate(UserToken, :count) == sent + 1
     end
 
     test "the password form's \"Email me a link\" counts against the same 3" do
