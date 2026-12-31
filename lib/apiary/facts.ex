@@ -703,5 +703,12 @@ defmodule Apiary.Facts do
     :ok
   end
 
+  # The base of the collection changed, which may hold a queued run of each work item with an
+  # open change request there, or let it go (`Apiary.Facts.Base`).
+  defp broadcast(%{collection_id: id}, nil) do
+    for(w <- Starter.on_base(id), do: {:work_item, w.workspace_id, w.public_id})
+    |> Dispatches.broadcast()
+  end
+
   defp broadcast(_of, nil), do: :ok
 end
