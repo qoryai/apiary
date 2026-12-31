@@ -718,7 +718,7 @@ defmodule QoryUI.Frame do
   """
   attr :email, :string, required: true
 
-  attr :note, :string,
+  attr :note, :any,
     doc: "the line under the address, by default \"Your personal account\"; `nil` for none"
 
   attr :links, :list, default: [], doc: "after the address"
