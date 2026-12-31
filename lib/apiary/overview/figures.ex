@@ -5,6 +5,7 @@ defmodule Apiary.Overview.Figures do
 
   import Ecto.Query
   import Apiary.Days, only: [sql_day: 2]
+  import Apiary.Runs.Worked, only: [run_ended_at: 1]
 
   alias Apiary.{Days, Features, Processes, Repo, Stages}
   alias Apiary.Accounts.Scope
@@ -143,7 +144,7 @@ defmodule Apiary.Overview.Figures do
           select: %{
             work_item_id: d.work_item_id,
             from: r.started_at,
-            to: coalesce(r.exited_at, coalesce(r.last_heartbeat_at, r.lost_at)),
+            to: type(coalesce(run_ended_at(r), r.lost_at), :utc_datetime_usec),
             cost: r.cost_usd
           }
       )
