@@ -119,7 +119,7 @@
 }
 
 /* ==== The shell (`ApiaryWeb.Layouts.app/1`): what the package's frame (`QoryUI.Frame`) does not have:
-   Search or jump to, New, the sidebar, the page's width, the palette. ==== */
+   Search or jump to, New, the second column, the page's width, the palette. ==== */
 @layer qory {
   .q-palette-search input {
     min-width: 0;
@@ -197,38 +197,8 @@
     background-color: var(--color-base-300);
   }
 
-  /* ---- The sidebar: the scope's pages, or on a page of settings the settings ---- */
-  .q-sidebar {
-    display: flex;
-    height: 100dvh;
-    width: 18rem;
-    flex-direction: column;
-    border-right: 1px solid var(--q-border-subtle);
-    background-color: var(--color-base-200);
-    box-shadow: var(--q-shadow-modal);
-  }
-  .q-sidebar-body {
-    min-height: 0;
-    flex: 1;
-    overflow-y: auto;
-    padding: 12px 8px 8px;
-  }
-  .q-sidebar-foot {
-    display: grid;
-    flex: none;
-    gap: 1px;
-    padding: 0 8px 8px;
-  }
-  /* The drawer's head, below 768 px: the breadcrumb's places, then its close button. */
-  .q-drawer-head {
-    display: flex;
-    height: 3rem;
-    flex: none;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 4px;
-    padding-inline: 12px;
-  }
+  /* ---- What the package's side menu does not have: the drawer's organisation and
+     workspace, the version, the way up, the set-up's steps and the pins ---- */
   /* The organisation and the workspace, where the phone's bar names the page alone: each
      opens its menu, the sheet under the bar (`drawer_place/1`). */
   .q-drawer-place {
@@ -263,15 +233,6 @@
     margin-inline-start: -2px;
     color: var(--q-faint);
   }
-  /* The foot's last row: the Qory Apiary menu and, at its right, the fold. */
-  .q-brand-row {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin: 4px -8px 0;
-    padding: 8px 8px 0;
-    border-top: 1px solid var(--q-border-subtle);
-  }
   /* The running version, faint at the right of the menu's Changelog line. */
   .q-brand-version {
     margin-left: auto;
@@ -301,76 +262,18 @@
   .q-sidebar .q-brand-powered-item {
     display: none;
   }
-  /* The fold: an icon, faint until it is pointed at; its name is its tooltip. */
-  .q-collapse {
-    display: grid;
-    width: 1.75rem;
-    height: 1.75rem;
-    flex: none;
-    place-items: center;
-    border-radius: var(--radius-field);
-    color: var(--q-faint);
-    cursor: pointer;
-    transition: color 120ms var(--q-ease-out), background-color 120ms var(--q-ease-out);
-  }
-  .q-collapse:hover {
-    background-color: var(--color-base-300);
-    color: var(--color-base-content);
-  }
-  .q-nav-group {
-    display: grid;
-    gap: 1px;
-    margin-bottom: 14px;
-  }
-  .q-nav-heading {
-    overflow: hidden;
-    padding: 0 8px 4px;
-    color: var(--q-faint);
-    font-size: 0.75rem;
-    line-height: 1rem;
-    font-weight: 500;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .q-nav-item {
-    display: flex;
-    height: 2.5rem;
-    min-width: 0;
-    align-items: center;
-    gap: 10px;
-    padding-inline: 8px;
-    border-radius: var(--radius-field);
-    color: var(--q-muted);
-    font-size: 0.875rem;
-    font-weight: 400;
-    white-space: nowrap;
-    outline-offset: -2px;
-    cursor: pointer;
-    transition: color 120ms var(--q-ease-out), background-color 120ms var(--q-ease-out);
-  }
-  .q-nav-item:hover {
-    background-color: var(--color-base-300);
-    color: var(--color-base-content);
-  }
-  /* The current entry: the page's ("page"), or the page's parent ("true"), the
-     sidebar's Settings on a page of its sections. */
-  .q-nav-item[aria-current] {
-    background-color: var(--color-base-100);
-    color: var(--color-base-content);
-    font-weight: 500;
-    box-shadow: var(--q-shadow-xs), inset 0 0 0 1px var(--q-border-subtle);
-  }
-  .q-nav-icon {
-    flex: none;
-    color: var(--q-faint);
-  }
-  .q-nav-item[aria-current] .q-nav-icon {
-    color: var(--color-accent);
-  }
-  .q-nav-text {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  @media (min-width: 768px) {
+    /* Folded, "Powered by Qory Apiary" is the menu's last line, not the foot's. */
+    [data-sidebar="collapsed"] .q-brand-powered {
+      display: none;
+    }
+    [data-sidebar="collapsed"] .q-sidebar .q-brand-powered-item {
+      display: block;
+    }
+    /* Folded, the sidebar has a line under its last group too. */
+    [data-sidebar="collapsed"] .q-nav-group:last-of-type {
+      border-bottom: 1px solid var(--q-border-subtle);
+    }
   }
   /* The way up to the organisation, the first line of a workspace's sidebar. */
   .q-nav-up {
@@ -404,18 +307,6 @@
     border-radius: 9999px;
     background: var(--color-primary);
   }
-  .q-nav-count {
-    display: inline-flex;
-    flex: none;
-    margin-left: auto;
-    align-items: center;
-    gap: 6px;
-    color: var(--q-faint);
-    font-size: 0.75rem;
-    line-height: 1rem;
-    font-weight: 400;
-    font-variant-numeric: tabular-nums;
-  }
   /* A pinned target: its path in mono, the system faint where the path is shared. */
   .q-nav-pin {
     font-family: var(--font-mono);
@@ -424,101 +315,6 @@
   }
   .q-nav-pin-sys {
     color: var(--q-faint);
-  }
-  /* The drawer, below 768 px: one piece that scrolls, its close button kept at the top,
-     so on a short screen the foot never squeezes the scope's pages; the foot still sits
-     at the bottom of a tall one. The level's settings at the foot, the parent of a
-     settings page whose section the disclosure under the bar marks, is drawn lighter. */
-  @media (max-width: 767px) {
-    .q-sidebar {
-      overflow-y: auto;
-      overscroll-behavior: contain;
-    }
-    .q-sidebar-body {
-      flex: 1 0 auto;
-      overflow-y: visible;
-    }
-    .q-drawer-head {
-      position: sticky;
-      top: 0;
-      z-index: 1;
-      background-color: var(--color-base-200);
-    }
-    .q-nav-item.q-nav-parent {
-      background-color: transparent;
-      box-shadow: none;
-    }
-  }
-  @media (min-width: 768px) {
-    /* A menu or a tooltip of the sidebar may reach past its edge, over the page. */
-    #shell .drawer-side {
-      overflow: visible;
-    }
-    .q-drawer-head {
-      display: none;
-    }
-    .q-sidebar {
-      height: 100%;
-      width: 15rem;
-      box-shadow: none;
-    }
-    .q-nav-item {
-      height: 2rem;
-    }
-    /* Folded to icons: the words stay for a screen reader, and the NavDrawer hook makes
-       each item's name its title. */
-    [data-sidebar="collapsed"] .q-sidebar {
-      width: 3.5rem;
-    }
-    [data-sidebar="collapsed"] .q-nav-item {
-      justify-content: center;
-      padding: 0;
-    }
-    [data-sidebar="collapsed"] .q-nav-text {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-    [data-sidebar="collapsed"] .q-nav-count,
-    [data-sidebar="collapsed"] .q-nav-out,
-    [data-sidebar="collapsed"] .q-nav-heading {
-      display: none;
-    }
-    [data-sidebar="collapsed"] .q-nav-group {
-      margin-bottom: 8px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid var(--q-border-subtle);
-    }
-    [data-sidebar="collapsed"] .q-collapse-icon {
-      rotate: 180deg;
-    }
-    /* Folded, the foot is the fold, full width, over the mark alone, which still opens
-       the menu, upward and to the right. */
-    [data-sidebar="collapsed"] .q-brand-row {
-      flex-direction: column-reverse;
-      align-items: stretch;
-    }
-    [data-sidebar="collapsed"] .q-collapse {
-      width: 100%;
-      height: 2rem;
-    }
-    [data-sidebar="collapsed"] .q-brand-btn {
-      justify-content: center;
-      padding: 0;
-    }
-    [data-sidebar="collapsed"] :is(.q-brand-name, .q-brand-chev) {
-      display: none;
-    }
-    /* Folded, "Powered by Qory Apiary" is the menu's last line, not the foot's. */
-    [data-sidebar="collapsed"] .q-brand-powered {
-      display: none;
-    }
-    [data-sidebar="collapsed"] .q-sidebar .q-brand-powered-item {
-      display: block;
-    }
   }
 
   /* ---- The second column: a level's sections beside the sidebar (Layouts) ----
@@ -1781,10 +1577,6 @@
     }
     .q-jump-text,
     .q-jump-kbd {
-      display: none;
-    }
-    /* The drawer has no fold. */
-    .q-collapse {
       display: none;
     }
   }
@@ -3595,23 +3387,6 @@
     font-size: 0.8125rem;
     font-variant-numeric: tabular-nums;
   }
-  .q-dot {
-    position: relative;
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    flex: none;
-    border-radius: 9999px;
-    background-color: currentColor;
-  }
-  .q-ripple::after {
-    content: "";
-    position: absolute;
-    inset: -4px;
-    border: 1px solid currentColor;
-    border-radius: 9999px;
-    animation: q-ripple 2.4s var(--q-ease-out) infinite;
-  }
   .q-alive .q-dot {
     color: var(--color-success);
   }
@@ -3631,8 +3406,6 @@
   .phx-server-error .q-alive-off {
     display: inline;
   }
-  .phx-client-error :is(.q-ripple, .listening-dot)::after,
-  .phx-server-error :is(.q-ripple, .listening-dot)::after,
   .phx-client-error .q-state-running > i::after,
   .phx-server-error .q-state-running > i::after {
     display: none;

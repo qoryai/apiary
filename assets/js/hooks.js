@@ -5,7 +5,6 @@
 import {hooks as qoryUiHooks} from "lib/qory_ui/priv/js/hooks.js"
 import {CopyToClipboard} from "./hooks/copy_to_clipboard"
 import {Choice} from "./hooks/choice"
-import {NavDrawer} from "./hooks/nav_drawer"
 import {Palette} from "./hooks/palette"
 import {Ticker} from "./hooks/ticker"
 import {RunList} from "./hooks/runs"
@@ -36,7 +35,6 @@ export const hooks = {
   ...qoryUiHooks,
   CopyToClipboard,
   Choice,
-  NavDrawer,
   Palette,
   Ticker,
   RunList,
