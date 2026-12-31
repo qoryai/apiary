@@ -1104,8 +1104,9 @@ version in force is exported; another version's path sends on to it.
   shows its word muted and a grey dot. Run is the run's number ("29"), the link to its
   page, which covers the row; a screen reader hears "Run 29". Workflow is the name of the
   workflow the run ran ("Analyze request", "hello"): its newest session's, so in a shared
-  run the session running or last run, else the workflow the claim handed to the machine,
-  the run's harness walk's workflow; only while that walk is resolved from the target's
+  run, a member's too, the session running or last run, else the workflow the claim handed
+  to the machine, the run's harness walk's workflow; for a test work item's run always the built-in
+  harness's, "hello"; only while that walk is resolved from the target's
   harness file, a setting or the built-in harness; empty for any other run (a walk pending
   or failed, a
   walk that resolved to no workflow, a run queued before walks were kept, a run of the
@@ -2312,7 +2313,9 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
 
 - **The header** is "Run" and the run's number, `Run 14`, alone; then the title the run
   gave in its `about`, when it gave one, on the next line; then, when the run names a kind or
-  subjects, one line of what it is about: the kind, then at most three subjects, each its type and ref
+  subjects, one line of what it is about: the kind, which for a run with a workflow is the
+  workflow that runs now, or ran last, as the runs list has it, and changes on the open page
+  when the next one starts; then at most three subjects, each its type and ref
   as given and a link out (`<.external_link>`) with its title as the tooltip, then "+N
   more" (all of them are in the rail's About); then one muted meta line that starts with
   the state as a dot and its word (`ApiaryWeb.TargetComponents.state_mark/1`), then, each
@@ -2434,7 +2437,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   "With sam", or "With you" for sam, in place of the target and the host, and there is no
   ⋯ menu. While the run is
   live, **Free work item**, or **Hand back** for sam, stands in place of Cancel run, with
-  its dialog (A work item that a member has). Details has
+  its dialog (A work item that a member has). The header has the workflow of the last of
+  its Steps, though the run reports no kind. Details has
   State, With, Started, Duration, Runtime, Process and Run id. Steps is the only tab, and
   the addresses of the other two are not found. It lists the run's workflows by name, each
   with when it started and how long it took, and under each what the run sent in that time:
@@ -2476,7 +2480,7 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   line under it. Run's Policy row and the Policy in force section show only for a run
   whose policy event arrived.
 - **About** is the rail's first section, shown when the run names a kind, a subject or
-  details: Kind; Subjects, each its type and ref, a link out when its url may be one, with
+  details: Kind, the header's; Subjects, each its type and ref, a link out when its url may be one, with
   its title muted under it, cut to a line and whole on hover; then the details in mono, by
   key, a row per member, a member that is a non-empty object a row per member of that object,
   keyed `outer.inner`, a string as given and anything else as compact JSON, each value

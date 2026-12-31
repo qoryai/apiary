@@ -153,6 +153,7 @@ defmodule ApiaryWeb.RunLive.Show do
           </p>
           <.about_header
             run={@run}
+            workflow={@workflow}
             names={@workflow_names}
             scope={@current_scope}
             work_item={@work_item}
@@ -437,6 +438,7 @@ defmodule ApiaryWeb.RunLive.Show do
           :if={!@with}
           scope={@current_scope}
           run={@run}
+          workflow={@workflow}
           names={@workflow_names}
           target_page={target_link(@target_page)}
           policy={@policy}
@@ -1254,6 +1256,7 @@ defmodule ApiaryWeb.RunLive.Show do
   # under small headings; the run's labels are its own identifiers, in mono.
   attr :scope, :map, required: true
   attr :run, :map, required: true
+  attr :workflow, :string, default: nil, doc: "the run's workflow (`Apiary.Runs.workflow/2`)"
   attr :names, :map, required: true, doc: "the workspace's workflow names"
   attr :target_page, :string, default: nil, doc: "the path of the run's target's page"
   attr :policy, :any, required: true
@@ -1286,9 +1289,9 @@ defmodule ApiaryWeb.RunLive.Show do
         command_shown: Access.can?(assigns.scope, :"run.read_log", assigns.run),
         # The workflow of a queued run, as the runs list reads it: a run that started
         # shows what it runs instead.
-        workflow:
-          Run.queued?(assigns.run) &&
-            queued_workflow(assigns.scope, assigns.run, assigns.names),
+        queued_workflow:
+          assigns.workflow && Run.queued?(assigns.run) &&
+            Apiary.Stages.workflow_name(assigns.names, assigns.workflow),
         process_version: Apiary.Processes.run_number(assigns.run.dispatch_run_id)
       )
 
@@ -1296,7 +1299,7 @@ defmodule ApiaryWeb.RunLive.Show do
     <aside id="run-details" class="q-run-rail" aria-label={gettext("Details")}>
       <h2 class="q-rail-title">{gettext("Details")}</h2>
 
-      <.about_section run={@run} names={@names} />
+      <.about_section run={@run} workflow={@workflow} names={@names} />
 
       <section class="q-rail-sec" aria-labelledby="rail-run">
         <h3 id="rail-run">{gettext("Run")}</h3>
@@ -1357,8 +1360,10 @@ defmodule ApiaryWeb.RunLive.Show do
             <% nil -> %>
               <dd id="rail-host" class="font-mono">{na()}</dd>
           <% end %>
-          <dt :if={@workflow}>{gettext("Workflow")}</dt>
-          <dd :if={@workflow} id="rail-workflow"><.external_text text={@workflow} /></dd>
+          <dt :if={@queued_workflow}>{gettext("Workflow")}</dt>
+          <dd :if={@queued_workflow} id="rail-workflow">
+            <.external_text text={@queued_workflow} />
+          </dd>
           <dt :if={@process_version}>{gettext("Process")}</dt>
           <dd :if={@process_version} id="rail-process">
             {gettext("Version %{version}", version: ApiaryWeb.Format.number(@process_version))}
@@ -1628,14 +1633,6 @@ defmodule ApiaryWeb.RunLive.Show do
   defp machine_type(%{queued: %{machine_type: type}}), do: type
   defp machine_type(_preparation), do: nil
 
-  # The workflow the runs list shows for the run, nil for none.
-  defp queued_workflow(scope, run, names) do
-    case Runs.list_facts(scope, [run], names)[run.id] do
-      %{workflow: name} when is_binary(name) -> name
-      _none -> nil
-    end
-  end
-
   # Whether the rail has the Image row: for a run behind a wall, with the image Qory gave
   # it or the image it reported.
   defp image_shown?(source, %Run{wall: wall}) when source in [:configured, :given],
@@ -1853,6 +1850,7 @@ defmodule ApiaryWeb.RunLive.Show do
        security: security,
        run: nil,
        workflow_names: %{},
+       workflow: nil,
        can_cancel: false,
        cancellable: false,
        cancel_confirm: false,
@@ -2084,7 +2082,7 @@ defmodule ApiaryWeb.RunLive.Show do
           |> assign_ending()
           |> assign_projected_at()
         else
-          socket
+          assign_workflow(socket)
         end
 
       :error ->
@@ -2164,7 +2162,7 @@ defmodule ApiaryWeb.RunLive.Show do
 
       # Only a target with files at its root, a repository, takes commits.
       commits = if Domain.harness_file?(scope.workspace), do: PushedCommit.of_run(run), else: []
-      assign(socket, member_sessions: sessions, member_commits: commits)
+      socket |> assign(member_sessions: sessions, member_commits: commits) |> assign_workflow()
     else
       socket
     end
@@ -2274,6 +2272,13 @@ defmodule ApiaryWeb.RunLive.Show do
 
   defp assign_work_item(socket, %Run{} = run),
     do: assign(socket, :work_item, Runs.work_item(socket.assigns.current_scope, run))
+
+  # The id of the workflow the run runs now, or ran last, as the Runs list has it
+  # (`Apiary.Runs.workflow/2`): read as the page loads the run, and again with its
+  # preparation, which an event of a session's start reads, or with a member's
+  # Steps.
+  defp assign_workflow(%{assigns: %{run: run, current_scope: scope}} = socket),
+    do: assign(socket, :workflow, Runs.workflow(scope, run))
 
   # The window's title: the run, and the tab when it is not the timeline, so a reader with
   # several tabs of one run open tells them apart.
@@ -4464,6 +4469,7 @@ defmodule ApiaryWeb.RunLive.Show do
       output_reads: reads,
       session_workflows: session_workflows(run, preparation, socket.assigns.workflow_names)
     )
+    |> assign_workflow()
     |> assign_clean_up()
     |> resend_window(was)
   end

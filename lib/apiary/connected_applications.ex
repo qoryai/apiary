@@ -23,9 +23,9 @@ defmodule Apiary.ConnectedApplications do
   application that proved itself, so one application's token means nothing to another. A
   sign-in ends, and its row goes, when
 
-    * the person's session here ends, by logging out, by its age, by a password change or
-      by an account out of use. A suspended membership ends nothing: the organisation is no
-      longer in the next token;
+    * the person's session here ends, by logging out, here or in an application
+      (`log_out/2`), by its age, by a password change or by an account out of use. A
+      suspended membership ends nothing: the organisation is no longer in the next token;
     * a code is refused, or used again;
     * a refresh token comes that is neither the newest nor the one before it. That one is
       taken for 30 seconds after it was replaced, for two pages of the application that
@@ -295,6 +295,27 @@ defmodule Apiary.ConnectedApplications do
           {:end, "a refresh token was used again"}
       end
     end)
+  end
+
+  @doc """
+  log_out/2 ends the whole session of the person whose sign-in to `application`, the one
+  that proved itself, has the refresh token `token`, and so their sign-in to every
+  application. The token before the newest is taken too, however long ago it was replaced:
+  the application may not have read the answer to its last refresh. Any other token ends
+  nothing. The result is `Apiary.Accounts.end_session/1`'s: the tokens whose open pages the
+  caller disconnects.
+  """
+  @spec log_out(Application.t(), term) :: [%UserToken{}]
+  def log_out(%Application{id: application_id}, token) do
+    with {:ok, id, hash} <- SignIn.read_token(token),
+         %SignIn{} = sign_in <- Repo.get_by(SignIn, id: id, application_id: application_id),
+         true <-
+           SignIn.same?(sign_in.refresh_hash, hash) or
+             SignIn.same?(sign_in.previous_refresh_hash, hash) do
+      Accounts.end_session_by_id(sign_in.session_id)
+    else
+      _none -> []
+    end
   end
 
   @doc """

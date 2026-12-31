@@ -1657,7 +1657,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   below that sequence, at most 5,000 and 8 MiB, and `events_omitted`, the number of earlier
   ones. A value that is not a whole number from 1 to 9223372036854775807, and the parameter
   given twice, get `400` `invalid_request`. The diagnostics contract is vendored at
-  integrations `21da4e24`.
+  integrations `e1182f55`.
 <!-- feature: secrets -->
 - A diagnostics key lists the variables and secrets of an organisation, a workspace or a
   target at `GET /v1/variables?scope=example-org/example`, in a request signed with the
@@ -2836,7 +2836,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - An instance admin can connect other applications in Instance settings › **Applications**.
   People then sign in to them with their Qory Apiary account, by OpenID Connect
   (`docs/contract/sign-in.md`). An application reads the person's id, email address and
-  organisations, and nothing else. Its sign-in ends with the person's session.
+  organisations, and nothing else. Its sign-in ends with the person's session. "Log out" in
+  an application can log the person out of Qory Apiary, and so out of every application
+  (`POST /oauth/revoke`).
 - The foot of the sidebar has a link to each connected application, on every page of a
   workspace and of an organisation, for the organisation's members. It opens the
   application in that organisation. A suspended organisation has no link.
@@ -4817,6 +4819,18 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The organisation menu no longer shows the button **Organisations**, a phone's way back, on
   wide screens.
 <!-- feature: factory, workflow_model -->
+- The page of a run of several workflows shows the workflow that runs now, or ran last, in
+  its header and as **Kind** in Details. Before, it showed the first one.
+- `workflow` of a run in `GET /v1/runs` is the workflow that runs now, or ran last, and
+  `?workflow=` finds the runs that run or ran that workflow, or will start with it. Before,
+  both read the first workflow alone.
+- The Runs page shows `hello` for the run of a test work item, and its Workflow filter and
+  `?workflow=` find the run by `hello`. Before, the page showed the workflow of the item's
+  stage once the session started, and the filter found the run by that one.
+- A run that a member has in a program on their computer shows the workflow that runs now, or
+  ran last, on the Runs page, in `GET /v1/runs` and in the header of its page, and is found by
+  each workflow it ran. **Where the work was** on the Overview counts its time. Before, the
+  lists had its first workflow alone, its page had none, and the Overview left its time out.
 - When a new version of the process is saved while a run of a process beside a stage, such
   as Fix failed checks, is queued, that run stays queued and the stage goes on as it was.
   The run starts under the new version. It ends only where that version no longer has its

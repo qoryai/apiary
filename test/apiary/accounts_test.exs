@@ -622,6 +622,18 @@ defmodule Apiary.AccountsTest do
     test "ends nothing for a token that is none" do
       assert Accounts.end_session("no such token") == []
     end
+
+    test "is end_session_by_id/1 by the session's id, once its first token is gone too", ctx do
+      first = Accounts.generate_user_session_token(ctx.user)
+      second = Accounts.generate_user_session_token(ctx.user, first)
+      elsewhere = Accounts.generate_user_session_token(ctx.user)
+      %{session_id: id} = Accounts.get_session(first)
+      Repo.delete_all(from t in Accounts.UserToken, where: t.token == ^first)
+
+      assert [%{token: ^second}] = Accounts.end_session_by_id(id)
+      assert Accounts.end_session_by_id(id) == []
+      assert Accounts.get_user_by_session_token(elsewhere)
+    end
   end
 
   describe "deliver_login_instructions/2" do

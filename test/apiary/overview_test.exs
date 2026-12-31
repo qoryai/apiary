@@ -19,7 +19,7 @@ defmodule Apiary.OverviewTest do
   alias Apiary.{Overview, Processes}
   alias Apiary.Nodes.Node
   alias Apiary.Runs.{Run, SessionRecord}
-  alias Apiary.Stages.Escalation
+  alias Apiary.Stages.{Escalation, Session}
   alias Apiary.WorkItems.{WorkItem, WorkItemProcess}
 
   @moduletag needs: [:workflow_model, :factory]
@@ -852,6 +852,74 @@ defmodule Apiary.OverviewTest do
              ] = draft.workflows
 
       assert equal?(cost, 1)
+    end
+
+    test "a member's time counts once, each session under its workflow", %{scope: scope} do
+      work_item = live!(scope, @draft, :running)
+
+      # Two sessions that ended before the run did, and a third that the end left unstarted.
+      member_run!(scope, work_item, at("09:00"), [exited_at: at("10:05")], [
+        {"write-draft", at("09:00"), at("09:20"), "session"},
+        {"check-draft", at("09:20"), at("10:00"), "end"},
+        {"fix-draft", at("10:00"), nil, nil}
+      ])
+
+      # Left by its member in the second session: no exit, but a duration.
+      member_run!(
+        scope,
+        work_item,
+        at("11:00"),
+        [exited_at: nil, state: "cancelled", duration_ms: 15 * 60_000],
+        [
+          {"write-draft", at("11:00"), at("11:10"), "session"},
+          {"check-draft", at("11:10"), nil, nil}
+        ]
+      )
+
+      # Still running: its open session has no end yet.
+      member_run!(scope, work_item, at("11:30"), [exited_at: nil, state: "running"], [
+        {"write-draft", at("11:30"), nil, nil}
+      ])
+
+      assert [%{key: @read, runs: 0}, draft] = work(scope)
+      assert %{key: @draft, seconds: 4500, runs: 3, cost: nil} = draft
+
+      assert [
+               %{id: "check-draft", seconds: 2700, runs: 2, cost: nil},
+               %{id: "write-draft", seconds: 1800, runs: 3, cost: nil}
+             ] = draft.workflows
+    end
+
+    # A run that a member has or had since `from`, with the fields of `fields` and a session
+    # for each of `sessions`, `{workflow, from, to, next}`, `to` and `next` nil for an open one.
+    defp member_run!(scope, work_item, from, fields, sessions) do
+      run =
+        run!(
+          scope,
+          work_item,
+          from,
+          from,
+          [member_since: from, member_program: "claude"] ++ fields
+        )
+
+      %{dispatch_run_id: queued} = Repo.get!(Run, run.id)
+
+      for {{workflow, from, to, next}, n} <- Enum.with_index(sessions, 1) do
+        Repo.insert!(%Session{
+          organisation_id: run.organisation_id,
+          workspace_id: run.workspace_id,
+          dispatch_run_id: queued,
+          sequence: n,
+          forager_session: to && n,
+          stage_entry: n - 1,
+          round: 1,
+          workflow: workflow,
+          state: to && "succeeded",
+          response: next && %{"next" => next},
+          inserted_at: from,
+          updated_at: to || from
+        })
+      end
     end
 
     test "a segment and the Runs list narrowed to its workflow hold the same runs", ctx do

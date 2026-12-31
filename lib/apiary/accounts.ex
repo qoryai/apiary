@@ -935,28 +935,33 @@ defmodule Apiary.Accounts do
   open pages the caller disconnects (`ApiaryWeb.UserAuth.disconnect_sessions/1`).
   """
   @spec end_session(binary) :: [%UserToken{}]
-  def end_session(token) when is_binary(token) do
-    case Repo.get_by(UserToken, token: token, context: "session") do
-      nil ->
-        []
+  def end_session(token) when is_binary(token),
+    do: UserToken |> Repo.get_by(token: token, context: "session") |> end_session_of()
 
-      user_token ->
-        {:ok, tokens} =
-          Repo.transact(fn ->
-            _account = lock_account(user_token.user_id)
+  @doc "end_session_by_id/1 is `end_session/1` of the session `session_id` (`get_session/1`)."
+  @spec end_session_by_id(Ecto.UUID.t()) :: [%UserToken{}]
+  def end_session_by_id(session_id) do
+    session_id |> UserToken.session_tokens_query() |> limit(1) |> Repo.one() |> end_session_of()
+  end
 
-            {_count, tokens} =
-              user_token
-              |> UserToken.session_id()
-              |> UserToken.session_tokens_query()
-              |> select([t], t)
-              |> Repo.delete_all()
+  defp end_session_of(nil), do: []
 
-            {:ok, tokens}
-          end)
+  defp end_session_of(%UserToken{} = user_token) do
+    {:ok, tokens} =
+      Repo.transact(fn ->
+        _account = lock_account(user_token.user_id)
 
-        tokens
-    end
+        {_count, tokens} =
+          user_token
+          |> UserToken.session_id()
+          |> UserToken.session_tokens_query()
+          |> select([t], t)
+          |> Repo.delete_all()
+
+        {:ok, tokens}
+      end)
+
+    tokens
   end
 
   ## Token helper

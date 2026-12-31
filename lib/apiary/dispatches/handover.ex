@@ -1927,7 +1927,8 @@ defmodule Apiary.Dispatches.Handover do
 
   # The run's kind, and for a run of a work item its work item by its public id: nothing
   # of its ticket's text. The kind is the workflow the run runs, the one its documents
-  # have (`harness`, else its stage entry's), which the run page shows; for a run with no
+  # have (`harness`, else its stage entry's), and the run keeps it when a later workflow
+  # starts, which the run page then shows (`Apiary.Runs.workflow/2`); for a run with no
   # workflow, its step (`about_kind/2`).
   defp about(%DispatchRun{} = dispatch_run, harness, nil),
     do: %{"kind" => about_kind(dispatch_run, harness)}
