@@ -29,7 +29,7 @@ defmodule ApiaryWeb.PolicyLive.Common do
   use ApiaryWeb, :verified_routes
   use Gettext, backend: ApiaryWeb.Gettext
 
-  import ApiaryWeb.RichText
+  import QoryUI.RichText
   import Phoenix.Component, only: [assign: 2, assign: 3, to_form: 2, sigil_H: 2]
   import ApiaryWeb.CoreComponents, only: [avatar: 1]
   # Phoenix.LiveView, its async work run under the page's organisation and workspace ids.

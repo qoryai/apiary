@@ -171,7 +171,7 @@ defmodule Apiary.Dispatches.PauseTest do
     number = registered(run_of(dispatch_run.work_item_id, 2)).number
     assert %{reason: "model_key_switch", number: ^number} = pause = Pause.of_run(paused)
 
-    assert pause |> ApiaryWeb.PauseWords.line(nil) |> ApiaryWeb.RichText.plain_text() ==
+    assert pause |> ApiaryWeb.PauseWords.line(nil) |> QoryUI.RichText.plain_text() ==
              "Stopped · key not valid · Continues in run #{number}"
 
     # The window ends Report.after_exit_seconds/0 after the end of the paused run.
@@ -211,7 +211,7 @@ defmodule Apiary.Dispatches.PauseTest do
     assert paused
            |> Pause.of_run()
            |> ApiaryWeb.PauseWords.line(nil)
-           |> ApiaryWeb.RichText.plain_text() ==
+           |> QoryUI.RichText.plain_text() ==
              "Stopped · key not valid · Continues in run #{number}"
 
     assert {:ok, %{run: %DispatchRun{id: id}}} = walked_claim(ctx.key, next.report_wait_until)
@@ -353,7 +353,7 @@ defmodule Apiary.Dispatches.PauseTest do
     assert %{reason: "model_key_limit", number: nil} = pause = Pause.of_run(paused)
     assert ApiaryWeb.PauseWords.continues(pause, nil) == nil
 
-    assert pause |> ApiaryWeb.PauseWords.line(nil) |> ApiaryWeb.RichText.plain_text() ==
+    assert pause |> ApiaryWeb.PauseWords.line(nil) |> QoryUI.RichText.plain_text() ==
              "Stopped · usage limit"
   end
 
@@ -371,10 +371,10 @@ defmodule Apiary.Dispatches.PauseTest do
              ["Continues in run ", {:link, path, Integer.to_string(number)}]
            ]
 
-    assert pause |> ApiaryWeb.PauseWords.line(path) |> ApiaryWeb.RichText.plain_text() ==
+    assert pause |> ApiaryWeb.PauseWords.line(path) |> QoryUI.RichText.plain_text() ==
              "Stopped · usage limit · Continues in run #{number}"
 
-    assert pause |> ApiaryWeb.PauseWords.continues(nil) |> ApiaryWeb.RichText.plain_text() ==
+    assert pause |> ApiaryWeb.PauseWords.continues(nil) |> QoryUI.RichText.plain_text() ==
              "Continues in run #{number}"
   end
 

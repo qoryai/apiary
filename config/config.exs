@@ -81,6 +81,9 @@ config :elixir, :time_zone_database, Tz.TimeZoneDatabase
 # at the `config/runtime.exs`.
 config :apiary, Apiary.Mailer, adapter: Swoosh.Adapters.Local
 
+# The words of a field's error, which `ui/` shows
+config :qory_ui, translate_error: {ApiaryWeb.CoreComponents, :translate_error}
+
 # Configure esbuild (the version is required)
 config :esbuild,
   version: "0.25.4",

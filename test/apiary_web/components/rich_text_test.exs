@@ -1,10 +1,10 @@
-defmodule ApiaryWeb.RichTextTest do
+defmodule QoryUI.RichTextTest do
   use ExUnit.Case, async: true
 
   import Phoenix.Component
   import Phoenix.LiveViewTest
   use Gettext, backend: ApiaryWeb.Gettext
-  import ApiaryWeb.RichText
+  import QoryUI.RichText
 
   defp render_rich(text) do
     assigns = %{text: text}

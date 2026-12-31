@@ -12,7 +12,7 @@ defmodule ApiaryWeb.MemberLive.Index do
   person joins as a member. One sent while the organisation had no workspace
   (`Apiary.Organisations.invite_member/3`) is listed with None as its workspace, in an
   organisation with no workspace too. Inviting is a form page of the section,
-  `/:org/settings/people/invite` (`ApiaryWeb.PageComponents.page_form/1`: Back, its
+  `/:org/settings/people/invite` (`QoryUI.Page.page_form/1`: Back, its
   title, one sentence, the form, its button and Cancel back to People); a sent invitation
   goes back to People with a flash. Members see the page read-only. What each may is asked of
   `Apiary.Access`.
@@ -33,7 +33,7 @@ defmodule ApiaryWeb.MemberLive.Index do
   (`Apiary.Access.grantable_levels/1`, all three in the core's edition) and the one the
   member holds, each with what it may do, suspending, activating and
   removing, each of the last three but activating confirmed in place, the member's row
-  turned into its confirmation (`CoreComponents.inline_confirm/1`) at a separate path,
+  turned into its confirmation (`QoryUI.Lists.inline_confirm/1`) at a separate path,
   `/:org/settings/people/:id/remove` or `…/suspend`, whose Cancel goes back to People.
 
   The edition may give other words for the invitation's description and for each level's
@@ -70,7 +70,7 @@ defmodule ApiaryWeb.MemberLive.Index do
   alias ApiaryWeb.{SettingsComponents, UserAuth}
 
   @impl true
-  # Inviting is a form page of the section (`PageComponents.page_form/1`), never a
+  # Inviting is a form page of the section (`QoryUI.Page.page_form/1`), never a
   # dialog: the section's list beside it, the breadcrumb ending with People and the page,
   # its Back link, title and one sentence, the form, its button and Cancel back to People.
   def render(%{page: :invite} = assigns) do
@@ -89,8 +89,6 @@ defmodule ApiaryWeb.MemberLive.Index do
       <.page_form
         id="invite"
         title={gettext("Invite people")}
-        cancel={~p"/#{@current_scope.organisation}/settings/people"}
-        cancel_by="patch"
       >
         <:description :if={!@link and @mail?}>
           {ApiaryWeb.Access.people_sentence(

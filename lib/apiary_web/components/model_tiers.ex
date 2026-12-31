@@ -716,7 +716,7 @@ defmodule ApiaryWeb.ModelTiers do
   defp messages(errors, field),
     do: for({^field, error} <- errors, do: translate_error(error))
 
-  # The ids of a field's refusals, as `ApiaryWeb.CoreComponents.input/1` gives them.
+  # The ids of a field's refusals, as `QoryUI.Form.input/1` gives them.
   defp error_id(id, 0), do: "#{id}-error"
   defp error_id(id, i), do: "#{id}-error-#{i + 1}"
 
@@ -728,7 +728,7 @@ defmodule ApiaryWeb.ModelTiers do
   attr :id, :string, required: true
   slot :inner_block, required: true
 
-  # A refusal's line, as `ApiaryWeb.CoreComponents.input/1` draws one.
+  # A refusal's line, as `QoryUI.Form.input/1` draws one.
   defp tier_error(assigns) do
     ~H"""
     <p id={@id} class="flex items-center gap-1.5 text-[12.5px]/[18px] text-error">

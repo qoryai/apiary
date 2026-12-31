@@ -34,8 +34,7 @@ defmodule ApiaryWeb.SetUpComponents do
   use ApiaryWeb, :html
 
   # `steps/1` is this module's progress indicator, not the core's numbered list.
-  import ApiaryWeb.CoreComponents, except: [steps: 1]
-  import QoryUI.Core, except: [avatar: 1]
+  import QoryUI.Core, except: [avatar: 1, steps: 1]
 
   alias Apiary.{Access, Adapters, Features, Mail, Organisations, Processes, WorkspaceSetup}
   alias Apiary.Artifacts.TemplateTypes

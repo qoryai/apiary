@@ -1104,7 +1104,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
   defp model_line(%{default: :none}),
     do: gettext("No default is set. Set one in Workspace settings › Model.")
 
-  # The ids of a field's refusals, as `ApiaryWeb.CoreComponents.input/1` gives them.
+  # The ids of a field's refusals, as `QoryUI.Form.input/1` gives them.
   defp error_id(id, 0), do: "#{id}-provider-error"
   defp error_id(id, i), do: "#{id}-provider-error-#{i + 1}"
 

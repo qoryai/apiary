@@ -1027,7 +1027,7 @@ defmodule ApiaryWeb.NodeLive.GatewayTest do
       do:
         scope
         |> NodeComponents.in_use_words(blockers, reached)
-        |> ApiaryWeb.RichText.plain_text()
+        |> QoryUI.RichText.plain_text()
 
     test "nodes, runs, or both", %{scope: scope} do
       nodes = [here(scope, "build-01"), here(scope, "a-pool")]
@@ -1086,7 +1086,7 @@ defmodule ApiaryWeb.NodeLive.GatewayTest do
       rich = NodeComponents.in_use_words(scope, %{nodes: [], runs: [run]})
       path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/15"
 
-      assert ApiaryWeb.RichText.plain_text(rich) ==
+      assert QoryUI.RichText.plain_text(rich) ==
                "Runs are going through this gateway: run #15 in #{scope.workspace.name}. " <>
                  "Delete it once they end."
 
@@ -1104,7 +1104,7 @@ defmodule ApiaryWeb.NodeLive.GatewayTest do
       reached = MapSet.new([other.id])
       rich = NodeComponents.in_use_words(scope, %{nodes: [], runs: [run]}, reached)
 
-      assert ApiaryWeb.RichText.plain_text(rich) ==
+      assert QoryUI.RichText.plain_text(rich) ==
                "Runs are going through this gateway: run #15 in Shop. Delete it once they end."
 
       assert links(rich) == []

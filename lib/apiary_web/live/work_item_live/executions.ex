@@ -542,7 +542,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
 
   # An agent wrote why: the canvas draws plain text, so its words without marks.
   defp started(run, id, false, %{stage_id: id, reason: why}) when is_binary(why) do
-    words = why |> ApiaryWeb.ArtifactLive.Markdown.inline() |> ApiaryWeb.RichText.plain_text()
+    words = why |> ApiaryWeb.ArtifactLive.Markdown.inline() |> QoryUI.RichText.plain_text()
     Map.put(run, :line, gettext("Started here: %{why}", why: words))
   end
 

@@ -12,7 +12,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
   import Phoenix.LiveViewTest
   import Phoenix.Component, only: [sigil_H: 2]
 
-  alias ApiaryWeb.RichText
+  alias QoryUI.RichText
   alias ApiaryWeb.WorkItemComponents, as: C
 
   @now ~U[2026-10-17 10:00:00Z]

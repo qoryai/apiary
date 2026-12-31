@@ -38,8 +38,8 @@ defmodule ApiaryProWeb.CssClassesTest do
   # drawn, as the core itself would, and touches nothing else. Add a root here only with
   # its component.
   @core_roots %{
-    "q-find" => "ApiaryWeb.CoreComponents.list_search/1",
-    "q-toggle-line" => "ApiaryWeb.CoreComponents.switch/1"
+    "q-find" => "QoryUI.Lists.list_search/1",
+    "q-toggle-line" => "QoryUI.Form.switch/1"
   }
 
   # Classes both stylesheets define, where the edition's rule is meant: each with why. An entry

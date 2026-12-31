@@ -7,7 +7,7 @@ defmodule ApiaryWeb.RunLive.Ending do
 
   use Gettext, backend: ApiaryWeb.Gettext
 
-  import ApiaryWeb.RichText, only: [plain_text: 1]
+  import QoryUI.RichText, only: [plain_text: 1]
 
   alias Apiary.Accounts.Scope
   alias Apiary.Dispatches

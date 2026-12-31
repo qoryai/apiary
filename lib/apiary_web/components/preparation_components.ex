@@ -101,7 +101,7 @@ defmodule ApiaryWeb.PreparationComponents do
 
   import QoryUI.Core, only: [icon: 1]
   import ApiaryWeb.ExternalText, only: [external_text: 1]
-  import ApiaryWeb.RichText, only: [rich: 1, rich_gettext: 2]
+  import QoryUI.RichText, only: [rich: 1, rich_gettext: 2]
   import ApiaryWeb.RunComponents, only: [duration: 1, time_legend: 1]
 
   alias Apiary.ExternalText
@@ -1189,7 +1189,7 @@ defmodule ApiaryWeb.PreparationComponents do
   """
   @spec built_line(Preparation.t() | nil) :: String.t() | nil
   def built_line(%{built: %{refused: refused}}) when refused not in [nil, :lost, :cancelled],
-    do: ApiaryWeb.RichText.plain_text(built_what(refused))
+    do: QoryUI.RichText.plain_text(built_what(refused))
 
   def built_line(_preparation), do: nil
 
@@ -3029,7 +3029,7 @@ defmodule ApiaryWeb.PreparationComponents do
   end
 
   attr :id, :string, required: true
-  attr :text, :any, required: true, doc: "rich text (`ApiaryWeb.RichText`)"
+  attr :text, :any, required: true, doc: "rich text (`QoryUI.RichText`)"
 
   defp cause(assigns) do
     ~H"""

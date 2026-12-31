@@ -18,7 +18,7 @@ defmodule ApiaryProWeb.ActivityDescriber do
   use Gettext, backend: ApiaryProWeb.Gettext
 
   import ApiaryWeb.Activity.Describer, only: [text: 1, from_to: 2]
-  import ApiaryWeb.RichText, only: [rich_gettext: 2]
+  import QoryUI.RichText, only: [rich_gettext: 2]
 
   alias Apiary.{Access, Features}
   alias ApiaryPro.Flags

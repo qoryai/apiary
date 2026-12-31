@@ -36,7 +36,8 @@ defmodule ApiaryWeb.WorkItemLive.Decision do
   alias Apiary.Stages.Escalation
   alias Apiary.WorkItems.{Moves, WorkItem}
   alias ApiaryWeb.ArtifactLive.Markdown
-  alias ApiaryWeb.{ChangeRequestComponents, Format, RichText, WorkItemComponents}
+  alias ApiaryWeb.{ChangeRequestComponents, Format, WorkItemComponents}
+  alias QoryUI.RichText
   alias ApiaryWeb.WorkItemLive.{Feedback, GateChanges, GateReading, Show, StageComponents}
   alias ApiaryWeb.WorkItemLive.{VerifyTab, View, Workflow}
 

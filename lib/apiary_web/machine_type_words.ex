@@ -6,7 +6,7 @@ defmodule ApiaryWeb.MachineTypeWords do
 
   use Gettext, backend: ApiaryWeb.Gettext
 
-  import ApiaryWeb.RichText, only: [rich_ngettext: 4]
+  import QoryUI.RichText, only: [rich_ngettext: 4]
 
   alias Apiary.MachineTypes.MachineType
   alias ApiaryWeb.ArtifactComponents
@@ -172,7 +172,7 @@ defmodule ApiaryWeb.MachineTypeWords do
 
   @doc """
   requested/2 is the type a run is queued on, with its spec, as rich text
-  (`ApiaryWeb.RichText`), from the type, `%{key: key, name: name}` with the name of the
+  (`QoryUI.RichText`), from the type, `%{key: key, name: name}` with the name of the
   type that has the key today, nil for none, and the spec as the provisioner contract
   writes it: "Large `large` (4 vCPUs, 16 GiB, 60 GiB disk)", and ", virtualization"
   before the parenthesis closes for a spec that has it. With no name, the key alone.

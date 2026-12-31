@@ -12,7 +12,7 @@ defmodule ApiaryWeb.Support do
         <ApiaryWeb.Support.contact />
         <ApiaryWeb.Support.contact mid_sentence />
 
-  - `rich/1`, rich text (`ApiaryWeb.RichText`), where the words are part of a translated
+  - `rich/1`, rich text (`QoryUI.RichText`), where the words are part of a translated
     sentence. The sentence is one msgid with a `%{contact_support}` binding, so a
     translation moves the words wherever its language needs them:
 
@@ -89,7 +89,7 @@ defmodule ApiaryWeb.Support do
   end
 
   @doc """
-  rich/1 is the words as rich text (`ApiaryWeb.RichText`), for the `%{contact_support}`
+  rich/1 is the words as rich text (`QoryUI.RichText`), for the `%{contact_support}`
   binding of a translated sentence: `{:href, href, words}` where an address is set, the
   words alone where none is.
 

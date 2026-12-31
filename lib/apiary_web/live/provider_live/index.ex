@@ -875,7 +875,7 @@ defmodule ApiaryWeb.ProviderLive.Index do
   # get_key/1 is where to get the key of the chosen provider: its description's `key_help`
   # (`key_help/1`), each text shown as written, nothing for a provider with none. A help
   # with a `command` or an `after` is `text`, then the command on a line with Copy
-  # (`ApiaryWeb.CoreComponents.command_line/1`), then `after`, whose `%{terms}` is the
+  # (`QoryUI.Core.command_line/1`), then `after`, whose `%{terms}` is the
   # link to the vendor's terms.
   attr :id, :string, required: true
   attr :chosen, :any, required: true
@@ -889,7 +889,7 @@ defmodule ApiaryWeb.ProviderLive.Index do
       <p id={"#{@id}-run"}>{@help["text"]}</p>
       <.command_line :if={@help["command"]} id={"#{@id}-command"} command={@help["command"]} />
       <p :if={@help["after"]} id={"#{@id}-copy-token"}>
-        <.rich text={ApiaryWeb.RichText.split(@help["after"], terms: {:part, :terms})}>
+        <.rich text={QoryUI.RichText.split(@help["after"], terms: {:part, :terms})}>
           <:part name={:terms}>
             <.terms href={terms_url(@chosen)} vendor={vendor(@chosen)} />
           </:part>

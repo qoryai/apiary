@@ -48,7 +48,7 @@ defmodule ApiaryProWeb.PolicyLive.Organisation do
 
   import ApiaryWeb.PolicyComponents, only: [rule_list: 1, rule_form: 1]
   import ApiaryWeb.PolicyLive.Views, only: [confirm_panel: 1, page_skeleton: 1]
-  import ApiaryWeb.RichText, only: [rich: 1]
+  import QoryUI.RichText, only: [rich: 1]
 
   alias Apiary.{Access, Accounts, Organisations, Targets}
   alias Apiary.Runs.Filters
@@ -802,7 +802,7 @@ defmodule ApiaryProWeb.PolicyLive.Organisation do
   slot :confirm, doc: "the setting's confirm in place, under its switch, while it asks"
 
   # One setting, a line of the core's plain list (`.q-plain-list`) holding the core's
-  # switch (`ApiaryWeb.CoreComponents.switch/1`): its name beside it and its sentence under
+  # switch (`QoryUI.Form.switch/1`): its name beside it and its sentence under
   # them; disabled for a reader who may not turn it, whom the line above the settings tells
   # why. Its confirm, while it asks, sits on the same line under the switch.
   defp setting_line(assigns) do
