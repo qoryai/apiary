@@ -66,6 +66,27 @@ defmodule Apiary.Runs.WorkedTest do
              facet.(narrow: %{"workflow" => " WRITE"})
   end
 
+  test "has a test work item's run under the built-in workflow, not its stage's", ctx do
+    tested = run_fixture(ctx.scope)
+    walk = %{state: :resolved, origin: :builtin, workflow: "hello"}
+    queued = queue_run!(ctx.scope, tested, queued: [workflow: "check-reply"], walk: walk)
+
+    check = fn ->
+      assert ids(ctx.scope, %{"workflow" => "hello"}) == [tested.id]
+      refute tested.id in ids(ctx.scope, %{"workflow" => "check-reply"})
+
+      assert Runs.run_facets(ctx.scope, Filters.parse(%{}, :runs)).workflow.options == [
+               {"check-reply", "check-reply", 2},
+               {"hello", "hello", 1},
+               {"write-reply", "write-reply", 1}
+             ]
+    end
+
+    check.()
+    session!(tested, queued, 1, "check-reply")
+    check.()
+  end
+
   test "leaves out the runs of another workspace" do
     %{scope: other} = sign_up_fixture()
     assert ids(other, %{"workflow" => "check-reply"}) == []
