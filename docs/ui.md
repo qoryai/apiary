@@ -4495,7 +4495,9 @@ value: a kind it does not know shows as the others do. Each line links to the de
 in the Decisions frame on the tab of the stage whose run made it,
 `#work-item-tab-decisions-decision-<n>`, or `#work-item-explore-decisions-decision-<n>` on
 Explore's tab, `n` the question's number.
-Every reader sees the same list.
+Every reader sees the same list. A criterion that is removed now has no line of a decision
+that came before its removal; the decision of the run that removed it keeps its line
+(`ApiaryWeb.WorkItemLive.Show.told/4`).
 
 A record, of any kind, links the version of the output its `about` names that its run
 pushed, as a person's note links a version (`Apiary.Explore.Questions.linked/1`).

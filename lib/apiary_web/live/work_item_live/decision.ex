@@ -312,10 +312,11 @@ defmodule ApiaryWeb.WorkItemLive.Decision do
       artifacts = flow.held_read.artifacts
       {flow, reads} = Show.with_look_at(flow, artifacts, row.take_in, %{})
       covered = Stages.gate_frames(row, row.process_version, flow.stage.id)
-      {compared, _reads} = Show.compared(row, flow, questions, covered, artifacts, reads)
+      {compared, reads} = Show.compared(row, flow, questions, covered, artifacts, reads)
+      {told, _reads} = Show.told(flow, questions, artifacts, reads)
       changes = Map.new(compared, fn {name, %{changes: changes}} -> {name, changes} end)
       runs = Stages.runs_since_approval(row)
-      note = GateChanges.note_lines(questions, runs, changes, fn _question -> nil end)
+      note = GateChanges.note_lines(told, runs, changes, fn _question -> nil end)
 
       flow
       |> GateReading.read(%{compared: compared, note: note, recorded: covered})

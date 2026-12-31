@@ -4846,6 +4846,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The line of such a process under a work item's title reads Queued until its new run starts,
   and is gone once no run of it is left. Before, it could read Running while the run before it
   was still ending, and Queued with no run in the queue.
+- At a gate, **What Qory changed** no longer has a line such as "AC-3 was already met." for a
+  criterion that was taken out later.
 - A member who may not decide on a work item no longer reads "Your decision on Build". The
   block's heading says "Build · Waits for a person", with why under it.
 - When Resolve conflicts, Fix failed checks or another process beside a stage stops, the

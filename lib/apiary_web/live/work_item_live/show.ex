@@ -3828,7 +3828,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       note_criteria = note_criteria(flow, live_criteria, socket.assigns.stage_pick)
       recorded = gate_recorded(row, flow)
       {compared, reads} = compared(row, flow, questions, recorded, artifacts, reads)
-      gate_note = gate_note(row, flow, questions, compared, scope)
+      {told, reads} = told(flow, questions, artifacts, reads)
+      gate_note = gate_note(row, flow, told, compared, scope)
 
       flow =
         flow &&
@@ -5875,11 +5876,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # What runs changed since the last approval by a member at any gate of the take in
   # (`Apiary.Stages.runs_since_approval/1`), as the lines of What Qory changed
-  # (`GateChanges.note_lines/4`), each linked to its decision's row (`decision_path/4`), a
-  # criterion's with its change in `compared` (`compared/6`). [] while the card asks for no
-  # approval (`Workflow.asks_approval?/1`).
-  defp gate_note(row, flow, questions, compared, scope) do
-    case noted(flow, questions) do
+  # (`GateChanges.note_lines/4`), of `told`, the questions of `told/4`, each linked to its
+  # decision's row (`decision_path/4`), a criterion's with its change in `compared`
+  # (`compared/6`). [] while the card asks for no approval (`Workflow.asks_approval?/1`).
+  defp gate_note(row, flow, told, compared, scope) do
+    case told do
       [] ->
         []
 
@@ -5896,6 +5897,53 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     asks? = Workflow.asks_approval?(flow)
     for %{decision: %{changed: kind}} = q when kind != nil <- questions, asks?, do: q
   end
+
+  @doc false
+  # told/4 is the questions of `noted/2` that What Qory changed has a line for: without a
+  # decision about a criterion that is removed now, where it came before the removal, the
+  # oldest of the newest versions that all have the criterion removed. The decision of the
+  # run that removed it stays, and so does one whose time or criterion cannot be read.
+  # Returns the questions and `reads`.
+  @spec told(map | nil, [map], [map], map) :: {[map], map}
+  def told(flow, questions, artifacts, reads) do
+    Enum.flat_map_reduce(noted(flow, questions), reads, fn question, reads ->
+      {removal, reads} = removal(question[:about], artifacts, reads)
+      {if(before?(question.decision, removal), do: [], else: [question]), reads}
+    end)
+  end
+
+  defp before?(%{at: %DateTime{} = at, run: run}, %{inserted_at: removed_at} = removal),
+    do: not match?(%{run: %{run: %{number: ^run}}}, removal) and DateTime.before?(at, removed_at)
+
+  defp before?(_decision, _removal), do: false
+
+  # The version that removed the criterion `about` names; nil where the newest has it live.
+  defp removal(
+         %{"type" => "acceptance-criteria" = type, "name" => name, "item" => item},
+         artifacts,
+         reads
+       )
+       when is_binary(item) do
+    versions =
+      case Enum.find(artifacts, &(&1.type == type and &1.name == name)) do
+        nil ->
+          []
+
+        %{versions: versions} ->
+          Enum.reject(versions, &(&1.withdrawn or Artifacts.cancelled?(&1)))
+      end
+
+    Enum.reduce_while(versions, {nil, reads}, fn %{public_id: id} = version, {removal, reads} ->
+      reads = VerifyTab.stored_json(reads, id, version)
+      %{criteria: criteria} = Verification.criteria(reads[{:json, id}]) || %{criteria: []}
+
+      if Enum.any?(criteria, &(&1.id == item and &1.removed != nil)),
+        do: {:cont, {version, reads}},
+        else: {:halt, {removal, reads}}
+    end)
+  end
+
+  defp removal(_about, _artifacts, reads), do: {nil, reads}
 
   @doc false
   # The changes of each acceptance criteria artifact that an approval would cover, by its
