@@ -270,6 +270,10 @@
     [data-sidebar="collapsed"] .q-sidebar .q-brand-powered-item {
       display: block;
     }
+    /* Folded, the sidebar has a line under its last group too. */
+    [data-sidebar="collapsed"] .q-nav-group:last-of-type {
+      border-bottom: 1px solid var(--q-border-subtle);
+    }
   }
   /* The way up to the organisation, the first line of a workspace's sidebar. */
   .q-nav-up {

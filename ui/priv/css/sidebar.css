@@ -222,6 +222,8 @@
     [data-sidebar="collapsed"] .q-nav-group {
       margin-bottom: 8px;
       padding-bottom: 8px;
+    }
+    [data-sidebar="collapsed"] .q-nav-group:not(:last-of-type) {
       border-bottom: 1px solid var(--q-border-subtle);
     }
     [data-sidebar="collapsed"] .q-collapse-icon {
