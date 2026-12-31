@@ -3,8 +3,6 @@
 // them beside the colocated hooks of its application, and an edition's bundle imports
 // this collection to register the same ones beside its own.
 import {hooks as qoryUiHooks} from "lib/qory_ui/priv/js/hooks.js"
-import {CopyToClipboard} from "./hooks/copy_to_clipboard"
-import {Choice} from "./hooks/choice"
 import {Palette} from "./hooks/palette"
 import {Ticker} from "./hooks/ticker"
 import {RunList} from "./hooks/runs"
@@ -33,8 +31,6 @@ import {VerifyFilm} from "./hooks/verify_film"
 
 export const hooks = {
   ...qoryUiHooks,
-  CopyToClipboard,
-  Choice,
   Palette,
   Ticker,
   RunList,

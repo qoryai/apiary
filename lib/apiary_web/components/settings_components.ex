@@ -282,7 +282,7 @@ defmodule ApiaryWeb.SettingsComponents do
   A section of forms keeps a 720 px column (`measure="read"`); one that is a list, such
   as the people or the access keys, a 960 px one (`measure="list"`).
   The `context` slot, why the section exists, is a column beside the 720 px one, under
-  it on a narrow page (`ApiaryWeb.PageComponents.context_column/1`).
+  it on a narrow page (`QoryUI.Page.context_column/1`).
   """
   attr :scope, :any, required: true
   attr :kind, :atom, required: true, values: [:organisation, :workspace, :node]
@@ -308,7 +308,7 @@ defmodule ApiaryWeb.SettingsComponents do
 
   slot :context,
     doc:
-      "why the section exists and what it changes, in a column beside it (`ApiaryWeb.PageComponents.context_column/1`)" do
+      "why the section exists and what it changes, in a column beside it (`QoryUI.Page.context_column/1`)" do
     attr :about, :string,
       required: true,
       doc: "the column's heading: About and the page's topic, such as \"About harnesses\""
@@ -462,31 +462,7 @@ defmodule ApiaryWeb.SettingsComponents do
   slot :inner_block, required: true, doc: "the button"
   slot :note, doc: "the muted line"
 
-  def save(assigns) do
-    ~H"""
-    <div id={@id} class="q-save">
-      {render_slot(@inner_block)}
-      <.button
-        :if={@cancel && @cancel_by == "patch"}
-        id={@id && "#{@id}-cancel"}
-        patch={@cancel}
-      >
-        {gettext("Cancel")}
-      </.button>
-      <.button
-        :if={@cancel && @cancel_by == "navigate"}
-        id={@id && "#{@id}-cancel"}
-        navigate={@cancel}
-      >
-        {gettext("Cancel")}
-      </.button>
-      <.button :if={@cancel && @cancel_by == "href"} id={@id && "#{@id}-cancel"} href={@cancel}>
-        {gettext("Cancel")}
-      </.button>
-      <span :if={@note != []}>{render_slot(@note)}</span>
-    </div>
-    """
-  end
+  def save(assigns), do: QoryUI.Form.save(assigns)
 
   @doc """
   workspace_address/1 is the line under a workspace's name field, on Workspace settings and
@@ -910,10 +886,10 @@ defmodule ApiaryWeb.SettingsComponents do
 
   @doc """
   deletion_confirm/1 is the confirmation of a deletion, in place where it was asked for
-  (a danger zone's line, `danger_action/1`, or a row of a list, `CoreComponents.table/1`'s
+  (a danger zone's line, `danger_action/1`, or a row of a list, `QoryUI.Lists.table/1`'s
   `confirm` slot), never a dialog: a form, `id`-form, of what is lost (`:lost`), the field
   asked to confirm (`:field`), such as the slug typed, which takes the focus, then the
-  `CoreComponents.inline_confirm/1` (`id`-confirming), its question and its red button,
+  `QoryUI.Lists.inline_confirm/1` (`id`-confirming), its question and its red button,
   Yes, delete (`id`-confirm; other words in `confirm_label`, and in `busy_label` for
   Deleting while it acts, as a removal's Yes, remove and Removing), enabled once `ready`,
   beside Cancel, which takes the focus where there is no field to type. Cancel and

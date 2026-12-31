@@ -171,8 +171,6 @@ defmodule ApiaryWeb.NodeLive.Gateways do
       <.page_form
         id="new-gateway"
         title={gettext("New gateway")}
-        cancel={list_path(@current_scope)}
-        cancel_by="patch"
       >
         <:description>
           {gettext(

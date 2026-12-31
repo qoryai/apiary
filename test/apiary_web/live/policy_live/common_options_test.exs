@@ -135,7 +135,7 @@ defmodule ApiaryWeb.PolicyLive.CommonOptionsTest do
 
       reading = typed(socket, "telemetry.example", "deny").assigns.reading
 
-      assert ApiaryWeb.RichText.plain_text(reading.text) =~
+      assert QoryUI.RichText.plain_text(reading.text) =~
                "It holds in every workspace and repository, and no rule of theirs can allow it."
     end
   end

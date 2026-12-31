@@ -3,7 +3,7 @@ defmodule ApiaryWeb.RunComponents do
   The components the runs list, the run page and Network access share: the run
   state badge and the state's mark in a row, durations and times that tick in the
   browser, the key and value strip, label chips, the alive indicator, what a list of runs
-  adds to `CoreComponents`' list controls (a Filter menu section's options, the rail of
+  adds to `QoryUI.Lists`' controls (a Filter menu section's options, the rail of
   targets, the pager; docs/ui.md, Lists), a target's one notation, the runs table and the
   preview beside it, the filter chips the Activity page keeps, tabs, the connection row
   with its reason, the connections tables (the content of Network access, with a row's
@@ -29,11 +29,11 @@ defmodule ApiaryWeb.RunComponents do
   use ApiaryWeb, :verified_routes
   use Gettext, backend: ApiaryWeb.Gettext
 
-  import ApiaryWeb.RichText
+  import QoryUI.RichText
   import ApiaryWeb.ExternalText, only: [external_text: 1]
 
-  import ApiaryWeb.CoreComponents, only: [avatar: 1, badge: 1, mono: 1, term: 1]
-  import QoryUI.Core, only: [button: 1, icon: 1, notice: 1]
+  import ApiaryWeb.CoreComponents, only: [avatar: 1]
+  import QoryUI.Core, only: [badge: 1, mono: 1, term: 1, button: 1, icon: 1, notice: 1]
 
   alias ApiaryWeb.Format
   # Called by its full name below: `PolicyComponents` imports this module.
@@ -1099,14 +1099,14 @@ defmodule ApiaryWeb.RunComponents do
   @doc """
   The tooltip of a subject's link: its title and the host its url leads to, as the url
   parses, "Login redirects to a blank page · tracker.example.com", or the host alone. A
-  subject whose url may not be a link (`ApiaryWeb.CoreComponents.external_url?/1`) has its
+  subject whose url may not be a link (`QoryUI.Core.external_url?/1`) has its
   title alone, or nil. Plain text: a tooltip holds no markup. Both are shown as a text
   an external system sent is (`Apiary.ExternalText.present/1`), and one with nothing
   left to show, or only whitespace, is none.
   """
   def subject_tip(subject) do
     url = subject["url"]
-    host = if ApiaryWeb.CoreComponents.external_url?(url), do: URI.parse(url).host
+    host = if QoryUI.Core.external_url?(url), do: URI.parse(url).host
 
     shown =
       [subject["title"], host]
@@ -1751,7 +1751,7 @@ defmodule ApiaryWeb.RunComponents do
 
   ## The controls of a list
 
-  # A list is narrowed one way (docs/ui.md, Lists), with `CoreComponents`' views, search,
+  # A list is narrowed one way (docs/ui.md, Lists), with `QoryUI.Lists`' views, search,
   # Filter menu, Sort and tokens. What a list of runs adds is here: the content of a
   # Filter menu's section (`filter_options/1`, `filter_check/1`), the rail of targets
   # beside the list from 1280 px, and the pager.
@@ -4183,7 +4183,7 @@ defmodule ApiaryWeb.RunComponents do
   for a run's row, `"dst-<hash>"` for the workspace's).
 
   Both are one row spec, with no tint and no mark, and fit their width: columns join as the
-  table's width grows (a container query, as `CoreComponents.table/1`'s `from`), so
+  table's width grows (a container query, as `QoryUI.Lists.table/1`'s `from`), so
   nothing is cut at the right. The reason and the attempts from 600 px (below it, the
   reason is a line under the host), the last seen from 780, the runs from 840; the host
   and its split never go, and the host is never cut. A run's is the same without the runs,

@@ -4,7 +4,7 @@ defmodule ApiaryWeb.PageComponentsTest do
   import Phoenix.LiveViewTest
   import Phoenix.Component, only: [sigil_H: 2]
   import ApiaryWeb.PageComponents
-  import QoryUI.Page, only: [page_header: 1]
+  import QoryUI.Page, except: [page_tabs: 1]
   import QoryUI.Core, only: [button: 1]
 
   defp attribute(html, selector, name) do
@@ -280,7 +280,7 @@ defmodule ApiaryWeb.PageComponentsTest do
 
     html =
       rendered_to_string(~H"""
-      <.page_form id="new-node" title="New machine" cancel="/acme/shop/machines" cancel_by="patch">
+      <.page_form id="new-node" title="New machine">
         <form id="new-node-form"></form>
       </.page_form>
       """)

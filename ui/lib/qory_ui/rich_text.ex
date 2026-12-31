@@ -1,8 +1,8 @@
-defmodule ApiaryWeb.RichText do
+defmodule QoryUI.RichText do
   @moduledoc """
-  Whole translated sentences with marked-up parts (`docs/lingo.md`): a sentence is one
+  Whole translated sentences with marked-up parts: a sentence is one
   msgid, and the parts of it that are marked up (a count in bold, a host in mono, a link,
-  a clock) are its bindings.
+  a time) are its bindings.
 
       <.rich text={rich_gettext("Invitation sent to %{email}.", email: {:b, invitation.email})} />
 
@@ -12,7 +12,7 @@ defmodule ApiaryWeb.RichText do
   sentence as text, so a binding that holds `%{...}` or any other mark stays what it is.
   They translate with the calling module's backend, the one its
   `use Gettext, backend: ...` names, as `gettext/2` does, and so extract into its
-  catalogues: the core's for a core module, an edition's for the edition's.
+  catalogues.
 
   Rich text is a binary, a list of rich text, or one of:
 
@@ -21,12 +21,12 @@ defmodule ApiaryWeb.RichText do
     * `{:m, text}`, `{:m, text, class}`: monospace, a host or a target
     * `{:code, text}`, `{:code, text, class}`: a chip of code, a rule or a path
     * `{:bad, rich}`: in the denied hue
-    * `{:bdi, rich}`: isolated (`<bdi>`), for words Forager gave, such as a run's
-      title, so a bidirectional character in them reorders nothing of the sentence
-    * `{:nowrap, rich}`: on one line, such as "Run 14"
+    * `{:bdi, rich}`: isolated (`<bdi>`), for words from elsewhere, such as a title
+      someone wrote, so a bidirectional character in them reorders nothing of the sentence
+    * `{:nowrap, rich}`: on one line, such as "Page 14"
     * `{:link, path, rich}`, `{:link, path, rich, class}`: a link that navigates
     * `{:href, url, rich}`, `{:href, url, rich, class}`: a link that loads a page
-    * `{:term, word, standard}`: a word with its standard term on hover (`CoreComponents.term/1`)
+    * `{:term, word, standard}`: a word with its standard term on hover (`QoryUI.Core.term/1`)
     * `{:part, name}`: the `:part` slot of that name, for markup a template writes
     * anything already safe HTML: a rendered component or `{:safe, iodata}`
     * `nil`, which is nothing
@@ -34,10 +34,6 @@ defmodule ApiaryWeb.RichText do
   Everything else is interpolated, so everything is escaped.
   """
   use Phoenix.Component
-
-  # `CoreComponents` writes its own sentences with this module, so `term/1` is called by
-  # its full name: a call at render, no compile-time dependency.
-  alias ApiaryWeb.CoreComponents
 
   @binding ~r/%\{(\w+)\}/
 
@@ -54,7 +50,7 @@ defmodule ApiaryWeb.RichText do
     quote do
       require Gettext.Macros
 
-      ApiaryWeb.RichText.split(
+      QoryUI.RichText.split(
         Gettext.Macros.gettext(unquote(msgid), unquote(placeholders(bindings))),
         unquote(bindings)
       )
@@ -66,7 +62,7 @@ defmodule ApiaryWeb.RichText do
     quote do
       require Gettext.Macros
 
-      ApiaryWeb.RichText.split(
+      QoryUI.RichText.split(
         Gettext.Macros.pgettext(
           unquote(msgctxt),
           unquote(msgid),
@@ -81,13 +77,13 @@ defmodule ApiaryWeb.RichText do
   `ngettext/4` whose bindings are rich text, as `rich_gettext/2`. `%{count}` is the raw
   number; to show it formatted or marked up, give it a separate binding:
 
-      rich_ngettext("%{number} run", "%{number} runs", n, number: {:b, Format.number(n)})
+      rich_ngettext("%{number} member", "%{number} members", n, number: {:b, "1,204"})
   """
   defmacro rich_ngettext(msgid, msgid_plural, count, bindings \\ []) do
     quote do
       require Gettext.Macros
 
-      ApiaryWeb.RichText.split(
+      QoryUI.RichText.split(
         Gettext.Macros.ngettext(
           unquote(msgid),
           unquote(msgid_plural),
@@ -132,7 +128,7 @@ defmodule ApiaryWeb.RichText do
   end
 
   @doc """
-  plain_text/2 is the words of rich text without its markup, for where only text goes,
+  The words of rich text without its markup, for where only text goes,
   such as the `title` that shows a cut line whole. A `{:part, name}` is the text `parts`
   gives it (none without); a rendered component or safe HTML has no words here.
 
@@ -173,8 +169,8 @@ defmodule ApiaryWeb.RichText do
   Renders rich text. A `{:part, name}` in it is filled by the `:part` slot of that name,
   so a template can put markup in a sentence:
 
-      <.rich text={rich_gettext("Last heard %{time}", time: {:part, :time})}>
-        <:part name={:time}><.clock at={@run.last_event_at} id="last-event-at" /></:part>
+      <.rich text={rich_gettext("Last seen %{time}", time: {:part, :time})}>
+        <:part name={:time}><time datetime={@seen}>{@seen}</time></:part>
       </.rich>
   """
   attr :text, :any, required: true
@@ -265,7 +261,7 @@ defmodule ApiaryWeb.RichText do
 
   defp piece(%{piece: {:term, word, standard}} = assigns) do
     assigns = assign(assigns, word: word, standard: standard)
-    ~H|<CoreComponents.term word={@word} standard={@standard} class="q-tip-wide" />|
+    ~H|<QoryUI.Core.term word={@word} standard={@standard} class="q-tip-wide" />|
   end
 
   defp piece(%{piece: {:part, name}} = assigns) do

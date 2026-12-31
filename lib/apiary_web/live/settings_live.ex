@@ -1024,7 +1024,7 @@ defmodule ApiaryWeb.SettingsLive do
     do: is_integer(workspace.events_retention_days) or is_integer(workspace.log_retention_days)
 
   # What describes a retention field: the line under the fields, unless the field shows an
-  # error, which then describes it: `CoreComponents.input/1` writes its own
+  # error, which then describes it: `QoryUI.Form.input/1` writes its own
   # aria-describedby from its errors, before one passed to it, and a browser keeps the
   # first.
   defp described_by(field, id) do

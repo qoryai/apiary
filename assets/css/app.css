@@ -470,19 +470,6 @@
     }
   }
 
-  /* ---- A form as a page of its own (PageComponents.page_form) ---- */
-  .q-form-page {
-    display: grid;
-    max-width: 45rem;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 20px;
-  }
-  .q-form-page-body {
-    display: grid;
-    min-width: 0;
-    gap: 16px;
-  }
-
   /* ---- The set-up frame (SetUpComponents.frame): steps, form, context ----
      From 1280 px three columns: the steps 220 px, the form 480 px, the context 320 px.
      From 1024 px the steps are a bar on top, the form and its context beside each other
@@ -537,7 +524,7 @@
     color: var(--color-base-content);
   }
 
-  /* The context is the settings pages' column (.q-context, PageComponents.context_column),
+  /* The context is the settings pages' column (.q-context, QoryUI.Page.context_column),
      in the frame's third column; its numbered steps have faint numbers. */
   .q-su-frame .q-context ol li::marker {
     color: var(--q-faint);
@@ -851,58 +838,13 @@
     align-items: center;
     gap: 8px;
   }
-  /* A section with its context column (PageComponents.context_column/1): the form keeps
+  /* A section with its context column (QoryUI.Page.context_column/1): the form keeps
      its 720 px, the column takes 300 px beside it once the section has 840 px, and goes
      under the form below that. At 1440 px with the sidebar and the second column, the
      section has 920 px: the form takes 580. */
   .q-settings-main-context {
     max-width: 66.25rem;
     container-type: inline-size;
-  }
-  .q-context-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 45rem);
-    gap: 24px;
-    align-items: start;
-  }
-  @container (min-width: 52.5rem) {
-    .q-context-grid {
-      grid-template-columns: minmax(0, 45rem) 18.75rem;
-      column-gap: 40px;
-    }
-  }
-  .q-context-main {
-    display: grid;
-    min-width: 0;
-    grid-template-columns: minmax(0, 1fr);
-    align-content: start;
-    gap: 20px;
-  }
-  .q-context {
-    display: grid;
-    min-width: 0;
-    align-content: start;
-    gap: 10px;
-    padding-top: 4px;
-    color: var(--q-muted);
-    font-size: 0.84375rem;
-    line-height: 1.3125rem;
-  }
-  .q-context-h,
-  .q-context h3 {
-    color: var(--color-base-content);
-    font-size: 0.8125rem;
-    line-height: 1.25rem;
-    font-weight: 600;
-  }
-  .q-context h3 {
-    margin-top: 8px;
-  }
-  .q-context ol {
-    display: grid;
-    gap: 4px;
-    padding-left: 1.25rem;
-    list-style: decimal;
   }
   /* From 1024 px: a column of sections at the page's left edge, the section beside it; the
      current one in the text colour on a light fill, no icon and no stripe. */
@@ -945,168 +887,6 @@
       margin-left: auto;
     }
   }
-  /* A part of a settings section: its fields or its list on the page, no card. */
-  .q-part {
-    display: grid;
-    min-width: 0;
-    gap: 16px;
-    align-content: start;
-  }
-  .q-part + .q-part {
-    margin-top: 16px;
-  }
-  .q-part-h {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    font-size: 0.875rem;
-    line-height: 1.25rem;
-    font-weight: 600;
-  }
-  /* On a person's page the part's heading is an h2 over a rule. */
-  .q-part-h2 {
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--q-border-subtle);
-    font-size: 1rem;
-    line-height: 1.5rem;
-  }
-  .q-part-n {
-    color: var(--q-faint);
-    font-size: 0.78125rem;
-    font-weight: 400;
-    font-variant-numeric: tabular-nums;
-  }
-  .q-form {
-    display: grid;
-    gap: 18px;
-  }
-  .q-form-two {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-    align-items: start;
-  }
-  @media (min-width: 600px) {
-    .q-form-two {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    }
-  }
-  /* A confirmation in place (`CoreComponents.inline_confirm/1`): the question, what
-     happens, the button and Cancel, on one line that wraps; on a table's row, the row
-     tinted. */
-  .q-confirm {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 16px;
-    min-width: 0;
-  }
-  .q-confirm-what {
-    flex: 1 1 18rem;
-    min-width: 0;
-  }
-  .q-confirm-q {
-    font-size: 0.8125rem;
-    line-height: 1.25rem;
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
-  .q-confirm-sub {
-    color: var(--q-muted);
-    font-size: 0.8125rem;
-    line-height: 1.25rem;
-  }
-  .q-confirm-act {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 8px;
-  }
-  tr.q-confirming > td.q-confirm-cell {
-    padding-inline: 1rem;
-    background-color: var(--color-base-200);
-    white-space: normal;
-  }
-  /* A table wider than its box scrolls sideways, and its cell across the row with it: the
-     confirmation stays in the box's view wherever it is scrolled, as wide as the box
-     (`q-tbl`, the container) less the cell's padding, or its buttons would sit off to the
-     right and its question off to the left, out of sight. */
-  tr.q-confirming > td.q-confirm-cell > .q-confirm-view {
-    position: sticky;
-    left: 1rem;
-    max-width: calc(100cqi - 2rem);
-  }
-  /* What cannot be undone: the row in the error's soft colour. */
-  tr.q-confirming > td.q-confirm-cell:has(.btn-error) {
-    background-color: color-mix(in oklab, var(--q-error-soft) 45%, var(--color-base-100));
-  }
-  /* A form's foot: its button and one muted line beside it. */
-  .q-save {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 12px;
-    color: var(--q-muted);
-    font-size: 0.8125rem;
-    line-height: 1.25rem;
-  }
-  .q-foot-note {
-    max-width: 80ch;
-    color: var(--q-faint);
-    font-size: 0.78125rem;
-    line-height: 1.125rem;
-  }
-  /* A list on the page between rules, such as the owners. */
-  .q-plain-list {
-    border-top: 1px solid var(--q-border-subtle);
-  }
-  .q-plain-list > li {
-    display: flex;
-    flex-wrap: wrap;
-    min-height: 2.75rem;
-    align-items: center;
-    gap: 4px 10px;
-    padding-block: 6px;
-    border-bottom: 1px solid var(--q-border-subtle);
-  }
-  /* A switch (`<.switch>`): a track with a 3:1 boundary in both states, the knob moving
-     to the right and the track filling with honey when on; its label beside it and the
-     description under both. */
-  .q-toggle-line {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 4px 12px;
-  }
-  .q-toggle {
-    position: relative;
-    width: 2.25rem;
-    height: 1.25rem;
-    flex: none;
-    border: 1px solid var(--q-border-field);
-    border-radius: 999px;
-    background-color: var(--color-base-200);
-    transition: background-color 120ms var(--q-ease-out), border-color 120ms var(--q-ease-out);
-  }
-  .q-toggle::after {
-    content: "";
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 0.875rem;
-    height: 0.875rem;
-    border-radius: 999px;
-    background-color: var(--q-muted);
-    transition: transform 120ms var(--q-ease-out), background-color 120ms var(--q-ease-out);
-  }
-  .q-toggle[aria-checked="true"] {
-    border-color: color-mix(in oklab, var(--color-primary) 70%, var(--color-base-content));
-    background-color: var(--color-primary);
-  }
-  .q-toggle[aria-checked="true"]::after {
-    transform: translateX(1rem);
-    background-color: var(--color-primary-content);
-  }
   /* A ghost button whose small switch says whether it is on (the timeline's Connections
      inline): no border, no fill, the button's aria-pressed the state. */
   .q-cx-toggle {
@@ -1131,23 +911,6 @@
   .q-cx-toggle .q-toggle[data-on]::after {
     transform: translateX(0.625rem);
     background-color: var(--color-primary-content);
-  }
-  .q-toggle:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-  }
-  .q-toggle-label {
-    font-size: 0.875rem;
-    line-height: 1.25rem;
-    font-weight: 500;
-    cursor: pointer;
-  }
-  .q-toggle-description {
-    grid-column: 2;
-    max-width: 72ch;
-    color: var(--q-muted);
-    font-size: 0.8125rem;
-    line-height: 1.25rem;
   }
 
   /* Preferences' theme: three radios, each a picture of its theme in the theme's own
@@ -1582,442 +1345,15 @@
   }
 }
 
-/* ==== Lists: the row spec and a list's controls (`CoreComponents.table/1`, `row_menu/1`,
-   `views/1`, `list_search/1`, `filter_menu/1`, `sort_menu/1`, `filter_tokens/1`,
-   `state_word/1`, `sparkline/1`). docs/ui.md, Lists. ==== */
+/* ==== Lists: what the shared look (ui/priv/css/lists.css) does not have. docs/ui.md,
+   Lists. ==== */
 @layer qory {
-  /* ---- The row: the title is the only strong text; the rest small and muted ---- */
-  .q-tbl {
-    container-type: inline-size;
-  }
-  .q-td-title,
-  .q-title {
-    color: var(--color-base-content);
-    font-size: 0.875rem;
-    line-height: 1.25rem;
-    font-weight: 500;
-  }
-  .q-title-mono {
-    color: var(--color-base-content);
-    font-family: var(--font-mono);
-    font-size: 0.8125rem;
-    line-height: 1.25rem;
-    font-weight: 500;
-  }
-  /* A secondary word beside the title: an id, a slug, "you". */
-  .q-side {
-    color: var(--q-faint);
-    font-size: 0.78125rem;
-    font-weight: 400;
-  }
-  .q-side.q-mono,
-  .q-mono.q-side {
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-  }
-  .q-hot {
-    color: var(--color-base-content);
-  }
-  .q-faint {
-    color: var(--q-faint);
-  }
-  .q-muted {
-    color: var(--q-muted);
-  }
-  .q-mono {
-    font-family: var(--font-mono);
-  }
-  /* A cell's one line that gives way to the other columns: cut with an ellipsis down to a
-     floor, its element carrying the whole text as a title. break-all cuts at the last
-     letter that fits, not at the last whole word. Scoped to a list table, so it outranks a
-     nowrap that a word's class sets (`.q-tname`). */
-  .q-tbl .q-cut {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 1;
-    line-clamp: 1;
-    overflow: hidden;
-    white-space: normal;
-    word-break: break-all;
-    min-width: 5ch;
-  }
-  /* A line that breaks between its parts (its child elements, the words of plain text)
-     and never inside one, only where one line does not fit. */
-  .q-tbl .q-parts {
-    white-space: normal;
-  }
-  .q-tbl .q-parts > * {
-    white-space: nowrap;
-  }
-  /* A text input with a prefix (`<.input prefix>`): the prefix in mono, muted, on the
-     field's own border, and the input completing it as one field. */
-  .q-input-prefix {
-    display: flex;
-    align-items: stretch;
-    min-width: 0;
-  }
-  .q-input-prefix > span {
-    display: flex;
-    flex: none;
-    align-items: center;
-    padding-inline: 0.625rem;
-    border: 1px solid var(--q-border-field);
-    border-right: 0;
-    border-radius: var(--radius-field) 0 0 var(--radius-field);
-    background-color: var(--color-base-200);
-    color: var(--q-muted);
-    font-family: var(--font-mono);
-    font-size: 12.5px;
-    white-space: nowrap;
-  }
-  .q-input-prefix > .input {
-    border-radius: 0 var(--radius-field) var(--radius-field) 0;
-    font-family: var(--font-mono);
-    font-size: 12.5px;
-  }
-  /* A row out of use (revoked, suspended, deleted): its title steps down to muted. */
-  .table tr.row-off .q-td-title,
-  .table tr.row-off .q-title {
-    color: var(--q-muted);
-    font-weight: 400;
-  }
-  .table tr.row-off td {
-    color: var(--q-faint);
-  }
-  /* Columns that show from a width of the table's own, not the screen's; and q-to-sm,
-     the opposite, a part shown only below that width, with the display it has. */
-  .q-tbl :is(th, td):is(.q-from-sm, .q-from-md, .q-from-lg) {
-    display: none;
-  }
-  @container (min-width: 600px) {
-    .q-tbl :is(th, td).q-from-sm {
-      display: table-cell;
-    }
-    .q-tbl .q-to-sm {
-      display: none;
-    }
-  }
-  @container (min-width: 1000px) {
-    .q-tbl :is(th, td).q-from-md {
-      display: table-cell;
-    }
-  }
-  @container (min-width: 1300px) {
-    .q-tbl :is(th, td).q-from-lg {
-      display: table-cell;
-    }
-  }
-  /* Where the table is narrow, an id beside the title gives way to the other columns, one
-     that carries a title included. */
-  @container (max-width: 599px) {
-    .q-tbl .q-side.q-mono,
-    .q-tbl .q-nm > .q-side.q-mono[title] {
-      display: none;
-    }
-  }
-  /* The name cell of a person or a thing with a mark: avatar, name, faint words. */
-  .q-nm {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    gap: 0.625rem;
-  }
-  .q-nm > .q-title,
-  .q-nm > .q-title-mono {
-    flex: none;
-    max-width: min(48ch, 42cqi);
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .q-nm > .q-side {
-    flex: none;
-  }
-  /* A secondary word beside a title that carries its whole text as a title attribute (a
-     note, an id, "Set for …") gives way to the other columns, cut down to a floor of about
-     ten letters, less on a phone; one without a title ("you") keeps its width. */
-  .q-tbl .q-nm > .q-side[title] {
-    flex: 0 1 auto;
-    min-width: min(10ch, 14cqi);
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 1;
-    line-clamp: 1;
-    overflow: hidden;
-    white-space: normal;
-    word-break: break-all;
-  }
-  /* A cut name in a name cell gives way too, after the words beside it: a title keeps a
-     larger floor, so the name is the last to give way. */
-  .q-tbl .q-nm > .q-cut {
-    flex: 0 1 auto;
-  }
-  .q-tbl .q-nm > .q-title.q-cut {
-    min-width: min(24ch, 32cqi);
-  }
-
-  /* ---- A state in words: muted; a dot and the text colour when it needs someone ---- */
-  .q-stw {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--q-muted);
-    white-space: nowrap;
-  }
-  .q-stw-hot {
-    color: var(--color-base-content);
-  }
-  .q-stw-dot {
-    width: 8px;
-    height: 8px;
-    flex: none;
-    border-radius: 9999px;
-    background-color: var(--color-warning);
-  }
-  .q-stw-error .q-stw-dot {
-    background-color: var(--color-error);
-  }
-  .q-stw-info .q-stw-dot {
-    background-color: var(--color-info);
-  }
-  /* A state of several words that breaks onto a further line rather than widen the
-     table: lock_of/1's "Set aside: locked above the workspace". */
-  .q-stw.q-stw-wrap {
-    white-space: normal;
-  }
-
-  /* ---- The ⋯ menu of a row: faint until the row is read, a list in the top layer ---- */
-  .q-rowmenu-btn {
-    color: var(--q-faint);
-  }
-  .q-rowmenu-btn:hover,
-  .q-rowmenu-btn[aria-expanded="true"] {
-    color: var(--color-base-content);
-  }
-  .q-rowmenu-btn[aria-expanded="true"] {
-    background-color: var(--color-base-300);
-  }
-  .q-rowmenu:not(:has(li)) {
-    display: none;
-  }
-  .q-rowmenu-list {
-    min-width: 13.75rem;
-    max-width: min(22rem, calc(100vw - 16px));
-    max-height: min(28rem, calc(100dvh - 16px));
-    overflow: auto;
-    border: 0;
-    color: var(--color-base-content);
-  }
-  .q-rowmenu-list:popover-open {
-    display: flex;
-  }
-  .menu .q-mi > :is(a, button) {
-    justify-content: flex-start;
-  }
-  .menu .q-mi-hint > :is(a, button) {
-    height: auto;
-    align-items: flex-start;
-    padding-block: 0.375rem;
-  }
-  .q-mi-t {
-    display: grid;
-    min-width: 0;
-  }
-  .q-mi-t > span {
-    color: var(--q-faint);
-    font-size: 0.75rem;
-    line-height: 1rem;
-    white-space: normal;
-  }
-  .q-mi-ck {
-    display: grid;
-    width: 1rem;
-    flex: none;
-    place-items: center;
-    color: var(--color-accent);
-  }
-  .q-mi-hint .q-mi-ck {
-    margin-top: 1px;
-  }
-  .menu .q-mh {
-    display: grid;
-    gap: 0;
-    padding: 0.375rem 0.5rem 0.25rem;
-    line-height: 1.125rem;
-  }
-  /* In a menu with a choice of one, every item's words start after the check mark. */
-  .q-rowmenu-list:has([role="menuitemradio"]) .q-mi > :is(a, button) > .q-mi-t:first-child {
-    padding-left: 1.5rem;
-  }
-  .q-rowmenu-list:has([role="menuitemradio"]) .q-mh {
-    padding-left: 2rem;
-  }
-  /* daisyUI pads every child of a menu's item; a heading's words are not controls. */
-  .menu .q-mh > span {
-    display: block;
-    padding: 0;
-    border-radius: 0;
-  }
-  .q-mh-t {
-    overflow: hidden;
-    font-size: 0.8125rem;
-    font-weight: 500;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .q-mh-s {
-    color: var(--q-faint);
-    font-size: 0.75rem;
-    line-height: 1rem;
-  }
-
-  /* ---- A list's bar: views as tabs, a search, one Filter menu, Sort; tokens under it ---- */
-  .q-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-  .q-bar > .q-grow {
-    flex: 1;
-  }
-  .q-views {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .q-views > a {
-    display: inline-flex;
-    height: 30px;
-    align-items: center;
-    gap: 6px;
-    padding: 0 10px;
-    border-radius: var(--radius-field);
-    color: var(--q-muted);
-    font-size: 0.8125rem;
-    white-space: nowrap;
-    transition: background-color 120ms var(--q-ease-out);
-  }
-  .q-views > a:hover {
-    background-color: var(--color-base-300);
-    color: var(--color-base-content);
-  }
-  .q-views > a[aria-current="page"] {
-    background-color: var(--color-base-300);
-    color: var(--color-base-content);
-    font-weight: 500;
-  }
-  .q-views-n {
-    color: var(--q-faint);
-    font-size: 0.75rem;
-    font-weight: 400;
-    font-variant-numeric: tabular-nums;
-  }
   /* Faint text is under 4.5:1 on a filled pill or a honey row: there, what is faint is
      drawn muted. The token is redefined on the fill, so every faint word inside follows. */
-  .q-views > a:is(:hover, [aria-current="page"]),
   .q-rail-list a:is(:hover, [aria-current="true"]),
   .q-vlist > a[aria-current],
   :is(tr, li).q-ruled {
     --q-faint: var(--q-muted);
-  }
-  .q-views > a[aria-current="page"] .q-views-n {
-    font-weight: 500;
-  }
-  /* A line under the views that says how they count, where it is not plain. */
-  .q-views-note {
-    margin-top: -4px;
-    color: var(--q-muted);
-    font-size: 0.78125rem;
-  }
-  .q-find {
-    width: min(320px, 100%);
-  }
-  .q-find label {
-    position: relative;
-    display: block;
-  }
-  .q-find-i {
-    position: absolute;
-    z-index: 1;
-    left: 10px;
-    top: 50%;
-    translate: 0 -50%;
-    color: var(--q-faint);
-    pointer-events: none;
-  }
-  .q-find input {
-    width: 100%;
-    padding-left: 32px;
-  }
-  .q-listmenu-n {
-    min-width: 18px;
-    height: 18px;
-    padding: 0 5px;
-    border-radius: 9px;
-    background-color: var(--color-base-300);
-    color: var(--q-muted);
-    font-size: 0.75rem;
-    line-height: 18px;
-    font-variant-numeric: tabular-nums;
-  }
-  .q-tokens {
-    display: flex;
-    min-width: 0;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-  }
-  /* A token is never wider than its line: a long value (`q-tok-v`) ends in an ellipsis,
-     whole in its title, and the key and the × keep their place. */
-  .q-tok {
-    display: inline-flex;
-    min-width: 0;
-    max-width: 100%;
-    height: 24px;
-    align-items: center;
-    gap: 4px;
-    padding: 0 4px 0 8px;
-    border-radius: var(--radius-selector);
-    background-color: var(--color-base-300);
-    color: var(--color-base-content);
-    font-size: 0.78125rem;
-    white-space: nowrap;
-  }
-  .q-tok-k {
-    flex: none;
-  }
-  .q-tok-v {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .q-tok-x {
-    display: grid;
-    width: 18px;
-    height: 18px;
-    flex: none;
-    place-items: center;
-    border-radius: 3px;
-    color: var(--q-faint);
-  }
-  .q-tok-x:hover {
-    background-color: var(--q-border-subtle);
-    color: var(--color-base-content);
-  }
-  .q-tok-clear {
-    color: var(--color-accent);
-    font-size: 0.78125rem;
-    font-weight: 500;
-  }
-  .q-tok-clear:hover {
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
-  @media (max-width: 767.98px) {
-    .q-find {
-      width: 100%;
-    }
   }
 
   /* ---- Sparkline: runs a day, today in ink ---- */
@@ -2036,113 +1372,12 @@
   .q-spark rect.q-spark-zero {
     fill: var(--q-border-strong);
   }
-
-  /* ---- A block: one box, a band, then rows or lines; nothing inside it has a border of
-     its own (the overviews) ---- */
-  .q-blk {
-    container-type: inline-size;
-    min-width: 0;
-    overflow: clip;
-    border: 1px solid var(--q-border-subtle);
-    border-radius: var(--radius-box);
-    background-color: var(--color-base-100);
-  }
-  .q-band {
-    display: flex;
-    min-height: 40px;
-    align-items: center;
-    gap: 10px;
-    padding: 0 16px;
-    border-bottom: 1px solid var(--q-border-subtle);
-    background-color: var(--color-base-200);
-  }
-  .q-band h2 {
-    font-size: 0.875rem;
-    line-height: 1.25rem;
-    font-weight: 600;
-  }
-  .q-band-n {
-    color: var(--q-muted);
-    font-size: 0.78125rem;
-    font-variant-numeric: tabular-nums;
-  }
-  .q-band-hint {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--q-faint);
-    font-size: 0.78125rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .q-band > .q-grow {
-    flex: 1;
-  }
-  .q-band-do,
-  .q-do {
-    color: var(--color-accent);
-    font-size: 0.78125rem;
-    font-weight: 500;
-    white-space: nowrap;
-  }
-  .q-band-do:hover,
-  .q-do:hover {
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
-  .q-more {
-    display: flex;
-    height: 38px;
-    align-items: center;
-    gap: 6px;
-    padding: 0 16px;
-    border-top: 1px solid var(--q-border-subtle);
-    color: var(--color-accent);
-    font-size: 0.8125rem;
-    transition: background-color 120ms var(--q-ease-out);
-  }
-  .q-more:hover {
-    background-color: var(--color-base-200);
-  }
-  .q-rows {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .q-rows > li + li {
-    border-top: 1px solid var(--q-border-subtle);
-  }
-  /* Key-value lines: a faint key, a value in the text colour, muted details. */
-  .q-kvl {
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    gap: 8px 16px;
-    margin: 0;
-    padding: 14px 16px;
-    font-size: 0.78125rem;
-    line-height: 1.125rem;
-  }
-  .q-kvl dt {
-    color: var(--q-faint);
-  }
-  .q-kvl dd {
-    min-width: 0;
-    margin: 0;
-    color: var(--color-base-content);
-  }
 }
 
 /* ==== Runs and connections: the shared components of run_components.ex ====
    Class names carry a `q-` prefix, which keeps them clear of daisyUI's own `.tabs`,
    `.label`, `.filter` and `.mark` (docs/ui.md). */
 @layer qory {
-  /* Long tooltips (sentences) wrap. */
-  .q-tip-wide[data-tip]::before {
-    white-space: normal;
-    width: max-content;
-    max-width: 16.25rem;
-    text-align: left;
-  }
-
   /* ---- Run state badge ---- */
   .q-state {
     padding-left: 5px;
@@ -2292,13 +1527,6 @@
   .q-filter-search {
     width: 100%;
     margin-bottom: 4px;
-  }
-  .q-filter-options {
-    display: grid;
-    gap: 1px;
-  }
-  .q-filter-options > li[hidden] {
-    display: none;
   }
   .q-filter-option {
     display: flex;
@@ -2508,101 +1736,6 @@
     color: var(--q-muted);
   }
 
-  /* A Filter menu of sections (`CoreComponents.filter_menu/1` with `section`s): the
-     sections, then the one chosen, in a dialog under the button. */
-  .q-fm {
-    position: relative;
-    flex: none;
-  }
-  .q-fm-panel {
-    top: 100%;
-    right: 0;
-    width: 18.5rem;
-    max-height: min(30rem, calc(100dvh - 9rem));
-    margin-top: 6px;
-    overflow-y: auto;
-    padding: 0.375rem;
-    border-radius: var(--radius-box);
-    background-color: var(--color-base-100);
-    box-shadow: var(--q-shadow-pop);
-    outline: none;
-  }
-  .q-fm-h {
-    padding: 0.375rem 0.5rem 0.25rem;
-    color: var(--q-faint);
-    font-size: 0.71875rem;
-    font-weight: 500;
-  }
-  .q-fm-opt {
-    display: flex;
-    width: 100%;
-    height: 2rem;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0 0.5rem;
-    border-radius: var(--radius-field);
-    font-size: 0.8125rem;
-    text-align: left;
-    cursor: pointer;
-    transition: background-color 120ms var(--q-ease-out);
-  }
-  .q-fm-opt:hover,
-  .q-fm-opt:focus-visible {
-    background-color: var(--color-base-200);
-  }
-  .q-fm-opt [class*="hero-"] {
-    color: var(--q-faint);
-  }
-  .q-fm-label {
-    flex: none;
-  }
-  .q-fm-meta,
-  .q-fm-value {
-    min-width: 0;
-    margin-left: auto;
-    overflow: hidden;
-    font-size: 0.75rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .q-fm-meta {
-    color: var(--q-faint);
-    font-family: var(--font-mono);
-  }
-  .q-fm-value {
-    color: var(--color-base-content);
-    font-weight: 500;
-  }
-  @media (min-width: 1280px) {
-    .q-fm-opt.q-norail {
-      display: none;
-    }
-  }
-  .q-fm-head {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin-bottom: 4px;
-    padding-bottom: 4px;
-    border-bottom: 1px solid var(--q-border-subtle);
-  }
-  .q-fm-back {
-    display: grid;
-    width: 1.75rem;
-    height: 1.75rem;
-    place-items: center;
-    border-radius: var(--radius-field);
-    color: var(--q-muted);
-    cursor: pointer;
-  }
-  .q-fm-back:hover {
-    background-color: var(--color-base-200);
-    color: var(--color-base-content);
-  }
-  .q-fm-title {
-    font-size: 0.8125rem;
-    font-weight: 600;
-  }
   .q-filter-showmore {
     width: 100%;
     margin-top: 2px;
@@ -3295,20 +2428,12 @@
   }
 
   /* ---- Runs table ---- */
-  .q-num {
-    text-align: right !important;
-    font-variant-numeric: tabular-nums;
-  }
   .q-meta {
     color: var(--q-muted);
     font-variant-numeric: tabular-nums;
   }
   .q-zero {
     color: var(--q-faint);
-  }
-  .q-bad {
-    color: var(--q-error-soft-content);
-    font-weight: 500;
   }
   .q-runs tbody:not(:last-child) tr:last-child,
   .q-cxt tbody tr.q-sub {
@@ -3479,98 +2604,6 @@
     border-color: var(--q-border-field);
   }
 
-  /* ---- Tabs ---- */
-  .q-tabs {
-    position: sticky;
-    top: var(--q-bar);
-    z-index: 10;
-    display: flex;
-    gap: 20px;
-    margin-inline: calc(-1 * var(--q-gutter));
-    padding-inline: var(--q-gutter);
-    overflow-x: auto;
-    border-bottom: 1px solid var(--q-border-subtle);
-    background-color: color-mix(in oklab, var(--color-base-100) 90%, transparent);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    scrollbar-width: none;
-  }
-  .q-tabs::-webkit-scrollbar {
-    display: none;
-  }
-  /* A settings section's tabs (`page_tabs place="section"`) stay in the page's flow under
-     its h1: not sticky, no bleed to the gutter, no side padding, and they wrap instead of
-     scrolling sideways. */
-  .q-tabs.q-tabs-section {
-    position: static;
-    flex-wrap: wrap;
-    margin-inline: 0;
-    padding-inline: 0;
-    overflow: visible;
-  }
-  /* The document scrolls, so the room for the top bar and the sticky tab bar is the
-     root's; a section's tabs do not stick, and ask for none. */
-  :root:has(.q-tabs:not(.q-tabs-section)) {
-    scroll-padding-top: calc(var(--q-bar) + 3rem);
-  }
-  .q-tabs > a {
-    display: inline-flex;
-    height: 40px;
-    flex: none;
-    align-items: center;
-    gap: 7px;
-    margin-bottom: -1px;
-    border-bottom: 2px solid transparent;
-    color: var(--q-muted);
-    font-size: 0.875rem;
-    font-weight: 400;
-    white-space: nowrap;
-    outline-offset: -2px;
-    transition: color 120ms var(--q-ease-out);
-  }
-  .q-tabs > a [class*="hero-"] {
-    color: var(--q-faint);
-  }
-  .q-tabs > a:hover {
-    color: var(--color-base-content);
-  }
-  /* The current tab is the current step: honey underneath, the words in the text colour. */
-  .q-tabs > a[aria-current] {
-    border-color: var(--color-primary);
-    color: var(--color-base-content);
-    font-weight: 500;
-  }
-  .q-tabs > a[aria-current] [class*="hero-"] {
-    color: var(--color-accent);
-  }
-  /* A page's Settings, the last tab, set apart at the bar's right end. */
-  .q-tabs > a.q-tabs-end {
-    margin-left: auto;
-  }
-  /* A tab's count, in a filled pill. */
-  .q-tabs-n {
-    display: inline-grid;
-    min-width: 18px;
-    height: 18px;
-    place-items: center;
-    padding-inline: 5px;
-    border-radius: 9px;
-    background-color: var(--color-base-300);
-    color: var(--q-muted);
-    font-size: 0.75rem;
-    font-weight: 400;
-    line-height: 1;
-    font-variant-numeric: tabular-nums;
-  }
-  /* Denials are not a count to read past: red words, no pill. */
-  .q-tabs-bad {
-    min-width: 0;
-    padding-inline: 0;
-    background-color: transparent;
-    color: var(--q-error-soft-content);
-    font-weight: 500;
-  }
-
   /* ---- Connection row ---- */
   .q-cx {
     display: grid;
@@ -3623,16 +2656,6 @@
   .q-cx-denied .q-why b,
   tr.q-denied .q-why b {
     color: var(--q-error-soft-content);
-  }
-  .q-rule {
-    padding: 1px 5px;
-    border: 1px solid var(--q-border-subtle);
-    border-radius: var(--radius-selector);
-    background-color: var(--color-base-100);
-    color: var(--color-base-content);
-    font-size: 0.75rem;
-    line-height: 1rem;
-    white-space: nowrap;
   }
   .q-dest .q-rq {
     margin-left: 0.75ch;
@@ -4179,9 +3202,6 @@
 
   /* ---- Phone (ri) ---- */
   @media (max-width: 767.98px) {
-    :root:has(.q-tabs:not(.q-tabs-section)) {
-      scroll-padding-top: calc(var(--q-bar) + 4rem);
-    }
     .q-chip {
       height: 32px;
     }
@@ -4257,20 +3277,6 @@
   @media (max-width: 767.98px) {
     .q-find.q-find-query {
       flex-basis: 100%;
-    }
-    .q-fm {
-      position: static;
-    }
-    .q-fm.dropdown-open .q-fm-panel {
-      position: fixed;
-      inset: auto 0.5rem 0.5rem 0.5rem;
-      width: auto;
-      max-height: 70dvh;
-      box-shadow: var(--q-shadow-modal);
-    }
-    .q-fm-opt {
-      height: 2.5rem;
-      font-size: 0.875rem;
     }
     .q-pager-count {
       flex-basis: 100%;
@@ -6235,6 +5241,7 @@
   .q-arg:not(:last-child)::after {
     content: " ";
   }
+
   /* ---- Phone (ri) ---- */
   @media (max-width: 767.98px) {
     .q-run-sub {
@@ -6435,29 +5442,6 @@
    What run_components.ex and run_page_components.ex add to the run and connections
    pages. Class names carry a `q-` prefix. */
 @layer qory {
-  .q-link {
-    border-radius: var(--radius-selector);
-    color: var(--color-accent);
-    font-weight: 500;
-    text-decoration: underline;
-    text-decoration-color: transparent;
-    text-underline-offset: 3px;
-    transition: text-decoration-color 120ms;
-  }
-  .q-link:hover {
-    text-decoration-color: currentColor;
-  }
-  /* A link out of the console (`external_link/1`): its words, then a faint icon. */
-  .q-ext-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-  }
-  .q-ext-icon {
-    flex: none;
-    color: var(--q-faint);
-  }
-
   .q-rowbtn {
     --size: 24px;
     height: 24px;
@@ -6725,6 +5709,7 @@
     background-color: var(--q-error-soft);
     color: var(--q-error-soft-content);
   }
+
   /* ---- Deny in either mode: the deny chips of a reload carry the deny mark ---- */
   .q-delta-deny {
     gap: 3px;
@@ -6738,6 +5723,7 @@
     color: var(--q-muted);
     text-decoration: line-through;
   }
+
   /* ---- end of deny in either mode ---- */
   .q-reload-say {
     max-width: 80ch;
@@ -6890,32 +5876,6 @@
    The mode cards, the section card with a composer on top of a table, rule rows and
    provenance, suggestions, history and diff, the document well, the version page. */
 @layer qory {
-  .q-link {
-    border: 0;
-    border-radius: var(--radius-selector);
-    background: none;
-    padding: 0;
-    color: var(--color-accent);
-    font-size: inherit;
-    font-weight: 500;
-    text-decoration: underline;
-    text-decoration-color: transparent;
-    text-underline-offset: 3px;
-    cursor: pointer;
-    transition: text-decoration-color 120ms;
-  }
-  .q-link:hover {
-    text-decoration-color: currentColor;
-  }
-  .alert .q-link {
-    color: inherit;
-    text-decoration-color: color-mix(in oklab, currentColor 45%, transparent);
-  }
-  .alert .q-rule {
-    border-color: color-mix(in oklab, currentColor 22%, transparent);
-    background-color: color-mix(in oklab, var(--color-base-100) 70%, transparent);
-    color: inherit;
-  }
   .q-notice-acts {
     display: flex;
     flex-wrap: wrap;
@@ -7570,13 +6530,6 @@
     inset: auto 0 var(--tt-off) auto;
     transform: translateY(var(--tt-pos, 0.25rem));
   }
-  /* The hint a copy changes while it is confirmed: Copy, then Copied, shown for as long
-     as the confirmation lasts, pointed at or not. */
-  .tooltip[data-tip-done]:has(.copy-btn[data-copied])::before {
-    content: attr(data-tip-done);
-    display: block;
-    opacity: 1;
-  }
   .q-docwell pre {
     overflow-x: auto;
     margin: 0;
@@ -7660,8 +6613,6 @@
     font-size: 0.75rem;
     white-space: normal;
   }
-
-  /* ---- Touch targets (ph) ---- */
 
   /* ---- Phone (pi) ---- */
   @media (max-width: 767.98px) {
@@ -7939,40 +6890,6 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
-  }
-  .q-choice {
-    display: grid;
-    grid-template-columns: 20px minmax(0, 1fr);
-    align-content: start;
-    gap: 4px 10px;
-    padding: 12px 14px;
-    border: 1px solid var(--q-border-subtle);
-    border-radius: var(--radius-box);
-    background-color: var(--color-base-100);
-    cursor: pointer;
-    transition: border-color 120ms var(--q-ease-out);
-  }
-  .q-choice:hover {
-    border-color: var(--q-border-field);
-  }
-  .q-choice:has(:checked) {
-    border-color: var(--q-border-field);
-    box-shadow: var(--q-shadow-xs);
-  }
-  .q-choice-h {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--color-base-content);
-    font-size: 0.875rem;
-    font-weight: 600;
-    line-height: 20px;
-  }
-  .q-choice-p {
-    grid-column: 2;
-    color: var(--q-muted);
-    font-size: 0.8125rem;
-    line-height: 19px;
   }
   .q-rule-field {
     display: grid;
@@ -8325,247 +7242,12 @@
     font-size: 0.875rem;
     font-weight: 600;
   }
-  /* A radio choice with a line under its label (`input/1`, a `{label, value, line}`). */
-  .q-choice {
-    display: grid;
-    grid-template-columns: 20px minmax(0, 1fr);
-    gap: 2px 10px;
-    padding: 10px 12px;
-    border: 1px solid var(--q-border-subtle);
-    border-radius: var(--radius-field);
-    background-color: var(--color-base-100);
-    cursor: pointer;
-  }
-  .q-choice:hover,
-  .q-choice:has(:checked) {
-    border-color: var(--q-border-field);
-  }
-  .q-choice:has(:checked) {
-    box-shadow: var(--q-shadow-xs);
-  }
-  fieldset[aria-invalid="true"] .q-choice {
-    border-color: var(--color-error);
-  }
   /* Set-up's Provider, a group of plain radios, with aria-invalid: a red ring around the
      group. An outline does not move the layout when the ring shows. */
   fieldset.q-ring-invalid[aria-invalid="true"] {
     outline: 1px solid var(--color-error);
     outline-offset: 6px;
     border-radius: var(--radius-field);
-  }
-  .q-choice .radio {
-    margin-top: 2px;
-  }
-  .q-choice-h {
-    color: var(--color-base-content);
-    font-size: 0.84375rem;
-    font-weight: 500;
-    line-height: 20px;
-  }
-  .q-choice-p {
-    grid-column: 2;
-    color: var(--q-muted);
-    font-size: 0.78125rem;
-    line-height: 18px;
-  }
-  /* A choice (`input/1`, `type="choice"`): a select's button that shows the chosen
-     option's title and subtitle, and opens its options in place under it, in the flow,
-     as radios. The radio's circle is hidden; a check marks the chosen option, and the row
-     shows the focus. */
-  .q-pick {
-    min-width: 0;
-  }
-  .q-pick-btn {
-    display: grid;
-    width: 100%;
-    min-height: 2.5rem;
-    grid-template-columns: minmax(0, 1fr) 1rem;
-    align-items: center;
-    gap: 10px;
-    padding: 6px 8px 6px 12px;
-    border: 1px solid var(--q-border-field);
-    border-radius: var(--radius-field);
-    background-color: var(--color-base-100);
-    color: var(--color-base-content);
-    box-shadow: var(--q-shadow-xs);
-    text-align: left;
-    cursor: pointer;
-    transition-property: border-color, box-shadow;
-    transition-duration: 120ms;
-    transition-timing-function: var(--q-ease-out);
-  }
-  .q-pick-btn::after {
-    width: 1rem;
-    height: 1rem;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23857f7a' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.5 8 10 4.5 13.5 8M6.5 12l3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
-    background-size: 1rem;
-    content: "";
-  }
-  .q-pick-btn:hover {
-    border-color: var(--q-muted);
-  }
-  .q-pick-btn:focus-visible,
-  .q-pick-btn[aria-expanded="true"] {
-    outline: none;
-    border-color: var(--q-ring);
-    box-shadow: 0 0 0 3px color-mix(in oklab, var(--q-ring) 28%, transparent);
-  }
-  .q-pick-btn.q-pick-error {
-    border-color: var(--color-error);
-  }
-  .q-pick-btn.q-pick-error:focus-visible {
-    box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-error) 24%, transparent);
-  }
-  .q-pick-btn:disabled {
-    border-color: var(--q-border-strong);
-    background-color: var(--color-base-200);
-    color: var(--q-muted);
-    box-shadow: none;
-    cursor: not-allowed;
-  }
-  .q-pick-btn.is-prompt .q-pick-t {
-    color: var(--q-faint);
-  }
-  .q-pick-text {
-    display: grid;
-    min-width: 0;
-  }
-  .q-pick-t {
-    font-size: 0.875rem;
-    line-height: 20px;
-  }
-  .q-pick-md .q-pick-t {
-    font-size: 0.9375rem;
-  }
-  .q-pick-s {
-    color: var(--q-muted);
-    font-size: 0.78125rem;
-    line-height: 17px;
-  }
-  .q-pick-t.mono,
-  .q-pick-s.mono {
-    font-family: var(--font-mono);
-    font-size: 0.8125rem;
-  }
-  .q-pick-s.mono {
-    font-size: 0.75rem;
-  }
-  .q-pick-panel {
-    display: grid;
-    gap: 2px;
-    padding: 4px;
-    border: 1px solid var(--q-border-strong);
-    border-radius: var(--radius-box);
-    background-color: var(--color-base-100);
-    box-shadow: var(--q-shadow-pop);
-  }
-  .q-pick-panel[hidden] {
-    display: none;
-  }
-  .q-pick-find {
-    display: grid;
-    gap: 2px;
-    padding: 2px 2px 0;
-  }
-  .q-pick-find label {
-    position: relative;
-    display: block;
-  }
-  .q-pick-find-i {
-    position: absolute;
-    z-index: 1;
-    left: 10px;
-    top: 50%;
-    translate: 0 -50%;
-    color: var(--q-faint);
-    pointer-events: none;
-  }
-  .q-pick-find input {
-    width: 100%;
-    padding-left: 32px;
-  }
-  .q-pick-status {
-    padding: 4px 6px 0;
-    color: var(--q-faint);
-    font-size: 0.75rem;
-    line-height: 16px;
-  }
-  /* Empty, the status keeps its place in the accessibility tree, so its first words are
-     announced. */
-  .q-pick-status:empty {
-    padding: 0;
-  }
-  /* Eight options of two lines show whole; more scroll inside the panel. */
-  .q-pick-options {
-    display: grid;
-    max-height: 26.5rem;
-    gap: 1px;
-    overflow-y: auto;
-  }
-  .q-pick-grp {
-    display: grid;
-    gap: 1px;
-  }
-  .q-pick-group {
-    padding: 10px 8px 4px;
-    color: var(--q-faint);
-    font-size: 0.75rem;
-    font-weight: 500;
-    line-height: 16px;
-  }
-  .q-pick-grp:first-child .q-pick-group {
-    padding-top: 6px;
-  }
-  .q-pick-group[hidden] {
-    display: none;
-  }
-  .q-pick-opt {
-    position: relative;
-    display: grid;
-    grid-template-columns: 1rem minmax(0, 1fr);
-    align-items: start;
-    gap: 0 10px;
-    padding: 7px 8px;
-    border-radius: var(--radius-selector);
-    cursor: pointer;
-  }
-  .q-pick-opt[hidden] {
-    display: none;
-  }
-  .q-pick-opt:hover {
-    background-color: var(--color-base-200);
-  }
-  .q-pick-opt:has(:disabled) {
-    color: var(--q-faint);
-    background-color: transparent;
-    cursor: default;
-  }
-  .q-pick-opt:has(:disabled) .q-pick-s {
-    color: var(--q-faint);
-  }
-  .q-pick-opt:has(:focus-visible) {
-    background-color: var(--color-base-300);
-    box-shadow: inset 0 0 0 2px var(--q-ring);
-  }
-  .q-pick-radio {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-    opacity: 0;
-  }
-  .q-pick-ck {
-    margin-top: 2px;
-    color: var(--color-accent);
-    visibility: hidden;
-  }
-  .q-pick-opt:has(:checked) .q-pick-ck {
-    visibility: visible;
-  }
-  .q-pick-opt:has(:checked) .q-pick-t {
-    font-weight: 500;
   }
   .q-modeopts {
     display: grid;
@@ -8679,22 +7361,6 @@
     color: var(--q-faint);
     font-size: 0.8125rem;
   }
-  .q-link {
-    border: 0;
-    padding: 0;
-    background: none;
-    color: var(--color-accent);
-    font-size: inherit;
-    font-weight: 500;
-    text-decoration: underline;
-    text-decoration-color: transparent;
-    text-underline-offset: 3px;
-    cursor: pointer;
-    transition: text-decoration-color 120ms var(--q-ease-out);
-  }
-  .q-link:hover {
-    text-decoration-color: currentColor;
-  }
   .q-tname {
     font-family: var(--font-mono);
     white-space: nowrap;
@@ -8723,13 +7389,6 @@
   .q-narrowed-name .q-tname {
     overflow-wrap: anywhere;
     white-space: normal;
-  }
-
-  button.q-band-do {
-    border: 0;
-    padding: 0;
-    background: none;
-    cursor: pointer;
   }
 
   /* The one tooltip of the overview's graphs. */
@@ -8766,6 +7425,7 @@
     height: 8px;
     border-radius: 2px;
   }
+
   /* ---- The overview: the four lists ---- */
   .q-ovw {
     display: grid;
@@ -9088,6 +7748,7 @@
     font-size: 0.71875rem;
     line-height: 1rem;
   }
+
   /* ---- Where the work was ---- */
   .q-wk-rows {
     display: grid;
@@ -9514,8 +8175,6 @@
     height: 12px;
     border-radius: var(--radius-selector);
   }
-
-  /* ---- Touch targets ---- */
 }
 
 /* ==== Targets: the components of target_components.ex and the targets' pages ==========
@@ -11359,6 +10018,7 @@
     font-size: 0.75rem;
     line-height: 1rem;
   }
+
   /* ---- A placeholder in a command, which the person replaces (FILE) ---- */
   .q-int-ph {
     color: var(--color-accent);
@@ -12166,6 +10826,7 @@
     background: var(--color-base-100);
     box-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
   }
+
   /* ---- Comments on a stage's outputs (`ApiaryWeb.WorkItemLive.Feedback`) ---- */
   /* A comment's number, beside its place and in the column; in a mockup's screen the frame
      draws it. */
@@ -13859,7 +12520,6 @@
   .q-xp-reply > div {
     display: flex;
   }
-
 
   /* The questions, numbered, and their answers or the fields for them. */
   .q-xp-qs {

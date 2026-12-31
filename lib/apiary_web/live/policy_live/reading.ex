@@ -16,7 +16,7 @@ defmodule ApiaryWeb.PolicyLive.Reading do
       and `:note`;
     * `text`: rich text, a list of binaries, `{:b, rich}`, `{:m, mono text}`,
       `{:code, chip text}` and the letter of who locked a rule
-      (`ApiaryWeb.CoreComponents.avatar/1`), rendered by `ApiaryWeb.RichText.rich/1`
+      (`ApiaryWeb.CoreComponents.avatar/1`), rendered by `QoryUI.RichText.rich/1`
       (always escaped);
     * `fix`: `nil` or `{label, event, values}`, the repair offered as a link;
     * `acts`: more links of the same shape, under a refusal;
@@ -35,7 +35,7 @@ defmodule ApiaryWeb.PolicyLive.Reading do
 
   use Gettext, backend: ApiaryWeb.Gettext
 
-  import ApiaryWeb.RichText
+  import QoryUI.RichText
   import Phoenix.Component, only: [sigil_H: 2]
   import ApiaryWeb.CoreComponents, only: [avatar: 1]
 

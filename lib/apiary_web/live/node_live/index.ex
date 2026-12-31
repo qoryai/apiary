@@ -26,7 +26,7 @@ defmodule ApiaryWeb.NodeLive.Index do
   its path opens, only for one who may set it. Each page follows the pattern of a form
   page (`docs/ui.md`, A form is a page): the breadcrumb `Machines / New machine`, the page's
   heading and one sentence, the form in the 720 px column, its button and Cancel back to
-  the list (`ApiaryWeb.PageComponents.page_form/1`). A gateway's form asks its name and
+  the list (`QoryUI.Page.page_form/1`). A gateway's form asks its name and
   its URL. A node's and a pool's ask their gateway too, where the workspace has one
   (`ApiaryWeb.NodeComponents.gateway_field/1`): Default gateway, offered only when a
   default resolves for the workspace and then the one it starts on, Direct otherwise, or
@@ -529,8 +529,6 @@ defmodule ApiaryWeb.NodeLive.Index do
       <.page_form
         id="new-node"
         title={form_title(@kind)}
-        cancel={list_path(@current_scope, @filters)}
-        cancel_by="patch"
       >
         <:description>
           {form_sentence(@kind)}

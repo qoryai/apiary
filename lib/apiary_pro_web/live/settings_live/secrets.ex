@@ -40,8 +40,8 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
   # to confirm on the row, in the words of the organisation's variables
   # (`Apiary.Secrets.lock_secret/2`), and the Filter menu has Lock too. Nothing opens over the page:
   # each act is at a separate path, a form a separate page
-  # (`ApiaryWeb.PageComponents.page_form/1`), and a deletion asks to confirm in place, on
-  # its row (`CoreComponents.inline_confirm/1`). A confirmation the core refuses stays
+  # (`QoryUI.Page.page_form/1`), and a deletion asks to confirm in place, on
+  # its row (`QoryUI.Lists.inline_confirm/1`). A confirmation the core refuses stays
   # open and says why under its question.
   #
   # A value is written into a field and sent once: the page never renders it, nor keeps it
@@ -95,8 +95,6 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
       <.page_form
         id="secret-page"
         title={form_title(assigns)}
-        cancel={list_path(@current_scope, @query)}
-        cancel_by="patch"
       >
         <:description>{form_sentence(assigns)}</:description>
         <.not_on_runs :if={@hosts_shown} id="secrets-not-in-runs">

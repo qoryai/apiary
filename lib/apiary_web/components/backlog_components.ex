@@ -9,7 +9,7 @@ defmodule ApiaryWeb.BacklogComponents do
   # Everything a ticket holds came from an integration and is untrusted: a component only
   # interpolates it, so HEEx escapes it, and never puts it in a `class` or a `style`, or
   # in a url other than the link out ("Open on %{integration}"), which the core's https
-  # rule checks and `CoreComponents.external_link/1` draws. This module calls no `raw/1`.
+  # rule checks and `QoryUI.Core.external_link/1` draws. This module calls no `raw/1`.
   # It is shown as an external system's text is: the ticket's key, title, repository,
   # filer, labels and comments' authors in markup isolated in `<bdi>`
   # (`ApiaryWeb.ExternalText.external_text/1`), and `Apiary.ExternalText.line/1` in an
@@ -377,7 +377,7 @@ defmodule ApiaryWeb.BacklogComponents do
     * `:title`, `:repository` - strings, as in `ticket_row/1`;
     * `:url` - the ticket's page at the source, or `nil`. Open on the integration is
       drawn only for a url both the core's https rule (`Apiary.Sources.Body.https?/1`)
-      and its external link (`CoreComponents.external_url?/1`) allow;
+      and its external link (`QoryUI.Core.external_url?/1`) allow;
     * `:labels` - a list of strings, maybe empty;
     * `:filer` - `%{name: "Lea", kind: :person}`, as in `ticket_row/1`;
     * `:filed_at`, `:updated_at` - `DateTime`s at the source.

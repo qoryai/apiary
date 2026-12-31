@@ -583,7 +583,7 @@ defmodule ApiaryWeb.NodeComponents do
   in_use_words/3 is why a gateway was not deleted, from what
   `Apiary.Gateways.delete_blockers/1` answered: the nodes that point to it, and the runs
   going through it (`runs`, when the answer has them), as rich text
-  (`ApiaryWeb.RichText`). Only the nodes and runs the reader may open are named: a node
+  (`QoryUI.RichText`). Only the nodes and runs the reader may open are named: a node
   by its name, a run as "run #15 in Shop", by its number and its workspace, the number
   linked to the run's page where the reader may read runs there. The first #{@shown} of
   each, then

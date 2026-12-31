@@ -83,4 +83,95 @@ defmodule QoryUI.CoreTest do
     assigns = %{}
     assert rendered_to_string(~H|<.theme_menu />|) =~ ~s(aria-label="Theme")
   end
+
+  test "an avatar with an address stands for the person, and says who the reader is" do
+    assigns = %{}
+
+    html = rendered_to_string(~H|<.avatar email="ada@example.com" />|)
+    assert html =~ ~s(aria-label="ada@example.com")
+    assert html =~ ~s(tabindex="0")
+
+    html = rendered_to_string(~H|<.avatar email="a@b.co" reader="a@b.co" in_link />|)
+    assert html =~ ~s(data-tip="a@b.co (you\))
+    refute html =~ "tabindex"
+
+    assert rendered_to_string(~H|<.avatar email={nil} />|) == ""
+  end
+
+  test "a copy button copies a text or what an element shows" do
+    assigns = %{}
+
+    html = rendered_to_string(~H|<.copy_button id="c" text="abc" />|)
+    assert html =~ ~s(phx-hook="CopyToClipboard")
+    assert html =~ ~s(data-copy="abc")
+    assert html =~ "Copied"
+
+    assert rendered_to_string(~H|<.copy_button id="c" target="#k" label="Key" icon_only />|) =~
+             ~s(data-copy-target="#k")
+
+    assert rendered_to_string(~H|<.command_line id="c" command=" ls " />|) =~ ~r/>ls<.code>/
+  end
+
+  test "a block of code escapes it, and marks its keys" do
+    assigns = %{}
+    html = rendered_to_string(~H|<.code_block id="y" code="name: <b>" />|)
+
+    assert html =~ ~s(<span class="code-key">name</span>: &lt;b&gt;)
+    assert html =~ ~s(id="y-copy")
+    refute rendered_to_string(~H|<.code_block code="a" />|) =~ "Copy block"
+  end
+
+  test "only an address with a host and no password is a link out" do
+    assigns = %{}
+
+    html =
+      rendered_to_string(~H|<.external_link href="https://example.com">Site</.external_link>|)
+
+    assert html =~ ~s(rel="noopener noreferrer nofollow")
+    assert html =~ "(opens in a new tab)"
+
+    for url <- [nil, "javascript:alert(1)", "/a", "https://u:p@example.com"],
+        do: refute(external_url?(url))
+
+    refute rendered_to_string(~H|<.external_link href="/a">Site</.external_link>|) =~ "<a"
+  end
+
+  test "steps say which are done, and which is the current one" do
+    assigns = %{}
+
+    html =
+      rendered_to_string(~H"""
+      <.steps current={2}>
+        <:step title="First">One.</:step>
+        <:step title="Second">Two.</:step>
+        <:step title="Third">Three.</:step>
+      </.steps>
+      """)
+
+    assert length(Regex.scan(~r/Done:/, html)) == 1
+    assert html =~ ~r/q-step-current[^>]*aria-current="step"/
+  end
+
+  test "a card and an empty state have only the parts they are given" do
+    assigns = %{}
+
+    card = rendered_to_string(~H|<.card>Text</.card>|)
+    refute card =~ "<h2"
+
+    empty =
+      rendered_to_string(~H"""
+      <.empty_state title="No members" icon={nil}>
+        Invite one.
+        <:actions>Invite</:actions>
+      </.empty_state>
+      """)
+
+    assert empty =~ ~r/<h2[^>]*>\s*No members/
+    refute empty =~ "hex-tile"
+
+    assert rendered_to_string(~H|<.stats><.stat label="Members" value={3} /></.stats>|) =~
+             "stat-value"
+
+    assert rendered_to_string(~H|<.badge color="error" dot>Failed</.badge>|) =~ "badge-dot"
+  end
 end

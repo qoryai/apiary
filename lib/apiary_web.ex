@@ -134,16 +134,21 @@ defmodule ApiaryWeb do
 
   defp html_helpers(router, gettext) do
     quote do
-      # Translation, and the rich text's (`ApiaryWeb.RichText`), with this backend
+      # Translation, and the rich text's (`QoryUI.RichText`), with this backend
       use Gettext, backend: unquote(gettext)
 
       # HTML escaping functionality
       import Phoenix.HTML
-      # The components of the shared look (ui/). Some pages define a `content`, and
-      # `avatar` is the console's, which knows a former member.
+      # The components of the shared look (ui/). An application's page may define `content`
+      # and `save`; `avatar` is the application's.
       import QoryUI.Core, except: [avatar: 1]
-      import QoryUI.Page, only: [page_header: 1]
-      # Core UI components
+      import QoryUI.Form, except: [save: 1]
+      import QoryUI.Lists
+
+      import QoryUI.Page,
+        only: [page_header: 1, page_form: 1, page_form_foot: 1, context_column: 1]
+
+      # What the application adds to them
       import ApiaryWeb.CoreComponents
       # The components of the runs, run and connections pages
       import ApiaryWeb.RunComponents
@@ -151,7 +156,7 @@ defmodule ApiaryWeb do
       # page, a form page, the line of what a run receives
       import ApiaryWeb.PageComponents
       # Whole translated sentences with marked-up parts
-      import ApiaryWeb.RichText
+      import QoryUI.RichText
       # A text of one line an external system sent, isolated and shown safely
       import ApiaryWeb.ExternalText
 

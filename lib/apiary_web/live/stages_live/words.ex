@@ -6,7 +6,7 @@ defmodule ApiaryWeb.StagesLive.Words do
 
   use Gettext, backend: ApiaryWeb.Gettext
 
-  import ApiaryWeb.RichText, only: [rich_gettext: 2]
+  import QoryUI.RichText, only: [rich_gettext: 2]
 
   alias Apiary.Processes
   alias Apiary.Stages.{AcceptedGate, Runner}

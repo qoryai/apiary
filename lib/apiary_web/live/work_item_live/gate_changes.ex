@@ -18,7 +18,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   use ApiaryWeb, :html
 
   alias ApiaryWeb.ArtifactLive.Markdown
-  alias ApiaryWeb.RichText
+  alias QoryUI.RichText
   alias ApiaryWeb.WorkItemLive.VerifyTab
 
   @typedoc """

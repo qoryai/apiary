@@ -170,7 +170,7 @@ definition in `workspaces.type`, such as `qory.software`, beside its domain.
 ## Sentences with markup
 
 A sentence with a bold count, a host in mono, a link or a clock in it is still one msgid.
-`ApiaryWeb.RichText` translates it and keeps the markup out of the catalogue: the marked-up
+`QoryUI.RichText` translates it and keeps the markup out of the catalogue: the marked-up
 parts are bindings, and `<.rich>` renders the result.
 
 ```heex

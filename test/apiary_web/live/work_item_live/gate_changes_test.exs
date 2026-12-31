@@ -8,7 +8,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
 
   alias Apiary.Artifacts.Verification
   alias ApiaryWeb.ArtifactLive.Markdown
-  alias ApiaryWeb.RichText
+  alias QoryUI.RichText
   alias ApiaryWeb.WorkItemComponents
   alias ApiaryWeb.WorkItemLive.GateChanges
 

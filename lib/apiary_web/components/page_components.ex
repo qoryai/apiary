@@ -9,25 +9,23 @@ defmodule ApiaryWeb.PageComponents do
   - `settings_page/1`: a page of a level's settings, its section the `<h1>`; the frame names
     the level and lists its sections as the second column (`ApiaryWeb.Layouts.app/1`'s
     `sections` and `section`).
-  - `page_form/1` and `page_form_foot/1`: a create or edit form as a separate page, never
-    a dialog, with Cancel back to where it was opened from.
   - `not_on_runs/1`: the one plain line a page over secrets, variables or integrations says
     of what a run receives.
-  - `context_column/1`: a form with its context, headed "About" and the page's topic, in a
-    column beside it.
 
-  A page's header is the shared look's, `page_header/1` of `QoryUI.Page`. Two more
-  patterns are `ApiaryWeb.CoreComponents`': the confirmation in place, never a
-  dialog (`inline_confirm/1`, and a deletion's, `ApiaryWeb.SettingsComponents.deletion_confirm/1`),
-  and the empty state (`empty_state/1`).
+  The other patterns are the shared look's: a page's header, a form as a separate page with
+  Cancel back to where it was opened from, and the column beside a form (`QoryUI.Page`'s
+  `page_header/1`, `page_form/1`, `page_form_foot/1` and `context_column/1`), the
+  confirmation in place, never a dialog (`QoryUI.Lists.inline_confirm/1`, and a deletion's,
+  `ApiaryWeb.SettingsComponents.deletion_confirm/1`), and the empty state
+  (`QoryUI.Core.empty_state/1`).
   """
   use Phoenix.Component
   use Gettext, backend: ApiaryWeb.Gettext
 
   import QoryUI.Core, only: [icon: 1]
+  import QoryUI.Page, only: [context_column: 1]
 
   alias ApiaryWeb.Format
-  alias ApiaryWeb.SettingsComponents
 
   @doc """
   page_tabs/1 is a thing's tabs, under its header: a target's, a node's or a run's. Links,
@@ -67,25 +65,16 @@ defmodule ApiaryWeb.PageComponents do
   end
 
   def page_tabs(assigns) do
-    ~H"""
-    <nav id={@id} class={["q-tabs", @place == "section" && "q-tabs-section"]} aria-label={@label}>
-      <.link
-        :for={tab <- @tab}
-        id={"#{@id}-#{tab.key}"}
-        patch={tab[:patch]}
-        navigate={tab[:navigate]}
-        aria-current={tab.key == @current && "page"}
-        class={tab[:settings] && "q-tabs-end"}
-      >
-        <.icon :if={tab[:icon]} name={tab[:icon]} class="size-4" />
-        {render_slot(tab)}
-        <span :if={tab[:count]} class={["q-tabs-n", tab[:tone] == "error" && "q-tabs-bad"]}>
-          {if is_integer(tab[:count]), do: Format.number(tab[:count]), else: tab[:count]}
-        </span>
-      </.link>
-    </nav>
-    """
+    assigns
+    |> assign(:tab, Enum.map(assigns.tab, &written_count/1))
+    |> QoryUI.Page.page_tabs()
   end
+
+  # A whole number as the reader writes it.
+  defp written_count(%{count: count} = tab) when is_integer(count),
+    do: %{tab | count: Format.number(count)}
+
+  defp written_count(tab), do: tab
 
   @doc """
   settings_page/1 is a page of a level's settings. The frame names the level (the second
@@ -99,7 +88,7 @@ defmodule ApiaryWeb.PageComponents do
   (`ApiaryWeb.SettingsComponents.part/1`). A section of forms keeps a 720 px column
   (`measure="read"`); a list, a 960 px one (`measure="list"`).
   The `context` slot, why the section exists, is a column beside the 720 px one, under it
-  on a narrow page (`context_column/1`).
+  on a narrow page (`QoryUI.Page.context_column/1`).
 
       <Layouts.app flash={@flash} current_scope={@current_scope} nav={:settings}
         sections={@sections} section={:runs} counts={@nav_counts}>
@@ -145,7 +134,8 @@ defmodule ApiaryWeb.PageComponents do
   slot :actions, doc: "at most one primary and one default action"
 
   slot :context,
-    doc: "why the section exists and what it changes, in a column beside it (`context_column/1`)" do
+    doc:
+      "why the section exists and what it changes, in a column beside it (`QoryUI.Page.context_column/1`)" do
     attr :about, :string,
       required: true,
       doc: "the column's heading: About and the page's topic, such as \"About models\""
@@ -185,117 +175,6 @@ defmodule ApiaryWeb.PageComponents do
         <% end %>
       </section>
     </div>
-    """
-  end
-
-  @doc """
-  context_column/1 is a form with its context: why the page exists and what it changes,
-  and the steps the reader takes outside it, never a field, an option or a button the form
-  shows. The context is an `<aside>` headed by the context's `about`, "About" and the
-  page's topic, such as "About models", after the form in reading order. It stands
-  beside the form where the page has 840 px for both, and under the form below that, so
-  a settings page beside the sidebar and the second column shows it beside from a
-  1366 px screen (`docs/ui.md`, Settings). A settings page passes its `context` slot
-  (`settings_page/1`, `ApiaryWeb.SettingsComponents.layout/1`), which renders this.
-
-      <.settings_page section={:model} title={gettext("Model")}>
-        <.form ... novalidate>...</.form>
-        <:context about={gettext("About models")}>
-          <p>{gettext("Main's default model. ...")}</p>
-        </:context>
-      </.settings_page>
-  """
-  attr :id, :string, default: "page-context"
-  slot :inner_block, required: true, doc: "the form, and what the page shows with it"
-
-  slot :context, required: true, doc: "the column's paragraphs and lists" do
-    attr :about, :string,
-      required: true,
-      doc: "the column's heading: About and the page's topic, such as \"About models\""
-  end
-
-  def context_column(assigns) do
-    ~H"""
-    <div class="q-context-grid">
-      <div class="q-context-main">{render_slot(@inner_block)}</div>
-      <aside id={@id} class="q-context" aria-labelledby={"#{@id}-h"}>
-        <h2 id={"#{@id}-h"} class="q-context-h">{hd(@context).about}</h2>
-        {render_slot(@context)}
-      </aside>
-    </div>
-    """
-  end
-
-  @doc """
-  page_form/1 is a form that creates or changes one thing, as a separate page: never a
-  dialog over a list. Its title, one line of what it does, then the form in a 720 px
-  column. The page's form holds its fields and ends with `page_form_foot/1`, its button
-  and Cancel, which leads back to where the form was opened from: the list, or the
-  thing's page. The breadcrumb adds the form's name as the page's last segment
-  (`ApiaryWeb.Layouts.app/1`'s `crumb`), after the segments that lead back. There is no
-  other way back in the header: a link the page adds names where it goes ("Back to the
-  variables"), never a bare Back.
-
-      <.page_form id="new-node" title={gettext("New machine")} cancel={nodes}>
-        <:description>{gettext("A machine that runs runs.")}</:description>
-        <.form for={@form} id="new-node-form" phx-submit="create" novalidate>
-          <.input field={@form[:name]} label={gettext("Name")} />
-          <.page_form_foot id="new-node-save" cancel={nodes}>
-            <.button variant="primary" type="submit">{gettext("Create node")}</.button>
-          </.page_form_foot>
-        </.form>
-      </.page_form>
-  """
-  attr :id, :string, required: true
-  attr :title, :string, required: true
-
-  attr :cancel, :string,
-    default: nil,
-    doc:
-      "where the form was opened from; the header no longer leads there (the foot's Cancel, `page_form_foot/1`, and the breadcrumb do), kept so a caller that passes it still compiles"
-
-  attr :cancel_by, :string,
-    default: "navigate",
-    values: ~w(navigate patch),
-    doc: "kept with `cancel`"
-
-  slot :description, doc: "one line: what the form does"
-  slot :inner_block, required: true, doc: "the form"
-
-  def page_form(assigns) do
-    ~H"""
-    <section id={@id} class="q-form-page" aria-labelledby={"#{@id}-title"}>
-      <header class="q-page-head">
-        <div class="q-page-head-main">
-          <h1 id={"#{@id}-title"} class="q-page-h1 outline-none" tabindex="-1">{@title}</h1>
-          <p :if={@description != []} class="q-page-desc">{render_slot(@description)}</p>
-        </div>
-      </header>
-      <div class="q-form-page-body">
-        {render_slot(@inner_block)}
-      </div>
-    </section>
-    """
-  end
-
-  @doc """
-  page_form_foot/1 is the foot of a form page's form: its button, then Cancel back to
-  where the form was opened from (`cancel`), and one muted line beside them where the form
-  needs one (`note`): who may change it, or what happens once it is saved. It is
-  `ApiaryWeb.SettingsComponents.save/1`, the settings' foot.
-  """
-  attr :id, :string, default: nil
-  attr :cancel, :string, required: true
-  attr :cancel_by, :string, default: "navigate", values: ~w(navigate patch href)
-  slot :inner_block, required: true, doc: "the button"
-  slot :note, doc: "the muted line"
-
-  def page_form_foot(assigns) do
-    ~H"""
-    <SettingsComponents.save id={@id} cancel={@cancel} cancel_by={@cancel_by}>
-      {render_slot(@inner_block)}
-      <:note :if={@note != []}>{render_slot(@note)}</:note>
-    </SettingsComponents.save>
     """
   end
 

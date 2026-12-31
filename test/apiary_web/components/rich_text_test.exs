@@ -4,7 +4,7 @@ defmodule ApiaryWeb.RichTextTest do
   import Phoenix.Component
   import Phoenix.LiveViewTest
   use Gettext, backend: ApiaryWeb.Gettext
-  import ApiaryWeb.RichText
+  import QoryUI.RichText
 
   defp render_rich(text) do
     assigns = %{text: text}

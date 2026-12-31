@@ -2,7 +2,7 @@ defmodule ApiaryWeb.VariablesWords do
   @moduledoc false
 
   # The line that asks a person to add variables to a target, in rich text
-  # (`ApiaryWeb.RichText`): "Add SITE_URL to example/site's variables.", the
+  # (`QoryUI.RichText`): "Add SITE_URL to example/site's variables.", the
   # names in code, the target's name a link to its Secrets and variables tab where there is
   # a path.
   # A run's end reads it where its verdict asks for variables
@@ -11,7 +11,7 @@ defmodule ApiaryWeb.VariablesWords do
 
   use Gettext, backend: ApiaryWeb.Gettext
 
-  import ApiaryWeb.RichText, only: [rich_gettext: 2]
+  import QoryUI.RichText, only: [rich_gettext: 2]
 
   alias ApiaryWeb.TargetComponents
 

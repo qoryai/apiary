@@ -504,11 +504,6 @@ msgstr ""
 msgid "%{disk} disk, %{arch}, virtualization"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{email} (you)"
-msgstr ""
-
 #: lib/apiary_web/live/member_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "%{email} is active again."
@@ -3261,11 +3256,6 @@ msgstr ""
 msgid "%{set_up} first, then add a model provider key in its Model step."
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{shown} of %{total} options"
-msgstr ""
-
 #: lib/apiary_web/live/adapter_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "%{shown} of %{total} shown"
@@ -4414,14 +4404,12 @@ msgid "(none)"
 msgstr ""
 
 #: lib/apiary/sources/body.ex
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/artifact_live/markdown.ex
 #, elixir-autogen, elixir-format
 msgid "(opens in a new tab)"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/components/model_key_components.ex
 #, elixir-autogen, elixir-format
 msgid "(optional)"
@@ -5333,7 +5321,6 @@ msgstr ""
 msgid "Action"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/components/integration_components.ex
 #: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/controllers/jump_controller.ex
@@ -7237,11 +7224,6 @@ msgstr ""
 msgid "Back to change requests"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
-#, elixir-autogen, elixir-format
-msgid "Back to every filter"
-msgstr ""
-
 #: lib/apiary_web/live/policy_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Back to policy"
@@ -7405,14 +7387,12 @@ msgstr ""
 
 #: lib/apiary_web/components/change_request_components.ex
 #: lib/apiary_web/components/change_request_list_components.ex
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/components/harness_components.ex
 #: lib/apiary_web/components/harness_update_components.ex
 #: lib/apiary_web/components/integration_components.ex
 #: lib/apiary_web/components/model_key_components.ex
 #: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/components/run_components.ex
-#: lib/apiary_web/components/settings_components.ex
 #: lib/apiary_web/components/spend_dialog.ex
 #: lib/apiary_web/live/change_request_live/take_in.ex
 #: lib/apiary_web/live/harness_live.ex
@@ -8567,7 +8547,6 @@ msgstr ""
 msgid "Cinema: the player takes the width of the page"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
@@ -9127,7 +9106,6 @@ msgstr ""
 msgid "Continues in run %{number}"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/components/work_item_components.ex
@@ -9141,7 +9119,6 @@ msgstr ""
 msgid "Copied from the workspace type, %{date}"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/live/policy_live/views.ex
 #, elixir-autogen, elixir-format
 msgid "Copy"
@@ -9167,12 +9144,6 @@ msgstr ""
 msgid "Copy again in a minute. If it fails again, %{contact_support} with run %{run}. Qory Apiary could not build the diagnostics."
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
-#, elixir-autogen, elixir-format
-msgid "Copy block"
-msgstr ""
-
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #: lib/apiary_web/live/node_live/access_key.ex
@@ -10202,11 +10173,6 @@ msgctxt "ticket task"
 msgid "Done"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
-#, elixir-autogen, elixir-format
-msgid "Done:"
-msgstr ""
-
 #: lib/apiary_web/components/run_page_components.ex
 #: lib/apiary_web/live/policy_live/views.ex
 #, elixir-autogen, elixir-format
@@ -11065,16 +11031,6 @@ msgstr ""
 msgid "Film"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
-#, elixir-autogen, elixir-format
-msgid "Filter"
-msgstr ""
-
-#: lib/apiary_web/components/core_components.ex
-#, elixir-autogen, elixir-format
-msgid "Filter by"
-msgstr ""
-
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Filter by %{filter}"
@@ -11112,7 +11068,6 @@ msgstr ""
 msgid "Find a %{collection}"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Find a %{filter}"
@@ -15412,11 +15367,6 @@ msgstr ""
 #: lib/apiary_web/live/change_request_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "No open work item #%{number}."
-msgstr ""
-
-#: lib/apiary_web/components/core_components.ex
-#, elixir-autogen, elixir-format
-msgid "No option matches. Clear the search to see every option."
 msgstr ""
 
 #: lib/apiary_web/components/layouts.ex
@@ -21373,7 +21323,6 @@ msgstr ""
 msgid "Someone took this %{item} in already, in another workspace."
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/live/backlog_live/index.ex
 #: lib/apiary_web/live/work_item_live/index.ex
 #, elixir-autogen, elixir-format
@@ -21384,11 +21333,6 @@ msgstr ""
 #: lib/apiary_web/live/work_item_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Sort by"
-msgstr ""
-
-#: lib/apiary_web/components/core_components.ex
-#, elixir-autogen, elixir-format
-msgid "Sort: %{order}"
 msgstr ""
 
 #: lib/apiary_web/components/harness_update_components.ex

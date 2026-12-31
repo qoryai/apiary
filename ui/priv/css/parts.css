@@ -36,6 +36,13 @@
   .copy-btn[data-copied]:hover {
     color: var(--color-success);
   }
+  /* The hint a copy changes while it is confirmed: Copy, then Copied, shown for as long
+     as the confirmation lasts, pointed at or not. */
+  .tooltip[data-tip-done]:has(.copy-btn[data-copied])::before {
+    content: attr(data-tip-done);
+    display: block;
+    opacity: 1;
+  }
 
   /* Vertical steps. */
   .q-steps > li {

@@ -619,7 +619,7 @@ defmodule ApiaryWeb.PolicyComponentsTest do
         confirming="r2"
       >
         <:confirm :let={rule}>
-          <ApiaryWeb.CoreComponents.inline_confirm
+          <QoryUI.Lists.inline_confirm
             id="remove-confirm"
             question={"Remove the deny rule #{rule.host}?"}
             cancel="/acme/main/policy"
@@ -630,7 +630,7 @@ defmodule ApiaryWeb.PolicyComponentsTest do
                 Yes, remove
               </QoryUI.Core.button>
             </:action>
-          </ApiaryWeb.CoreComponents.inline_confirm>
+          </QoryUI.Lists.inline_confirm>
         </:confirm>
       </PolicyComponents.rule_list>
       """

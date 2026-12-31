@@ -43,4 +43,37 @@ defmodule QoryUI.PageTest do
 
     assert rendered_to_string(~H|<.theme_script />|) =~ "<script>"
   end
+
+  test "the tab of the page is the current one, with its count as given" do
+    assigns = %{}
+
+    html =
+      rendered_to_string(~H"""
+      <.page_tabs id="tabs" label="Member" current={:posts}>
+        <:tab key={:posts} patch="/posts" count="1,204">Posts</:tab>
+        <:tab key={:settings} patch="/settings" settings>Settings</:tab>
+      </.page_tabs>
+      """)
+
+    assert html =~ ~r/id="tabs-posts"[^>]*aria-current="page"/
+    assert html =~ "1,204"
+
+    assert html =~
+             ~r/class="q-tabs-end"[^>]*id="tabs-settings"|id="tabs-settings"[^>]*class="q-tabs-end"/
+  end
+
+  test "a form's context is named by its heading" do
+    assigns = %{}
+
+    html =
+      rendered_to_string(~H"""
+      <.context_column>
+        Form
+        <:context about="About models">Why.</:context>
+      </.context_column>
+      """)
+
+    assert html =~ ~s(aria-labelledby="page-context-h")
+    assert html =~ ~r/<h2 id="page-context-h"[^>]*>About models</
+  end
 end

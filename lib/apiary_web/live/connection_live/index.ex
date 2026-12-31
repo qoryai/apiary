@@ -167,7 +167,7 @@ defmodule ApiaryWeb.ConnectionLive.Index do
       </p>
 
       <div id="connections-filters" class="q-bar">
-        <.list_search
+        <.host_search
           id="connections-query"
           class="q-find-query"
           label={gettext("Filter hosts")}

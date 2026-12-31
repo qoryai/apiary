@@ -37,7 +37,7 @@ defmodule Apiary.Sources.Body do
   #   * A task box is no form field: a mark a screen reader skips, then Done or Not done
   #     for a screen reader alone.
   #   * A link opens in a new tab, as every link out of the console does
-  #     (`ApiaryWeb.CoreComponents.external_link/1`), with
+  #     (`QoryUI.Core.external_link/1`), with
   #     `rel="nofollow noopener noreferrer"`, the faint mark of a link out, hidden from a
   #     screen reader, and, for a screen reader, that it opens a new tab.
   #   * A table is named for a screen reader, "Table in the ticket", with its source's

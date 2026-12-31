@@ -1,6 +1,8 @@
 defmodule QoryUI.Core do
   @moduledoc """
-  The core components: the mark, messages, buttons, the theme choice and icons.
+  The core components: the mark, messages, buttons and copying, the theme choice, people,
+  what a page shows (`card/1`, `steps/1`, `empty_state/1`, `badge/1`, `code_block/1`), links
+  out and icons.
 
   daisyUI 5 components with Qory's overrides and tokens from `priv/css`: `border-line`,
   `text-muted`, `text-faint`, `bg-code`, the `*-soft` pairs, `shadow-xs`, `shadow-pop`,
@@ -78,6 +80,26 @@ defmodule QoryUI.Core do
         {@name}
       </span>
     </a>
+    """
+  end
+
+  @doc """
+  A word of the product's with its standard term on hover and focus.
+
+      <.term word="wall" standard="The enclosure the agent runs in." />
+  """
+  attr :word, :string, required: true
+  attr :standard, :string, required: true, doc: "the standard term, or what the word means"
+  attr :class, :any, default: nil
+
+  def term(assigns) do
+    ~H"""
+    <abbr
+      class={["term tooltip", @class]}
+      tabindex="0"
+      data-tip={@standard}
+      aria-label={"#{@word} (#{@standard})"}
+    >{@word}</abbr>
     """
   end
 
@@ -381,6 +403,113 @@ defmodule QoryUI.Core do
     ]
   end
 
+  @doc """
+  A copy-to-clipboard button. Copies `text`, or the text content of the
+  element `target` selects, via the CopyToClipboard hook. `icon_only` renders
+  a square button with a tooltip; with `done_tip` the tooltip reads Copied while the copy
+  is confirmed.
+  """
+  attr :id, :string, required: true
+  attr :text, :string, default: nil
+  attr :target, :string, default: nil, doc: "a CSS selector whose text content is copied"
+  attr :label, :string, default: nil, doc: "defaults to Copy"
+  attr :icon_only, :boolean, default: false
+
+  attr :done_tip, :boolean,
+    default: false,
+    doc: "with `icon_only`: the tooltip reads Copied while the copy is confirmed"
+
+  attr :placement, :string, default: "top"
+  attr :class, :any, default: nil
+
+  def copy_button(%{label: nil} = assigns),
+    do: copy_button(assign(assigns, :label, gettext("Copy")))
+
+  def copy_button(%{icon_only: true} = assigns) do
+    ~H"""
+    <.tooltip
+      tip={@label}
+      done={@done_tip && gettext("Copied")}
+      placement={@placement}
+      class={@class}
+    >
+      <button
+        id={@id}
+        type="button"
+        phx-hook="CopyToClipboard"
+        data-copied-words={gettext("Copied")}
+        data-copy={@text}
+        data-copy-target={@target}
+        class="copy-btn btn btn-ghost btn-xs btn-square"
+        aria-label={@label}
+      >
+        <span class="copy-idle"><.icon name="hero-clipboard-document" class="size-4" /></span>
+        <span class="copy-done"><.icon name="hero-check-micro" class="size-4" /></span>
+        <span class="sr-only" aria-live="polite"></span>
+      </button>
+    </.tooltip>
+    """
+  end
+
+  def copy_button(assigns) do
+    ~H"""
+    <button
+      id={@id}
+      type="button"
+      phx-hook="CopyToClipboard"
+      data-copied-words={gettext("Copied")}
+      data-copy={@text}
+      data-copy-target={@target}
+      class={["copy-btn btn btn-ghost btn-xs btn-keep font-sans", @class]}
+    >
+      <span class="copy-idle">
+        <.icon name="hero-clipboard-document" class="size-4" />{@label}
+      </span>
+      <span class="copy-done"><.icon name="hero-check-micro" class="size-4" />{gettext("Copied")}</span>
+      <span class="sr-only" aria-live="polite"></span>
+    </button>
+    """
+  end
+
+  @doc """
+  A terminal command that the reader runs, on a separate line in code font, with an icon
+  Copy beside it. Copy writes `command` to the clipboard with leading and trailing
+  whitespace trimmed; the component adds no prompt sign, so pass the command without
+  one. `id` must be unique on the page; the command is `<id>-text` and Copy is
+  `<id>-copy`.
+
+      <.command_line id="get-key-command" command="claude setup-token" />
+  """
+  attr :id, :string, required: true
+  attr :command, :string, required: true, doc: "the command, as the reader types it"
+  attr :class, :any, default: nil
+
+  def command_line(assigns) do
+    assigns = update(assigns, :command, &String.trim/1)
+
+    ~H"""
+    <div
+      id={@id}
+      class={[
+        "flex min-w-0 items-start gap-2 rounded-box border border-line bg-base-200 py-1.5 pr-1.5 pl-3 text-left",
+        @class
+      ]}
+    >
+      <code
+        id={"#{@id}-text"}
+        class="q-mono min-w-0 flex-1 py-0.5 text-[12.5px]/5 break-all text-base-content"
+      >{@command}</code>
+      <.copy_button
+        id={"#{@id}-copy"}
+        text={@command}
+        label={gettext("Copy command")}
+        icon_only
+        done_tip
+      />
+    </div>
+    """
+  end
+
   ## The theme
 
   @doc """
@@ -450,13 +579,77 @@ defmodule QoryUI.Core do
   ## People and organisations
 
   @doc """
-  A placeholder avatar: the first letter of a name. People are round, an organisation is
-  square. It is decorative and hidden from screen readers: the name is always beside it.
+  A placeholder avatar: the first letter of a name. People are round, an
+  organisation is square.
+
+  Without `email` it is decorative and hidden from screen readers: the name is always
+  beside it, as in a list of people.
+
+  With `email` it stands for a person in a line of text, in place of their name:
+
+    * an address shows its first character, upper-cased by Unicode rules, a digit or a
+      symbol as it is, in an `<abbr>` whose tooltip and accessible name are the address;
+      the address is also in visually hidden text where the letter is, and the letter is
+      hidden from screen readers;
+    * the `<abbr>` is a tab stop, except with `in_link`, inside a link, a button or a row
+      that opens, which may hold no focusable element;
+    * the reader's address (`reader`, or `kind` `self`) has the account menu's colour,
+      and its tooltip and accessible name read "dana@example.com (you)";
+    * nil is nothing. An application that has words for a deleted account draws them
+      without this.
+
+      <.avatar email={@email} reader={@user.email} size="xs" />
   """
-  attr :name, :string, required: true
-  attr :kind, :string, default: "person", values: ~w(person self organisation)
+  attr :name, :string, default: nil
+
+  attr :email, :string,
+    doc:
+      "the address of the person it stands for in a line of text, drawn as an `<abbr>`; nil draws nothing"
+
+  attr :reader, :string, default: nil, doc: "with `email`: the reader's address"
+
+  attr :in_link, :boolean,
+    default: false,
+    doc: "with `email`: inside a link, a button or a row that opens, so it is no tab stop"
+
+  attr :kind, :string, default: "person", values: ~w(person self organisation pending)
   attr :size, :string, default: "sm", values: ~w(xs sm md lg)
   attr :class, :any, default: nil
+
+  def avatar(%{email: email} = assigns) when email in [nil, ""], do: ~H""
+
+  def avatar(%{email: email} = assigns) do
+    you = assigns.kind == "self" or email == assigns.reader
+
+    assigns =
+      assign(assigns,
+        you: you,
+        hint: if(you, do: gettext("%{email} (you)", email: email), else: email),
+        letter: email |> String.first() |> String.upcase()
+      )
+
+    ~H"""
+    <abbr
+      class={["term tooltip inline-flex flex-none rounded-full align-middle !no-underline", @class]}
+      tabindex={!@in_link && "0"}
+      data-tip={@hint}
+      aria-label={@hint}
+    ><span
+      aria-hidden="true"
+      class={[
+        "grid place-items-center rounded-full font-semibold uppercase leading-none",
+        @size == "xs" && "size-[18px] text-[10.5px]",
+        @size == "sm" && "size-6 text-[11px]",
+        @size == "md" && "size-7 text-xs",
+        @size == "lg" && "size-8 text-[13px]",
+        if(@you,
+          do: "bg-primary-soft text-primary-soft-content",
+          else: "bg-base-300 text-muted ring-1 ring-inset ring-line"
+        )
+      ]}
+    >{@letter}</span><span class="sr-only">{@hint}</span></abbr>
+    """
+  end
 
   def avatar(assigns) do
     ~H"""
@@ -469,13 +662,376 @@ defmodule QoryUI.Core do
         @kind == "person" && "rounded-full bg-base-300 text-muted ring-1 ring-inset ring-line",
         @kind == "self" && "rounded-full bg-primary-soft text-primary-soft-content",
         @kind == "organisation" && @size == "xs" && "rounded-selector bg-neutral text-neutral-content",
-        @kind == "organisation" && @size != "xs" && "rounded-field bg-neutral text-neutral-content"
+        @kind == "organisation" && @size != "xs" && "rounded-field bg-neutral text-neutral-content",
+        @kind == "pending" &&
+          "rounded-full border border-dashed border-line-field bg-transparent text-faint"
       ]}>
-        {String.first(@name)}
+        <%= if @kind == "pending" do %>
+          <.icon name="hero-envelope" class="size-3.5" />
+        <% else %>
+          {String.first(@name || "?")}
+        <% end %>
       </div>
     </span>
     """
   end
+
+  ## Data display
+
+  @doc """
+  A bordered box with an optional header row and footer bar. Static cards
+  never react to hover. Do not nest cards.
+  """
+  attr :class, :any, default: nil
+  attr :padding, :boolean, default: true
+  attr :rest, :global
+  slot :inner_block, required: true
+  slot :title
+  slot :actions
+  slot :footer
+
+  def card(assigns) do
+    ~H"""
+    <section class={["card card-border bg-base-100 shadow-xs", @class]} {@rest}>
+      <div
+        :if={@title != []}
+        class="flex min-h-[51px] flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line px-5 py-2"
+      >
+        <h2 class="text-[15px]/[22px] font-semibold tracking-[-0.006em]">
+          {render_slot(@title)}
+        </h2>
+        <div :if={@actions != []} class="flex items-center gap-2">{render_slot(@actions)}</div>
+      </div>
+      <div class={@padding && "grid gap-4 p-5"}>
+        {render_slot(@inner_block)}
+      </div>
+      <div
+        :if={@footer != []}
+        class="flex flex-wrap items-center justify-between gap-3 rounded-b-box border-t border-line bg-base-200 px-5 py-3 text-[12.5px]/[18px] text-muted"
+      >
+        {render_slot(@footer)}
+      </div>
+    </section>
+    """
+  end
+
+  @doc """
+  Summary figures as one bordered object with internal dividers.
+
+      <.stats>
+        <.stat label="Members" value={3} hint="active" navigate={~p"/members"} />
+      </.stats>
+  """
+  attr :class, :any, default: nil
+  slot :inner_block, required: true
+
+  def stats(assigns) do
+    ~H"""
+    <div class={["stats border border-line bg-base-100 shadow-xs", @class]}>
+      {render_slot(@inner_block)}
+    </div>
+    """
+  end
+
+  attr :id, :string, default: nil
+  attr :label, :string, required: true
+  attr :value, :any, required: true
+  attr :hint, :string, default: nil
+  attr :navigate, :string, default: nil
+
+  def stat(%{navigate: nil} = assigns) do
+    ~H"""
+    <div id={@id} class="stat">
+      <div class="stat-title">{@label}</div>
+      <div class="stat-value">{@value}</div>
+      <div :if={@hint} class="stat-desc">{@hint}</div>
+    </div>
+    """
+  end
+
+  def stat(assigns) do
+    ~H"""
+    <.link id={@id} navigate={@navigate} class="stat">
+      <div class="stat-title">{@label}</div>
+      <div class="stat-value">{@value}</div>
+      <div :if={@hint} class="stat-desc">{@hint}</div>
+    </.link>
+    """
+  end
+
+  @doc """
+  A vertical list of numbered steps. Steps before `current` are done, the step
+  at `current` is the current one, the rest are to do.
+
+      <.steps current={2}>
+        <:step title="Create an access key">Label it after the machine.</:step>
+      </.steps>
+  """
+  attr :current, :integer, default: 1
+  attr :class, :any, default: nil
+
+  slot :step, required: true do
+    attr :title, :string, required: true
+  end
+
+  def steps(assigns) do
+    ~H"""
+    <ol class={["q-steps", @class]}>
+      <li
+        :for={{step, n} <- Enum.with_index(@step, 1)}
+        class={[n < @current && "q-step-done", n == @current && "q-step-current"]}
+        aria-current={n == @current && "step"}
+      >
+        <span class="q-step-disc" aria-hidden={n < @current && "true"}>
+          <%= if n < @current do %>
+            <.icon name="hero-check-micro" class="size-3.5" />
+          <% else %>
+            {n}
+          <% end %>
+        </span>
+        <div class="min-w-0">
+          <p class="text-[13.5px]/6 font-medium">
+            <span :if={n < @current} class="sr-only">{gettext("Done:")}</span>
+            {step.title}
+          </p>
+          <p :if={step.inner_block} class="text-[13px]/[18px] text-muted">{render_slot(step)}</p>
+        </div>
+      </li>
+    </ol>
+    """
+  end
+
+  @doc """
+  A quiet line that says the page is waiting for something.
+  """
+  attr :id, :string, default: nil
+  attr :class, :any, default: nil
+  slot :inner_block, required: true
+
+  def listening(assigns) do
+    ~H"""
+    <p id={@id} class={["flex items-center gap-2.5 text-[13px]/[18px] text-muted", @class]}>
+      <span class="listening-dot mx-1" aria-hidden="true" />
+      {render_slot(@inner_block)}
+    </p>
+    """
+  end
+
+  @doc """
+  An empty state: what is missing and the one next step. A list whose filters hide every
+  row says so in words alone, with no tile (`icon={nil}`): the filters are the subject.
+  """
+  attr :icon, :any, default: "hero-key", doc: "the tile's icon, a string; nil for none"
+  attr :title, :string, required: true
+  attr :tone, :string, default: "honey", values: ~w(honey neutral)
+  attr :heading, :string, default: "h2", values: ~w(h1 h2), doc: "h1 when it titles the page"
+  attr :class, :any, default: nil
+  slot :inner_block
+  slot :actions
+
+  def empty_state(assigns) do
+    ~H"""
+    <div class={[
+      "grid justify-items-center gap-1.5 rounded-box border border-dashed border-line-strong px-6 py-10 text-center",
+      @class
+    ]}>
+      <.hex_tile :if={@icon} icon={@icon} tone={@tone} class="mb-2.5" />
+      <%!-- As the page's h1 it takes the focus after a navigation, as every page's h1. --%>
+      <.dynamic_tag
+        tag_name={@heading}
+        class="text-[15px]/[22px] font-semibold tracking-[-0.006em] outline-none"
+        tabindex={@heading == "h1" && "-1"}
+      >
+        {@title}
+      </.dynamic_tag>
+      <div class="max-w-[46ch] text-[13.5px]/5 text-muted">{render_slot(@inner_block)}</div>
+      <div :if={@actions != []} class="mt-3.5 flex flex-wrap justify-center gap-2">
+        {render_slot(@actions)}
+      </div>
+    </div>
+    """
+  end
+
+  @doc """
+  The 44 px hexagon tile with an outline icon.
+  """
+  attr :icon, :string, required: true
+  attr :tone, :string, default: "honey", values: ~w(honey neutral)
+  attr :class, :any, default: nil
+
+  def hex_tile(assigns) do
+    ~H"""
+    <div class={["hex-tile", @tone == "neutral" && "hex-tile-neutral", @class]} aria-hidden="true">
+      <.icon name={@icon} class="size-5" />
+    </div>
+    """
+  end
+
+  @doc """
+  A small label. Status badges carry a dot (`dot`), label badges do not. State
+  is never colour alone: the word is always there.
+  """
+  attr :color, :string, default: "neutral", values: ~w(neutral success warning info error)
+  attr :dot, :boolean, default: false
+  attr :class, :any, default: nil
+  slot :inner_block, required: true
+
+  def badge(assigns) do
+    ~H"""
+    <span class={[
+      "badge badge-sm",
+      @dot && "badge-dot",
+      @color == "success" && "border-transparent bg-success-soft text-success-soft-content",
+      @color == "warning" && "border-transparent bg-primary-soft text-primary-soft-content",
+      @color == "info" && "border-transparent bg-info-soft text-info-soft-content",
+      @color == "error" && "border-transparent bg-error-soft text-error-soft-content",
+      @class
+    ]}>
+      {render_slot(@inner_block)}
+    </span>
+    """
+  end
+
+  @doc """
+  A block of preformatted text with a file name and a copy button. YAML keys
+  take the accent colour; there is no other syntax colour. Without an `id` the
+  block is a preview and has no copy button.
+  """
+  attr :id, :string, default: nil
+  attr :code, :string, required: true
+  attr :label, :string, default: nil
+  attr :copy_label, :string, default: nil, doc: "defaults to Copy block"
+
+  attr :wrap, :boolean,
+    default: false,
+    doc: "wraps long lines, breaking anywhere, instead of scrolling them: a command shown whole"
+
+  attr :class, :any, default: nil
+
+  def code_block(assigns) do
+    assigns = assign(assigns, :highlighted, highlight_yaml(assigns.code))
+
+    ~H"""
+    <div class={["min-w-0 overflow-hidden rounded-box border border-line bg-code", @class]}>
+      <div class={[
+        "flex items-center justify-between border-b border-line pl-3.5 pr-1.5 font-mono text-xs/4 text-muted",
+        if(@id, do: "py-1.5", else: "py-2.5")
+      ]}>
+        <span>{@label}</span>
+        <.copy_button
+          :if={@id}
+          id={"#{@id}-copy"}
+          text={@code}
+          label={@copy_label || gettext("Copy block")}
+        />
+      </div>
+      <pre
+        id={@id}
+        tabindex="0"
+        class={[
+          "p-3.5 font-mono text-[12.5px]/5 [tab-size:2]",
+          if(@wrap, do: "whitespace-pre-wrap break-all", else: "overflow-x-auto")
+        ]}
+      ><code>{@highlighted}</code></pre>
+    </div>
+    """
+  end
+
+  # YAML keys in accent, placeholders (runs of middle dots) faint, nothing else.
+  defp highlight_yaml(code) do
+    lines =
+      for line <- code |> String.trim_trailing() |> String.split("\n") do
+        case Regex.run(~r/^(\s*)([A-Za-z_][\w.-]*):(.*)$/, line) do
+          [_, indent, key, value] ->
+            [indent, ~s(<span class="code-key">), escape(key), "</span>:", yaml_value(value)]
+
+          _ ->
+            escape(line)
+        end
+      end
+
+    {:safe, Enum.intersperse(lines, "\n")}
+  end
+
+  defp yaml_value(value) do
+    if String.contains?(value, "··"),
+      do: [~s(<span class="code-faint">), escape(value), "</span>"],
+      else: escape(value)
+  end
+
+  defp escape(text), do: text |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
+
+  @doc """
+  A short inline code span, for key ids and similar. `bare` drops the well,
+  for table cells.
+  """
+  attr :bare, :boolean, default: false
+  attr :class, :any, default: nil
+  slot :inner_block, required: true
+
+  def mono(assigns) do
+    ~H"""
+    <code
+      phx-no-format
+      class={[
+        "font-mono text-[12.5px]",
+        !@bare && "rounded-selector border border-line bg-code px-1.5 py-0.5",
+        @class
+      ]}
+    >{render_slot(@inner_block)}</code>
+    """
+  end
+
+  ## Links out
+
+  @doc """
+  A link to a page outside the application, which opens in a new tab: the icon shows that it
+  leaves, and a screen reader hears that it opens a new tab. `rel` keeps the application's
+  window and address from the page, and gives the link no weight. A url that is not
+  `external_url?/1` (one with a user name or password among them), or none, renders the
+  content as plain text with the same `class` and attributes, so a url from a record is
+  never a `javascript:`, `data:` or relative link.
+  """
+  attr :href, :any, required: true, doc: "the url; nil, or one that may not be a link, for text"
+  attr :class, :any, default: nil
+  attr :rest, :global
+  slot :inner_block, required: true
+
+  def external_link(assigns) do
+    assigns = assign(assigns, :link, external_url?(assigns.href))
+
+    ~H"""
+    <a
+      :if={@link}
+      href={@href}
+      target="_blank"
+      rel="noopener noreferrer nofollow"
+      class={["q-link q-ext-link", @class]}
+      {@rest}
+    >
+      {render_slot(@inner_block)}
+      <.icon name="hero-arrow-top-right-on-square-micro" class="q-ext-icon size-3" />
+      <span class="sr-only">{gettext("(opens in a new tab)")}</span>
+    </a>
+    <span :if={!@link} class={@class} {@rest}>{render_slot(@inner_block)}</span>
+    """
+  end
+
+  @doc """
+  Whether `url` may be a link out: an absolute `http` or `https` url with a host, and with
+  no user name or password in it.
+  """
+  def external_url?(url) when is_binary(url) do
+    case URI.new(url) do
+      {:ok, %URI{scheme: scheme, host: host, userinfo: nil}} when scheme in ["http", "https"] ->
+        is_binary(host) and host != ""
+
+      _ ->
+        false
+    end
+  end
+
+  def external_url?(_url), do: false
 
   ## Icons
 
