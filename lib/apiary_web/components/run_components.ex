@@ -3,7 +3,7 @@ defmodule ApiaryWeb.RunComponents do
   The components the runs list, the run page and Network access share: the run
   state badge and the state's mark in a row, durations and times that tick in the
   browser, the key and value strip, label chips, the alive indicator, what a list of runs
-  adds to `CoreComponents`' list controls (a Filter menu section's options, the rail of
+  adds to `QoryUI.Lists`' controls (a Filter menu section's options, the rail of
   targets, the pager; docs/ui.md, Lists), a target's one notation, the runs table and the
   preview beside it, the filter chips the Activity page keeps, tabs, the connection row
   with its reason, the connections tables (the content of Network access, with a row's
@@ -1751,7 +1751,7 @@ defmodule ApiaryWeb.RunComponents do
 
   ## The controls of a list
 
-  # A list is narrowed one way (docs/ui.md, Lists), with `CoreComponents`' views, search,
+  # A list is narrowed one way (docs/ui.md, Lists), with `QoryUI.Lists`' views, search,
   # Filter menu, Sort and tokens. What a list of runs adds is here: the content of a
   # Filter menu's section (`filter_options/1`, `filter_check/1`), the rail of targets
   # beside the list from 1280 px, and the pager.

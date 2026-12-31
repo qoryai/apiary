@@ -1,4 +1,4 @@
-// A list's query field that suggests hosts (`CoreComponents.list_search/1` with `suggest`):
+// A list's query field that suggests hosts (`CoreComponents.host_search/1`):
 // the ARIA combobox, list autocomplete with manual selection. The form asks the server for
 // the hosts of the word being typed (`phx-change`, 150 ms after the reader stops), and the
 // server renders them as the options of the listbox under the field. This hook only moves

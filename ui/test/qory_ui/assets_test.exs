@@ -27,4 +27,10 @@ defmodule QoryUI.AssetsTest do
       assert length(Regex.scan(~r/^\s*#{token}:/m, theme)) == times, token
     end
   end
+
+  # `QoryUI.Core.tooltip/1` with `done` writes `data-tip-done`.
+  test "a tooltip has the words of a copy while its button confirms it" do
+    assert File.read!(Path.join(@priv, "css/parts.css")) =~
+             ~r/\.tooltip\[data-tip-done\]:has\(\.copy-btn\[data-copied\]\)::before \{\s*content: attr\(data-tip-done\);/
+  end
 end

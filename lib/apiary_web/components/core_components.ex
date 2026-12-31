@@ -1,7 +1,8 @@
 defmodule ApiaryWeb.CoreComponents do
   @moduledoc """
   Core UI components of the Qory console, beside those of the shared look
-  (`QoryUI.Core`: buttons, messages, tooltips, icons).
+  (`QoryUI.Core`: buttons, messages, tooltips, icons; `QoryUI.Form`: fields; `QoryUI.Lists`:
+  tables and menus).
 
   daisyUI 5 components with Qory's overrides and tokens from `ui/priv/css`:
   `border-line`, `text-muted`, `text-faint`, `bg-code`, the `*-soft` pairs, `shadow-xs`,

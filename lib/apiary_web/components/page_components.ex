@@ -9,17 +9,15 @@ defmodule ApiaryWeb.PageComponents do
   - `settings_page/1`: a page of a level's settings, its section the `<h1>`; the frame names
     the level and lists its sections as the second column (`ApiaryWeb.Layouts.app/1`'s
     `sections` and `section`).
-  - `page_form/1` and `page_form_foot/1`: a create or edit form as a separate page, never
-    a dialog, with Cancel back to where it was opened from.
   - `not_on_runs/1`: the one plain line a page over secrets, variables or integrations says
     of what a run receives.
-  - `context_column/1`: a form with its context, headed "About" and the page's topic, in a
-    column beside it.
 
-  A page's header is the shared look's, `page_header/1` of `QoryUI.Page`. Two more
-  patterns are `ApiaryWeb.CoreComponents`': the confirmation in place, never a
-  dialog (`inline_confirm/1`, and a deletion's, `ApiaryWeb.SettingsComponents.deletion_confirm/1`),
-  and the empty state (`empty_state/1`).
+  The other patterns are the shared look's: a page's header, a form as a separate page with
+  Cancel back to where it was opened from, and the column beside a form (`QoryUI.Page`'s
+  `page_header/1`, `page_form/1`, `page_form_foot/1` and `context_column/1`), the
+  confirmation in place, never a dialog (`QoryUI.Lists.inline_confirm/1`, and a deletion's,
+  `ApiaryWeb.SettingsComponents.deletion_confirm/1`), and the empty state
+  (`QoryUI.Core.empty_state/1`).
   """
   use Phoenix.Component
   use Gettext, backend: ApiaryWeb.Gettext
@@ -90,7 +88,7 @@ defmodule ApiaryWeb.PageComponents do
   (`ApiaryWeb.SettingsComponents.part/1`). A section of forms keeps a 720 px column
   (`measure="read"`); a list, a 960 px one (`measure="list"`).
   The `context` slot, why the section exists, is a column beside the 720 px one, under it
-  on a narrow page (`context_column/1`).
+  on a narrow page (`QoryUI.Page.context_column/1`).
 
       <Layouts.app flash={@flash} current_scope={@current_scope} nav={:settings}
         sections={@sections} section={:runs} counts={@nav_counts}>
@@ -136,7 +134,8 @@ defmodule ApiaryWeb.PageComponents do
   slot :actions, doc: "at most one primary and one default action"
 
   slot :context,
-    doc: "why the section exists and what it changes, in a column beside it (`context_column/1`)" do
+    doc:
+      "why the section exists and what it changes, in a column beside it (`QoryUI.Page.context_column/1`)" do
     attr :about, :string,
       required: true,
       doc: "the column's heading: About and the page's topic, such as \"About models\""

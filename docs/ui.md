@@ -2094,8 +2094,8 @@ look a second page needs becomes a component, or an attribute of one, not a copy
   keeps the word. Two people of one letter look alike, and the tooltip tells them apart.
   A deleted account is the words Former member, with no letter. A tooltip or a label is
   plain text, so it names the person by the whole address.
-- **`<.row_menu>`** is a row's ⋯ menu; `<.views>`, `<.list_search>` (with `suggest`, a
-  combobox of suggestions), `<.filter_menu>`, `<.sort_menu>` and `<.filter_tokens>` are a
+- **`<.row_menu>`** is a row's ⋯ menu; `<.views>`, `<.list_search>` (or
+  `<.host_search>`, a combobox that suggests hosts), `<.filter_menu>`, `<.sort_menu>` and `<.filter_tokens>` are a
   list's controls; `<.state_word>` says a
   row's state in words; `<.sparkline>` draws runs a day.
 - **`<.empty_state>`** says what is missing and offers the one next step. Where it titles
