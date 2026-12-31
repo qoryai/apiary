@@ -1056,7 +1056,7 @@ defmodule ApiaryWeb.RunComponents do
   shown in its place. A run that sent no kind shows none, but for one that a member has or
   had, which sends nothing.
   """
-  def about_kind(run, names, workflow \\ nil) do
+  def about_kind(run, names, workflow) do
     kind = Map.get(run, :about_kind)
     kind = if workflow && (kind || Run.member?(run)), do: workflow, else: kind
     if is_binary(kind), do: Apiary.Stages.workflow_name(names, kind)

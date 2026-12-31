@@ -43,7 +43,6 @@ defmodule ApiaryWeb.RecentSignIn do
   end
 
   @doc "recent?/1 is whether the person of `scope` signed in within the last 15 minutes."
-  @spec recent?(Scope.t() | nil) :: boolean
+  @spec recent?(Scope.t()) :: boolean
   def recent?(%Scope{user: user}), do: Accounts.sudo_mode?(user, -15)
-  def recent?(nil), do: false
 end

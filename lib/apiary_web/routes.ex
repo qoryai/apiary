@@ -18,7 +18,8 @@ defmodule ApiaryWeb.Routes do
     `:docs_admin` (the files of the documentation for instance admins),
     `:contract` (a signed request of the server contract), `:contract_events`,
     `:contract_registration` and `:contract_run_api` (the same, each typing its body and
-    held to a bucket of the key's rate limit) and `:path_scope` (the reserved names,
+    held to a bucket of the key's rate limit), `:application_form` (a recent sign-in,
+    `ApiaryWeb.RecentSignIn`) and `:path_scope` (the reserved names,
     `ApiaryWeb.ReservedSlugs`), with the plugs of `ApiaryWeb.UserAuth` the routes pipe
     through imported. First, since the others pipe through them.
   - `public_routes/0`: the home page, `/docs`, `/health`, the server contract under

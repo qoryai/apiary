@@ -637,8 +637,9 @@ Returns `200` with the work item snapshot:
   member's note that asks for the change: a request for changes, a move, an escalation,
   or a comment that the member wrote in Qory Apiary and sent with a run, an `answer` note
   whose `id` starts with `rc_`. A note of kind `comment`, a comment on the change request,
-  never opens a criterion, not even one that a member sent to the run (`acted_by`). With
-  none of these, the run changes no criterion.
+  opens no criterion by itself, not even one that a member sent to the run (`acted_by`).
+  The run may then change the criterion only with a change record of it, where the consumer
+  has such records. With none of these, the run changes no criterion.
   When `stage.criteria_locked` is false, the `criteria` of the notes limit nothing, and the
   run may change every criterion.
   `id` is the note's id: `gd_` and 16 characters for a request for changes or a move, a
