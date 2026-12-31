@@ -3460,8 +3460,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   that a stage's stop has. For a process that an event starts, the cause is open
   while the adapter's record of that event is. A run of the stage that waits for the
   conflict to be resolved does not work. What the stage asks is back, with what the member
-  typed, while the process runs again, once it passed, and once the adapter cleared the
-  record. After Resolve conflicts sent the work item back to Build, a stopped Fix failed
+  typed, while the process runs again (its gate, not its stop: see below), once it passed,
+  and once the adapter cleared the record. After Resolve conflicts sent the work item back to Build, a stopped Fix failed
   checks shows only once Build pushed (`Apiary.Stages.checks_held?/1`). With two such rows,
   the block is that of the process which comes first in the process file. A process that waits for answers shows its questions beside the gate, as
   before. While the block has the pause line, the Work items list reads Paused and the
@@ -3475,7 +3475,7 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   you or its count. The stop is back when the run ends; if its process stopped too, that stop
   comes first. A run that a red base or a conflict holds in the queue hides no stop. The
   server takes an act sent from an older page meanwhile. The process's line under the title
-  reads Queued until its newest run is handed over.
+  reads Queued until its newest run is handed over, and is gone once that run ended.
 
   A run of a process's start that dies before its first session stops the process too,
   whatever started it: an event, a request for changes, a comment, or a member from the "…"

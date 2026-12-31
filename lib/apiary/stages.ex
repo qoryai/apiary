@@ -7760,17 +7760,12 @@ defmodule Apiary.Stages do
 
     newest = runs |> Enum.map(&{process.(&1), &1}) |> Enum.uniq_by(&elem(&1, 0))
     states = Map.new(rows, &{&1.process_id, &1.stage_state})
-    # A row that runs with no run is in a session of a run of the stage or of another process.
-    hosts? =
-      Enum.any?(states, fn {id, state} ->
-        state == :running and not List.keymember?(newest, id, 0)
-      end)
 
     works =
-      for {id, run} <- newest,
+      for {id, run} when is_binary(id) <- newest,
           if(run.state == :handed_over,
-            do: hosts? or (id != nil and Map.get(states, id, :running) == :running),
-            else: id != nil and not queue_held?(run)
+            do: Map.get(states, id, :running) == :running,
+            else: not queue_held?(run)
           ),
           do: run
 

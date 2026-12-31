@@ -1602,8 +1602,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # process's name in the workspace's current process version and its state as
   # `StageComponents.start_status/1` gives it: Running once its newest run, one of the row
   # or of the start of its process, is handed over, else Queued: the run before it may still
-  # end. A row whose process the version does not name is left out. One query for any number
-  # of rows.
+  # end. A row whose newest run ended is left out, and so is one whose process the version
+  # does not name. One query for any number of rows.
   @spec row_processes(Scope.t(), [String.t()]) :: %{String.t() => [map]}
   def row_processes(_scope, []), do: %{}
 
@@ -1638,7 +1638,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
                select: r.state
            )}
 
-    for {id, process_id, newest} <- Repo.all(query), Map.has_key?(names, process_id) do
+    for {id, process_id, newest} when newest not in [nil, :ended] <- Repo.all(query),
+        Map.has_key?(names, process_id) do
       status =
         StageComponents.start_status(if newest == :handed_over, do: :running, else: :queued)
 

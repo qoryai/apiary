@@ -302,6 +302,13 @@ defmodule ApiaryWeb.WorkItemLive.IndexTest do
           stage_round: 1
         })
 
+      %{dispatch_run: queued} = explore_run_fixture(work_item, state: :waiting)
+
+      {1, _} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^queued.id),
+          set: [work_item_process_id: process.id]
+        )
+
       {:ok, view, _html} = live(conn, page(scope))
       assert texts(view, "#work-items-board .q-wl-st-name") == columns
 

@@ -4843,8 +4843,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   work item asks for no decision: not on its page, in the Work items list, in **Waiting on
   you** or in the count in the sidebar. The question is back when the run ends. Before, the
   page asked it again as soon as the process was queued.
-- The line of such a process under a work item's title reads Queued until its new run starts.
-  Before, it read Running while the run before it was still ending.
+- The line of such a process under a work item's title reads Queued until its new run starts,
+  and is gone once no run of it is left. Before, it could read Running while the run before it
+  was still ending, and Queued with no run in the queue.
 - When Resolve conflicts, Fix failed checks or another process beside a stage stops, the
   stage keeps its gate or its question. While the cause is open and no run of the stage
   works, the work item's page shows why the process stopped in place of them, or "Paused: a

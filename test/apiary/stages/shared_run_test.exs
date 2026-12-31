@@ -11232,13 +11232,99 @@ defmodule Apiary.Stages.SharedRunTest do
       end
     end
 
-    for how <- ~w(request_changes member)a do
-      test "a run started by #{how} that a member cancels before its first session stops nothing",
+    # `run` cancelled by the scope's member on its page, then ended by its gateway.
+    defp cancel!(scope, run, registered) do
+      running =
+        registered
+        |> Repo.reload!()
+        |> Ecto.Changeset.change(state: "running")
+        |> Repo.update!()
+
+      assert {:ok, _cancelled} = Apiary.Runs.cancel(scope, running)
+
+      exited!(run, Repo.reload!(registered), %{
+        state: "cancelled",
+        exit_state: "cancelled",
+        outcome_state: nil,
+        outcome_time: nil,
+        outcome_received_at: nil,
+        outcome_digest: nil
+      })
+    end
+
+    # The page after `cancel!/3` shows the stop, by the member, of the process `process_id`
+    # that runs `workflow`, named `name`, whose button runs it again; nothing is queued.
+    defp assert_cancelled!(scope, ctx, process_id, name, workflow) do
+      assert Enum.all?(runs(ctx.work_item), &(&1.state == :ended))
+      assert [%{stage_state: :escalated}] = process_rows(ctx.work_item, process_id)
+      assert process_lines(scope, ctx) == []
+      view = on_tab!(scope, ctx.work_item)
+      refute has?(view, "#work-item-stage-gate-approve")
+      points = view |> Phoenix.LiveViewTest.element("#work-item-needs-points")
+      member = scope.user.email |> String.split("@") |> hd()
+      assert Phoenix.LiveViewTest.render(points) =~ "#{member} cancelled #{name}."
+      button = view |> Phoenix.LiveViewTest.element("#work-item-stage-escalation-another")
+      assert Phoenix.LiveViewTest.render(button) =~ "#{workflow} again"
+    end
+
+    for session? <- [false, true] do
+      test "a run that an event started and a member cancels, its session started: " <>
+             "#{session?}, shows the stop, and its button runs it again",
+           %{scope: scope} do
+        {workflow, name} = {"fix-checks", "Fix failed checks"}
+        ctx = at_verify_gate!(scope, [checks_beside()])
+        opened!(ctx, "change.checks_failed", "1a")
+        {run, registered} = side_run!(scope, ctx)
+        if unquote(session?), do: assert({:session, _first} = before_first(run))
+        cancel!(scope, run, registered)
+        assert_at_gate!(ctx)
+        assert_cancelled!(scope, ctx, @fix_a, name, workflow)
+
+        # A round that the button started, and that a member cancels too.
+        press_beside!(scope, ctx, @fix_a)
+        assert process_lines(scope, ctx) == [name <> " · Queued"]
+        {again, registered} = side_run!(scope, ctx)
+        cancel!(scope, again, registered)
+        assert_cancelled!(scope, ctx, @fix_a, name, workflow)
+
+        press_beside!(scope, ctx, @fix_a)
+        {last, registered} = side_run!(scope, ctx)
+        assert {:session, %{workflow: ^workflow}} = before_first(last)
+        :ok = verdict!(last, "passed")
+        assert report(last, 1) == :end
+        exited!(last, Repo.reload!(registered))
+        assert [%{ended_at: %DateTime{}}] = process_rows(ctx.work_item, @fix_a)
+        assert_gate_card!(on_tab!(scope, ctx.work_item))
+      end
+    end
+
+    test "a run of a process's second stage that a member cancels shows the stop", %{
+      scope: scope
+    } do
+      ctx = at_verify_gate!(scope, [two_stages()])
+      opened!(ctx, "change.checks_failed", "1a")
+      {run, registered} = side_run!(scope, ctx)
+      assert {:session, _first} = before_first(run)
+      :ok = verdict!(run, "passed")
+      assert report(run, 1) == :end
+      exited!(run, Repo.reload!(registered))
+
+      assert %DispatchRun{work_item_process_id: row} = second = newest_run(ctx.work_item)
+      assert is_binary(row)
+      cancel!(scope, second, claim_listing!(scope, second))
+      assert_cancelled!(scope, ctx, @two, "Review fix", "review-changes")
+    end
+
+    for session? <- [false, true], how <- ~w(request_changes member)a do
+      test "a run started by #{how} that a member cancels, its session started: #{session?}, " <>
+             "stops nothing",
            %{scope: scope} do
         {ctx, run, registered} = started_by!(scope, unquote(how))
-        end_as!(run, registered, "cancelled")
+        if unquote(session?), do: assert({:session, _first} = before_first(run))
+        cancel!(scope, run, registered)
         assert Enum.all?(process_rows(ctx.work_item, @fix_a), & &1.ended_at)
         assert newest_run(ctx.work_item).id == run.id
+        assert process_lines(scope, ctx) == []
         assert_gate_card!(on_tab!(scope, ctx.work_item))
       end
     end

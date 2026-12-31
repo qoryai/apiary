@@ -358,6 +358,12 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
           stage_round: 1
         })
 
+      # A process with no run in the queue has no line.
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      refute has_element?(view, lines)
+
+      %{dispatch_run: queued} = explore_run_fixture(work_item, state: :waiting)
+      set_run!(queued, work_item_process_id: process.id)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
       assert view |> element(lines) |> render() =~ "Fix failed checks · Queued"
 
