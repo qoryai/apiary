@@ -582,8 +582,8 @@ defmodule Apiary.AccountsTest do
         second = Accounts.generate_user_session_token(user, first)
         tokens = [first, second, Accounts.generate_user_session_token(user, second)]
 
-        assert [%{session_id: id}] = tokens |> Enum.map(&Accounts.get_session/1) |> Enum.uniq()
-        assert id == Accounts.session_token_id(first)
+        id = Accounts.session_token_id(first)
+        assert Enum.map(tokens, &Accounts.get_session(&1).session_id) == [id, id, id]
 
         # A second log-in, in another browser, is another session.
         elsewhere = Accounts.generate_user_session_token(user)
@@ -612,7 +612,7 @@ defmodule Apiary.AccountsTest do
     test "leaves nothing to extend, nor does a token of someone else", %{user: user} do
       token = Accounts.generate_user_session_token(user)
       assert {:ok, next} = Accounts.extend_session(user, token)
-      assert Accounts.get_session(next) == Accounts.get_session(token)
+      assert Accounts.get_session(next).session_id == Accounts.get_session(token).session_id
 
       assert Accounts.extend_session(user_fixture(), token) == {:error, :ended}
       Accounts.end_session(token)

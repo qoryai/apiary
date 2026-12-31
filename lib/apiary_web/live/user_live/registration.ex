@@ -9,7 +9,9 @@ defmodule ApiaryWeb.UserLive.Registration do
   workspace, whose owner lands on the organisation's overview (`/:org`), with its kind
   cards, once signed in;
   and nothing where none is open, where the page says sign-up is by invitation.
-  `Apiary.Organisations.sign_up_user/3` asks again when the form is sent.
+  `Apiary.Organisations.sign_up_user/3` asks again when the form is sent. A form sent
+  whole counts against the client's limit first, but one with the address the invitation
+  was sent to (`ApiaryWeb.AttemptLimits.sign_up/3`).
 
   The form is the account's step of the set-up, with its progress indicator
   (`ApiaryWeb.SetUpComponents.steps_for/3`): after the invitation where it has no
@@ -32,7 +34,7 @@ defmodule ApiaryWeb.UserLive.Registration do
 
   alias Apiary.Accounts
   alias Apiary.Organisations
-  alias ApiaryWeb.SetUpComponents
+  alias ApiaryWeb.{AttemptLimits, SetUpComponents}
 
   @impl true
   def render(assigns) do
@@ -238,7 +240,8 @@ defmodule ApiaryWeb.UserLive.Registration do
       |> assign(:steps, steps(invitation, token))
       |> assign(:mail?, Apiary.Mail.configured?())
       |> assign(:trigger_submit, false)
-      # Where the sign-up comes from, for its audit entry: known while the page mounts.
+      # Where the sign-up comes from, for its limit and its audit entry: known while the
+      # page mounts.
       |> assign(:origin, ApiaryWeb.Origin.from_socket(socket))
 
     {:ok, assign_form(socket, change_sign_up(socket, %{"email" => email})),
@@ -261,6 +264,38 @@ defmodule ApiaryWeb.UserLive.Registration do
         do: Map.drop(user_params, ~w(password password_confirmation)),
         else: user_params
 
+    case change_sign_up(socket, user_params) do
+      %{valid?: true} = changeset ->
+        case counted(socket.assigns, changeset) do
+          :ok ->
+            sign_up(socket, user_params)
+
+          :limited ->
+            {:noreply,
+             socket |> put_flash(:error, AttemptLimits.message()) |> assign_form(changeset)}
+        end
+
+      changeset ->
+        {:noreply, refused(socket, Map.put(changeset, :action, :insert))}
+    end
+  end
+
+  def handle_event("validate", %{"user" => user_params}, socket) do
+    changeset = change_sign_up(socket, user_params)
+    {:noreply, assign_form(socket, Map.put(changeset, :action, :validate))}
+  end
+
+  # A sign-up, counted before its address is looked up or anything is written, but one with
+  # the address the page's invitation was sent to.
+  defp counted(%{invitation: invitation, origin: origin}, changeset) do
+    AttemptLimits.sign_up(
+      Ecto.Changeset.get_field(changeset, :email),
+      invitation && invitation.email,
+      (origin || %{})[:remote_ip]
+    )
+  end
+
+  defp sign_up(socket, user_params) do
     # An organisation it creates has no workspace: its owner lands on the organisation's
     # overview (`ApiaryWeb.OrganisationLive`) and makes the first one from its kind cards.
     case Organisations.sign_up_user(user_params, socket.assigns.invitation_token,
@@ -284,21 +319,20 @@ defmodule ApiaryWeb.UserLive.Registration do
         {:noreply, assign(socket, :offer, :not_set_up)}
 
       {:error, %Ecto.Changeset{} = changeset} ->
-        # What the instance offers may have changed since the page mounted: another
-        # sign-up was the instance's first. So may its mail, which decides whether the
-        # form asks for a password.
-        socket =
-          if socket.assigns.invitation,
-            do: socket,
-            else: assign(socket, :offer, Organisations.sign_up_offer())
-
-        {:noreply, socket |> assign(:mail?, Apiary.Mail.configured?()) |> assign_form(changeset)}
+        {:noreply, refused(socket, changeset)}
     end
   end
 
-  def handle_event("validate", %{"user" => user_params}, socket) do
-    changeset = change_sign_up(socket, user_params)
-    {:noreply, assign_form(socket, Map.put(changeset, :action, :validate))}
+  # The form with its errors. What the instance offers may have changed since the page
+  # mounted: another sign-up was the instance's first. So may its mail, which decides
+  # whether the form asks for a password.
+  defp refused(socket, changeset) do
+    socket =
+      if socket.assigns.invitation,
+        do: socket,
+        else: assign(socket, :offer, Organisations.sign_up_offer())
+
+    socket |> assign(:mail?, Apiary.Mail.configured?()) |> assign_form(changeset)
   end
 
   # The link that confirms the account, emailed. One that cannot be sent leaves the

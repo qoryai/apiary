@@ -63,6 +63,20 @@ defmodule ApiaryWeb.ConnCase do
   end
 
   @doc """
+  Waits for the tasks under `Apiary.Runs.TaskSupervisor`: what a page or a call does after
+  its answer, such as a log-in link's email. In a test's `on_exit/1`, so none outlives the
+  test's connection.
+  """
+  def await_tasks do
+    for pid <- Task.Supervisor.children(Apiary.Runs.TaskSupervisor) do
+      ref = Process.monitor(pid)
+      assert_receive {:DOWN, ^ref, :process, ^pid, _reason}, 5_000
+    end
+
+    :ok
+  end
+
+  @doc """
   Clicks the confirm button of the spend's dialog (`ApiaryWeb.SpendDialog`) where `view`
   shows one, so the action of the click that opened it runs; the result of the submit.
   With no dialog, the view's HTML as it is: for a test of an action that asks only where
