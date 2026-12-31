@@ -1,5 +1,5 @@
 // A Tailwind plugin that makes "lucide-#{ICON}" classes of the Lucide icons in
-// `lucide/icons/`, as `heroicons.js` makes "hero-#{ICON}". Each icon is a mask in the text
+// `lucide/icons/`, as `ui/priv/css/heroicons.js` makes "hero-#{ICON}". Each icon is a mask in the text
 // colour, at 16 px: Lucide draws strokes in `currentColor`, and a mask keeps only their
 // shape. The files are 24 px, so the mask is scaled to the element's size.
 // `assets/vendor/README.md` says where the files come from.

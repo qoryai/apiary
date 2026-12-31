@@ -1,0 +1,201 @@
+/* Two custom daisyUI themes, the fonts and the tokens. `qory` is the light default,
+   `qory-dark` follows the system preference; the script of `QoryUI.Page.theme_script/1`
+   sets [data-theme] explicitly. */
+
+/* Light: warm paper surfaces, one drop of honey. */
+@plugin "daisyui/packages/bundle/daisyui-theme" {
+  name: "qory";
+  default: true;
+  prefersdark: false;
+  color-scheme: "light";
+  --color-base-100: oklch(99.3% 0.003 85);
+  --color-base-200: oklch(97.6% 0.005 85);
+  --color-base-300: oklch(94.6% 0.007 85);
+  --color-base-content: oklch(21% 0.012 65);
+  --color-primary: oklch(78% 0.15 76);
+  --color-primary-content: oklch(22% 0.045 70);
+  --color-secondary: oklch(27% 0.012 65);
+  --color-secondary-content: oklch(98% 0.004 85);
+  --color-accent: oklch(50% 0.11 66);
+  --color-accent-content: oklch(99% 0.004 85);
+  --color-neutral: oklch(24% 0.012 65);
+  --color-neutral-content: oklch(96% 0.005 85);
+  --color-info: oklch(54% 0.13 248);
+  --color-info-content: oklch(99% 0.01 248);
+  --color-success: oklch(53% 0.13 152);
+  --color-success-content: oklch(99% 0.01 152);
+  --color-warning: oklch(76% 0.15 72);
+  --color-warning-content: oklch(24% 0.05 70);
+  --color-error: oklch(54% 0.2 27);
+  --color-error-content: oklch(99% 0.01 27);
+  --radius-selector: 0.25rem;
+  --radius-field: 0.375rem;
+  --radius-box: 0.625rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+/* Dark: designed on its own. The sidebar is darker than the content. */
+@plugin "daisyui/packages/bundle/daisyui-theme" {
+  name: "qory-dark";
+  default: false;
+  prefersdark: true;
+  color-scheme: "dark";
+  --color-base-100: oklch(19.5% 0.006 70);
+  --color-base-200: oklch(16.5% 0.006 70);
+  --color-base-300: oklch(24.5% 0.008 70);
+  --color-base-content: oklch(94% 0.008 80);
+  --color-primary: oklch(80% 0.145 78);
+  --color-primary-content: oklch(20% 0.04 70);
+  --color-secondary: oklch(92% 0.008 80);
+  --color-secondary-content: oklch(19% 0.006 70);
+  --color-accent: oklch(82% 0.12 80);
+  --color-accent-content: oklch(20% 0.04 70);
+  --color-neutral: oklch(28% 0.008 70);
+  --color-neutral-content: oklch(94% 0.008 80);
+  --color-info: oklch(74% 0.11 248);
+  --color-info-content: oklch(18% 0.03 248);
+  --color-success: oklch(74% 0.14 152);
+  --color-success-content: oklch(18% 0.04 152);
+  --color-warning: oklch(80% 0.14 75);
+  --color-warning-content: oklch(20% 0.04 70);
+  --color-error: oklch(68% 0.18 25);
+  --color-error-content: oklch(16% 0.03 25);
+  --radius-selector: 0.25rem;
+  --radius-field: 0.375rem;
+  --radius-box: 0.625rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+/* Self-hosted Geist (SIL OFL 1.1, see priv/static/fonts/OFL.txt). */
+@font-face {
+  font-family: "Geist";
+  src: url("/qory_ui/fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/qory_ui/fonts/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Semantic tokens that daisyUI does not carry. */
+:root,
+[data-theme="qory"] {
+  --q-border-subtle: oklch(91.5% 0.008 80);
+  --q-border-strong: oklch(84% 0.01 80);
+  --q-border-field: oklch(66% 0.01 80);
+  --q-muted: oklch(47% 0.012 65);
+  --q-faint: oklch(54% 0.01 65);
+  --q-ring: oklch(62% 0.15 70);
+  --q-code-bg: oklch(96.8% 0.006 85);
+  --q-primary-soft: oklch(95.5% 0.04 85);
+  --q-primary-soft-content: oklch(42% 0.095 66);
+  --q-success-soft: oklch(95.5% 0.035 152);
+  --q-success-soft-content: oklch(40% 0.1 152);
+  --q-error-soft: oklch(95.5% 0.025 27);
+  --q-error-soft-content: oklch(45% 0.17 27);
+  --q-info-soft: oklch(95.5% 0.025 248);
+  --q-info-soft-content: oklch(42% 0.12 248);
+  /* An amber mark that needs attention: `warning`'s hue, dark enough for an icon on the
+     light page (3:1). */
+  --q-caution: oklch(64% 0.14 72);
+  --q-overlay: oklch(21% 0.012 65 / 0.4);
+  --q-shadow-xs: 0 1px 2px oklch(21% 0.02 70 / 0.06);
+  --q-shadow-pop: 0 0 0 1px oklch(21% 0.02 70 / 0.06), 0 10px 28px -8px oklch(21% 0.02 70 / 0.18);
+  --q-shadow-modal: 0 0 0 1px oklch(21% 0.02 70 / 0.06), 0 28px 70px -18px oklch(21% 0.02 70 / 0.32);
+  --q-highlight: inset 0 1px 0 oklch(100% 0 0 / 0.28);
+  --q-ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --q-ease-in: cubic-bezier(0.4, 0, 1, 1);
+}
+
+[data-theme="qory-dark"] {
+  --q-border-subtle: oklch(27% 0.008 70);
+  --q-border-strong: oklch(35% 0.01 70);
+  --q-border-field: oklch(50% 0.01 70);
+  --q-muted: oklch(71% 0.012 75);
+  --q-faint: oklch(60% 0.012 75);
+  --q-ring: oklch(80% 0.145 78);
+  --q-code-bg: oklch(15% 0.006 70);
+  --q-primary-soft: oklch(27% 0.04 78);
+  --q-primary-soft-content: oklch(85% 0.12 80);
+  --q-success-soft: oklch(26% 0.04 152);
+  --q-success-soft-content: oklch(82% 0.12 152);
+  --q-error-soft: oklch(27% 0.05 25);
+  --q-error-soft-content: oklch(80% 0.11 25);
+  --q-info-soft: oklch(26% 0.04 248);
+  --q-info-soft-content: oklch(82% 0.09 248);
+  --q-caution: oklch(80% 0.14 75);
+  --q-overlay: oklch(8% 0.005 70 / 0.62);
+  --q-shadow-xs: 0 1px 2px oklch(0% 0 0 / 0.4);
+  --q-shadow-pop: 0 0 0 1px oklch(100% 0 0 / 0.07), 0 12px 32px -8px oklch(0% 0 0 / 0.6);
+  --q-shadow-modal: 0 0 0 1px oklch(100% 0 0 / 0.08), 0 32px 80px -16px oklch(0% 0 0 / 0.75);
+  --q-highlight: inset 0 1px 0 oklch(100% 0 0 / 0.22);
+}
+
+/* Without the theme script (no JavaScript) the system preference decides. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --q-border-subtle: oklch(27% 0.008 70);
+    --q-border-strong: oklch(35% 0.01 70);
+    --q-border-field: oklch(50% 0.01 70);
+    --q-muted: oklch(71% 0.012 75);
+    --q-faint: oklch(60% 0.012 75);
+    --q-ring: oklch(80% 0.145 78);
+    --q-code-bg: oklch(15% 0.006 70);
+    --q-primary-soft: oklch(27% 0.04 78);
+    --q-primary-soft-content: oklch(85% 0.12 80);
+    --q-success-soft: oklch(26% 0.04 152);
+    --q-success-soft-content: oklch(82% 0.12 152);
+    --q-error-soft: oklch(27% 0.05 25);
+    --q-error-soft-content: oklch(80% 0.11 25);
+    --q-info-soft: oklch(26% 0.04 248);
+    --q-info-soft-content: oklch(82% 0.09 248);
+    --q-caution: oklch(80% 0.14 75);
+    --q-overlay: oklch(8% 0.005 70 / 0.62);
+    --q-shadow-xs: 0 1px 2px oklch(0% 0 0 / 0.4);
+    --q-shadow-pop: 0 0 0 1px oklch(100% 0 0 / 0.07), 0 12px 32px -8px oklch(0% 0 0 / 0.6);
+    --q-shadow-modal: 0 0 0 1px oklch(100% 0 0 / 0.08), 0 32px 80px -16px oklch(0% 0 0 / 0.75);
+    --q-highlight: inset 0 1px 0 oklch(100% 0 0 / 0.22);
+  }
+}
+
+@theme inline {
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --default-transition-duration: 120ms;
+  --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+
+  --color-line: var(--q-border-subtle);
+  --color-line-strong: var(--q-border-strong);
+  --color-line-field: var(--q-border-field);
+  --color-muted: var(--q-muted);
+  --color-faint: var(--q-faint);
+  --color-ring: var(--q-ring);
+  --color-code: var(--q-code-bg);
+  --color-overlay: var(--q-overlay);
+  --color-primary-soft: var(--q-primary-soft);
+  --color-primary-soft-content: var(--q-primary-soft-content);
+  --color-success-soft: var(--q-success-soft);
+  --color-success-soft-content: var(--q-success-soft-content);
+  --color-error-soft: var(--q-error-soft);
+  --color-error-soft-content: var(--q-error-soft-content);
+  --color-info-soft: var(--q-info-soft);
+  --color-info-soft-content: var(--q-info-soft-content);
+  --color-caution: var(--q-caution);
+
+  --shadow-xs: var(--q-shadow-xs);
+  --shadow-pop: var(--q-shadow-pop);
+  --shadow-modal: var(--q-shadow-modal);
+}

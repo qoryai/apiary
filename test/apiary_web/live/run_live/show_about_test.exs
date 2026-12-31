@@ -616,7 +616,7 @@ defmodule ApiaryWeb.RunLive.ShowAboutTest do
   end
 
   test "a detail's value wraps in the rail and is never cut; a subject's title is one line" do
-    css = File.read!(Path.expand("../../../../assets/css/app.css", __DIR__))
+    css = ApiaryWeb.Stylesheet.read()
 
     rule = fn selector ->
       [rule] = Regex.run(~r/#{Regex.escape(selector)} \{([^}]*)\}/, css, capture: :all_but_first)

@@ -3103,11 +3103,6 @@ msgstr[1] ""
 msgid "%{process}: start or limits changed."
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "%{product} menu"
-msgstr ""
-
 #: lib/apiary_web/components/model_tiers.ex
 #, elixir-autogen, elixir-format
 msgid "%{provider} at %{address}"
@@ -5341,11 +5336,6 @@ msgstr ""
 msgid "Account"
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Account menu, %{email}"
-msgstr ""
-
 #: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/live/activity_live.ex
 #, elixir-autogen, elixir-format
@@ -7214,7 +7204,6 @@ msgstr ""
 msgid "Auth"
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
 #: lib/apiary_web/components/settings_components.ex
 #, elixir-autogen, elixir-format
 msgid "Auto"
@@ -9098,11 +9087,6 @@ msgstr ""
 msgid "Connecting…"
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Connection lost."
-msgstr ""
-
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
 msgid "Connections before this item were decided by %{version}."
@@ -9532,7 +9516,6 @@ msgstr ""
 msgid "Danger zone"
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
 #: lib/apiary_web/components/settings_components.ex
 #, elixir-autogen, elixir-format
 msgid "Dark"
@@ -10182,7 +10165,6 @@ msgstr ""
 msgid "Disk (GiB)"
 msgstr ""
 
-#: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/live/instance_live/machine_types.ex
 #, elixir-autogen, elixir-format
 msgid "Dismiss"
@@ -13643,7 +13625,6 @@ msgstr ""
 msgid "Level"
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
 #: lib/apiary_web/components/settings_components.ex
 #, elixir-autogen, elixir-format
 msgid "Light"
@@ -13907,7 +13888,6 @@ msgstr ""
 msgid "Log in to %{name}"
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
 #: lib/apiary_web/live/user_live/organisations.ex
 #, elixir-autogen, elixir-format
 msgid "Log out"
@@ -18764,16 +18744,6 @@ msgid "Reconnecting"
 msgstr ""
 
 #: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Reconnecting."
-msgstr ""
-
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Reconnecting. Your changes are safe."
-msgstr ""
-
-#: lib/apiary_web/components/layouts.ex
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Record"
@@ -21478,11 +21448,6 @@ msgstr ""
 #: lib/apiary_web/components/backlog_components.ex
 #, elixir-autogen, elixir-format
 msgid "Someone took this %{item} in already, in another workspace."
-msgstr ""
-
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Something went wrong on our side."
 msgstr ""
 
 #: lib/apiary_web/components/core_components.ex
@@ -24527,7 +24492,6 @@ msgstr "The workspace's value of %{name} is deleted. A repository that overrides
 msgid "The workspaces of this organisation, and the ones waiting to be purged."
 msgstr ""
 
-#: lib/apiary_web/components/layouts.ex
 #: lib/apiary_web/components/settings_components.ex
 #: lib/apiary_web/controllers/jump_controller.ex
 #: lib/apiary_web/live/user_live/settings.ex
@@ -25294,11 +25258,6 @@ msgstr ""
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Tools"
-msgstr ""
-
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Top bar"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -26581,11 +26540,6 @@ msgstr ""
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "Where the work was"
-msgstr ""
-
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Where you are"
 msgstr ""
 
 #: lib/apiary_web/components/node_components.ex
@@ -27970,11 +27924,6 @@ msgstr ""
 #: lib/apiary_web/controllers/user_session_controller.ex
 #, elixir-autogen, elixir-format
 msgid "Your password is updated."
-msgstr ""
-
-#: lib/apiary_web/components/layouts.ex
-#, elixir-autogen, elixir-format
-msgid "Your personal account"
 msgstr ""
 
 #: lib/apiary_web/components/member_components.ex

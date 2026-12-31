@@ -122,8 +122,8 @@ export const GenerateKey = {
     this.pending = true
     const attempt = ++this.attempt
 
-    // Not here: the notice already says why, and the button is off. app.js marked it
-    // busy as the form submitted; that goes.
+    // Not here: the notice already says why, and the button is off. page.js (ui/priv/js)
+    // marked it busy as the form submitted; that goes.
     if ((await this.support) !== "ok" || attempt !== this.attempt || this.offline) {
       if (attempt === this.attempt) this.pending = false
       const submit = this.el.querySelector(SUBMIT)
@@ -263,7 +263,7 @@ export const GenerateKey = {
   },
 
   // The button, off and showing its busy words while a key is made and sent, or back on.
-  // app.js marks a `data-busy` button busy as any form submits; that mark is not kept
+  // page.js (ui/priv/js) marks a `data-busy` button busy as any form submits; that mark is not kept
   // through a patch, so the hook takes it over with its own.
   busy(on) {
     const submit = this.el.querySelector(SUBMIT)

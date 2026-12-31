@@ -484,7 +484,7 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
     end
 
     test "a click anywhere on a screen's row reaches its link" do
-      css = File.read!(Path.expand("../../../../assets/css/app.css", __DIR__))
+      css = ApiaryWeb.Stylesheet.read()
 
       rule = fn selector ->
         [_all, rule] = Regex.run(~r/^  #{Regex.escape(selector)} \{([^}]*)\}/m, css)
@@ -1109,7 +1109,7 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
       assert has_element?(view, ".q-ticket-formatted.q-written h4", "Scope")
       assert has_element?(view, ".q-ticket-formatted.q-written blockquote", "Keep the voucher.")
 
-      css = File.read!(Path.expand("../../../../assets/css/app.css", __DIR__))
+      css = ApiaryWeb.Stylesheet.read()
 
       rule = fn selector ->
         [body] =
@@ -1150,7 +1150,7 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
       {:ok, view, _html} = live(ctx.conn, page(ctx, version))
       assert has_element?(view, ".q-art-cols .q-ticket-formatted table")
 
-      css = File.read!(Path.expand("../../../../assets/css/app.css", __DIR__))
+      css = ApiaryWeb.Stylesheet.read()
 
       assert css =~
                ~r/\.q-art-cols \.q-ticket-formatted \{\s*contain: inline-size;\s*overflow-wrap: break-word;\s*\}/

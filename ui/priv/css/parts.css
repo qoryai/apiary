@@ -1,0 +1,237 @@
+/* The package's classes, in the layer `qory`. That layer comes after `utilities`,
+   so its rules win over the daisyUI overrides in `@layer utilities` and over Tailwind's
+   utility classes. */
+@layer qory {
+  /* Vocabulary: a word of Qory's carries its standard term on hover and focus. */
+  .term {
+    text-decoration: underline dotted;
+    text-decoration-color: var(--q-border-field);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    cursor: help;
+    border-radius: 2px;
+  }
+
+  /* The theme menu: the check mark on the theme in force. */
+  [data-theme-source="system"] .theme-menu [data-phx-theme="system"] .theme-check,
+  [data-theme-source="user"][data-theme="qory"] .theme-menu [data-phx-theme="light"] .theme-check,
+  [data-theme-source="user"][data-theme="qory-dark"] .theme-menu [data-phx-theme="dark"] .theme-check {
+    visibility: visible;
+  }
+  .theme-check {
+    visibility: hidden;
+  }
+  /* Copy button state, driven by the CopyToClipboard hook. */
+  .copy-btn .copy-idle,
+  .copy-btn .copy-done {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+  .copy-btn[data-copied] .copy-idle,
+  .copy-btn:not([data-copied]) .copy-done {
+    display: none;
+  }
+  .copy-btn[data-copied],
+  .copy-btn[data-copied]:hover {
+    color: var(--color-success);
+  }
+
+  /* Vertical steps. */
+  .q-steps > li {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1.5rem 1fr;
+    column-gap: 0.75rem;
+    padding-bottom: 1.125rem;
+  }
+  .q-steps > li:last-child {
+    padding-bottom: 0;
+  }
+  .q-steps > li:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    left: 0.71875rem;
+    top: 1.5rem;
+    bottom: 0;
+    width: 1px;
+    background-color: var(--q-border-strong);
+  }
+  .q-step-disc {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    width: 1.5rem;
+    height: 1.5rem;
+    place-items: center;
+    border: 1px solid var(--q-border-strong);
+    border-radius: 9999px;
+    background-color: var(--color-base-100);
+    color: var(--q-muted);
+    font-family: var(--font-mono);
+    font-size: 0.71875rem;
+    line-height: 1;
+    font-weight: 500;
+  }
+  .q-step-current .q-step-disc {
+    border-color: var(--color-primary);
+    color: var(--color-base-content);
+    box-shadow: 0 0 0 3px var(--q-primary-soft);
+  }
+  .q-step-done .q-step-disc {
+    border-color: transparent;
+    background-color: var(--color-primary);
+    color: var(--color-primary-content);
+  }
+
+  /* The hexagon tile of empty states. */
+  .hex-tile {
+    display: grid;
+    width: 2.75rem;
+    height: 2.75rem;
+    place-items: center;
+    clip-path: polygon(50% 0, 93.3% 25%, 93.3% 75%, 50% 100%, 6.7% 75%, 6.7% 25%);
+    background-color: var(--q-primary-soft);
+    color: var(--q-primary-soft-content);
+  }
+  .hex-tile-neutral {
+    background-color: var(--color-base-300);
+    color: var(--q-muted);
+  }
+
+  /* "Listening" dot: a slow ripple, still under reduced motion. */
+  .listening-dot {
+    position: relative;
+    width: 0.5rem;
+    height: 0.5rem;
+    flex: none;
+    border-radius: 9999px;
+    background-color: var(--q-border-field);
+  }
+  .listening-dot::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+    border: 1px solid var(--q-border-field);
+    border-radius: 9999px;
+    animation: q-ripple 2.4s var(--q-ease-out) infinite;
+  }
+  @keyframes q-ripple {
+    from {
+      opacity: 0.9;
+      transform: scale(0.6);
+    }
+    to {
+      opacity: 0;
+      transform: scale(1.5);
+    }
+  }
+
+  /* YAML in code blocks: keys in accent, placeholders faint. */
+  .code-key {
+    color: var(--color-accent);
+  }
+  .code-faint {
+    color: var(--q-faint);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .listening-dot::after {
+      display: none;
+    }
+    .loading {
+      animation: none !important;
+      mask-image: none;
+      -webkit-mask-image: none;
+      background-color: transparent;
+      border: 1.5px solid currentColor;
+      border-right-color: transparent;
+      border-radius: 9999px;
+    }
+    .skeleton {
+      animation: none !important;
+      background-image: none;
+      background-color: var(--color-base-300);
+    }
+  }
+
+  /* ---- The page: one left edge, three widths ---- */
+  .q-page {
+    --q-gutter: 1rem;
+    padding: 1.25rem var(--q-gutter) 3rem;
+  }
+  @media (min-width: 768px) {
+    .q-page {
+      --q-gutter: 1.5rem;
+      padding-top: 1.5rem;
+    }
+  }
+  @media (min-width: 1024px) {
+    .q-page {
+      --q-gutter: 2rem;
+    }
+  }
+  /* A list, up to 1680 px; a page with a rail or a preview beside it takes `work`. */
+  .q-page-list > * {
+    max-width: 105rem;
+  }
+  /* Forms and prose: a 720 px column. */
+  .q-page-read > * {
+    max-width: 45rem;
+  }
+
+  /* ---- A page's header (QoryUI.Page.page_header) ---- */
+  .q-page-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .q-page-head-main {
+    display: grid;
+    min-width: 0;
+    flex: 1 1 18rem;
+    gap: 2px;
+  }
+  .q-page-head-title {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+  }
+  /* A long name in a title or a description (a variable's, a repository's) wraps anywhere
+     rather than widen the page on a phone. */
+  .q-page-h1 {
+    overflow-wrap: anywhere;
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+    font-weight: 600;
+    letter-spacing: -0.017em;
+  }
+  .q-page-desc {
+    max-width: 62ch;
+    overflow-wrap: anywhere;
+    color: var(--q-muted);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+  .q-page-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+  }
+  /* On a phone the actions take the whole width, and wrap onto a second row rather than
+     widen the page when they do not fit on one. */
+  @media (max-width: 479px) {
+    .q-page-actions {
+      width: 100%;
+      flex-wrap: wrap;
+    }
+    .q-page-actions > .btn {
+      flex: 1;
+    }
+  }
+}

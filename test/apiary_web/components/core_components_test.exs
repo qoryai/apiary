@@ -426,7 +426,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
     # Opt-in by a class on the bar: no other bar's search changes, and a phone keeps the
     # search on a separate line.
     test "narrows its search to 260px from 768px; the assign menu's search fills its item, up to 260px" do
-      css = File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
+      css = ApiaryWeb.Stylesheet.read()
 
       assert css =~
                ~r/@media \(min-width: 768px\) \{\s*\.q-bar\.q-int-assignbar > \.q-find \{\s*width: min\(260px, 100%\);\s*\}\s*\}/
@@ -459,7 +459,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
 
       html =
         rendered_to_string(~H"""
-        <CoreComponents.button id="older" patch="/runs?page=2">Older</CoreComponents.button>
+        <QoryUI.Core.button id="older" patch="/runs?page=2">Older</QoryUI.Core.button>
         """)
 
       assert [_] = html |> LazyHTML.from_fragment() |> LazyHTML.query("a#older") |> Enum.to_list()
@@ -470,7 +470,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
 
       html =
         rendered_to_string(~H"""
-        <CoreComponents.button id="newer" patch="/policy/history" disabled>Newer</CoreComponents.button>
+        <QoryUI.Core.button id="newer" patch="/policy/history" disabled>Newer</QoryUI.Core.button>
         """)
 
       doc = LazyHTML.from_fragment(html)
@@ -600,7 +600,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
             >
               Runs that use it are refused from their next request.
               <:action>
-                <CoreComponents.button variant="danger" size="xs">Yes, revoke</CoreComponents.button>
+                <QoryUI.Core.button variant="danger" size="xs">Yes, revoke</QoryUI.Core.button>
               </:action>
             </CoreComponents.inline_confirm>
           </:confirm>
@@ -634,7 +634,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
     # The classes a cell's words take to fit the table's box: each scoped to a list table,
     # so it outranks a nowrap a word's class sets and reaches no other part of a page.
     test "a cell's words fit the box: q-cut, q-parts, q-stw-wrap and a titled q-side" do
-      css = File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
+      css = ApiaryWeb.Stylesheet.read()
 
       rule = fn selector ->
         [body] =
@@ -684,9 +684,9 @@ defmodule ApiaryWeb.CoreComponentsTest do
   end
 
   describe "a menu's trigger, as the Menu hook finds it" do
-    # The selector the hook (assets/js/hooks/menu.js) finds a menu's trigger by.
+    # The selector the hook (ui/priv/js/hooks/menu.js) finds a menu's trigger by.
     defp menu_trigger do
-      js = File.read!(Path.expand("../../../assets/js/hooks/menu.js", __DIR__))
+      js = File.read!(Path.expand("../../../ui/priv/js/hooks/menu.js", __DIR__))
       [_, selector] = Regex.run(~r/export const TRIGGER = "([^"]+)"/, js)
       selector
     end
@@ -771,7 +771,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
         >
           The secret and its value are deleted. This cannot be undone.
           <:action>
-            <CoreComponents.button variant="danger" size="xs">Yes, delete</CoreComponents.button>
+            <QoryUI.Core.button variant="danger" size="xs">Yes, delete</QoryUI.Core.button>
           </:action>
         </CoreComponents.inline_confirm>
         """)
@@ -796,7 +796,7 @@ defmodule ApiaryWeb.CoreComponentsTest do
       assert length(lucide) == 6
 
       for name <- ["hero-x-mark-micro" | lucide] do
-        html = render_component(&CoreComponents.icon/1, name: name, class: "size-3.5 text-error")
+        html = render_component(&QoryUI.Core.icon/1, name: name, class: "size-3.5 text-error")
         span = html |> LazyHTML.from_fragment() |> LazyHTML.query("span")
 
         assert LazyHTML.attribute(span, "class") == ["#{name} size-3.5 text-error"]

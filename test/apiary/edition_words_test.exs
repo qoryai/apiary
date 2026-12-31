@@ -18,6 +18,7 @@ defmodule Apiary.EditionWordsTest do
   @not_held [
     ".github/test-timings.tsv",
     "assets/vendor",
+    "ui/priv/js/vendor",
     "lib/" <> "apiary" <> "_pro",
     "lib/" <> "apiary" <> "_pro_web",
     "lib/" <> "apiary" <> "_pro_web.ex",
@@ -43,6 +44,8 @@ defmodule Apiary.EditionWordsTest do
     "lib/**/*",
     "storybook/**/*",
     "assets/**/*",
+    "ui/*.{md,exs}",
+    "ui/{lib,priv,test}/**/*",
     "e2e/**/*",
     "rel/**/*",
     "scripts/**/*",
@@ -115,13 +118,15 @@ defmodule Apiary.EditionWordsTest do
     for file <- ~w(README.md AGENTS.md TRADEMARKS.md docs/access.md docs/conventions.md
                    guides/install.md lib/apiary/access.ex lib/apiary_web/router.ex
                    lib/mix/tasks/docs.all.ex assets/js/app.js e2e/scenario.exs
+                   ui/README.md ui/lib/qory_ui/core.ex ui/priv/css/theme.css ui/priv/js/page.js
                    scripts/changelog-section.sh .github/workflows/ci.yml config/dev.exs
                    Dockerfile guides/admin.md guides/operators.md guides/organisations.md
                    guides/organisation-policy.md guides/organisation-secrets.md
                    guides/organisation-variables.md),
         do: assert(file in whole, "#{file} is not held")
 
-    refute "assets/vendor/topbar.js" in whole
+    refute "assets/vendor/lucide.js" in whole
+    refute "ui/priv/js/vendor/topbar.js" in whole
     refute "mix.exs" in whole
   end
 

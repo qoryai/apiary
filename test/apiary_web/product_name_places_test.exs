@@ -432,7 +432,7 @@ defmodule ApiaryWeb.ProductNamePlacesTest do
     assert places.links == 0
 
     # In the sidebar, the menu's line shows only folded, where the foot's does not.
-    css = File.read!(Path.expand("../../assets/css/app.css", __DIR__))
+    css = ApiaryWeb.Stylesheet.read()
     assert css =~ ~r/\.q-sidebar \.q-brand-powered-item \{\s*display: none;/
 
     assert css =~
@@ -465,7 +465,7 @@ defmodule ApiaryWeb.ProductNamePlacesTest do
     assert places[24] == "Your #{long} log-in link"
     assert places[3] == long
 
-    css = File.read!(Path.expand("../../assets/css/app.css", __DIR__))
+    css = ApiaryWeb.Stylesheet.read()
     assert css =~ ~r/\.q-brand-name \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;/
   end
 end
