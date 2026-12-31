@@ -70,7 +70,11 @@ defmodule QoryUI.Frame do
 
   slot :bar, required: true, doc: "`top_bar/1`"
   slot :side, doc: "`side_menu/1`"
-  slot :column, doc: "a second column, between the side menu and the page"
+
+  slot :column,
+    doc:
+      "a second column, between the side menu and the page. The application lays it out: `#shell-content` then has the class `q-has-second`"
+
   slot :overlay, doc: "last in the frame: a dialog over all of it, such as a search"
   slot :inner_block, required: true, doc: "the page"
 
@@ -561,14 +565,15 @@ defmodule QoryUI.Frame do
 
   `groups` are `%{key:, items:}`, each a navigation, with `heading` over its items or none, and
   `label`, its name for a screen reader: by default the heading, else the first entry's
-  label. `foot` is a list of entries. An entry is a map:
+  label. A group without items is not drawn. `foot` is a list of entries. An entry is a map:
 
     * `key`, `label` and `icon`. The link's id is `nav-` and the key;
     * `navigate` or `href`, where it leads. `external: true` marks a link to another
       application, which opens in the same tab;
     * `current`: `true` for the page itself, `:parent` for an entry that the page is under;
-    * `pages`: the pages of the entry, `%{key:, label:, navigate:}` with `current: true` on the
-      page itself. They show while the entry is `:parent`, so its link leads to the first of them;
+    * `pages`: the pages of the entry, `%{key:, label:, navigate:}`, with `current: true` on the
+      page itself, or `:parent` on one that the page is under. They show while the entry is
+      `:parent`, so its link leads to the first of them;
     * `title`: a longer name, for the tooltip and a screen reader;
     * `end`: what stands at its end, `%{text:}`, with `title`, its tooltip, `id`, and
       `dot: true` for a live dot before it.
@@ -615,6 +620,7 @@ defmodule QoryUI.Frame do
         {render_slot(@above)}
         <nav
           :for={group <- @groups}
+          :if={group.items != []}
           class="q-nav-group"
           aria-label={group[:label] || group[:heading] || hd(group.items).label}
           id={"nav-group-#{group.key}"}
@@ -662,7 +668,7 @@ defmodule QoryUI.Frame do
       id={"nav-#{@entry.key}"}
       navigate={@entry[:navigate]}
       href={@entry[:href]}
-      aria-current={@entry[:current] && if(@parent, do: "true", else: "page")}
+      aria-current={current(@entry[:current])}
       aria-label={@entry[:title]}
       title={@entry[:title]}
       data-title={@entry[:title]}
@@ -686,12 +692,12 @@ defmodule QoryUI.Frame do
         class="q-nav-out ml-auto size-3.5 flex-none text-faint"
       />
     </.link>
-    <div :if={@pages != []} id={"nav-#{@entry.key}-pages"} class="q-nav-pages">
+    <div :if={@pages != []} class="q-nav-pages">
       <.link
         :for={page <- @pages}
         id={"nav-#{@entry.key}-#{page.key}"}
         navigate={page.navigate}
-        aria-current={page[:current] && "page"}
+        aria-current={current(page[:current])}
         class="q-nav-item q-nav-page"
       >
         <span class="q-nav-text">{page.label}</span>
@@ -699,6 +705,9 @@ defmodule QoryUI.Frame do
     </div>
     """
   end
+
+  defp current(:parent), do: "true"
+  defp current(current), do: current && "page"
 
   @doc """
   The account menu at the right end of the top bar: the person's address over `note`, the

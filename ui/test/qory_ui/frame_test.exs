@@ -234,6 +234,27 @@ defmodule QoryUI.FrameTest do
       end
     end
 
+    test "a page can be the parent of the page itself, and can have any key" do
+      page = %{key: "pages", label: "Pages", navigate: "/acme/pages", current: :parent}
+      people = Map.merge(@people, %{current: :parent, pages: [page]})
+      html = menu_html([%{key: "main", items: [people]}])
+
+      assert entry(html, "people-pages") =~ ~s(aria-current="true")
+      assert count(html, ~s(id="nav-people-pages")) == 1
+    end
+
+    test "a group without items is not drawn" do
+      html =
+        menu_html([
+          %{key: :a, items: []},
+          %{key: :b, items: [], heading: "Work"},
+          %{key: :c, items: [@home]}
+        ])
+
+      assert count(html, "<nav") == 1
+      refute html =~ "Work"
+    end
+
     test "an external entry has an arrow, and opens in the same tab" do
       site = %{key: "site", label: "Site", icon: "hero-globe-alt", href: "/site", external: true}
       html = menu_html([%{key: "main", items: [@home]}], [site])
