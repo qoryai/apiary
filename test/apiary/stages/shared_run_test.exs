@@ -10723,7 +10723,8 @@ defmodule Apiary.Stages.SharedRunTest do
       assert Phoenix.LiveViewTest.render(button) =~ "resolve-conflicts again"
       refute listed(scope, ctx.work_item) =~ "Paused"
 
-      # While it is queued and runs, the page asks nothing.
+      # While it is queued, with a pool that can take it, and runs, the page asks nothing.
+      ready_pool!(scope)
       press_beside!(scope, ctx, @fix_b)
       refute has?(on_tab!(scope, ctx.work_item), "#work-item-needs")
       refute listed(scope, ctx.work_item) =~ "Paused"
