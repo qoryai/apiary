@@ -1111,15 +1111,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         texts: Map.new(assigns.questions, &{&1.id, &1[:text]})
       )
 
-    assigns =
-      assign(assigns,
-        bare:
-          not (assigns.form or assigns.paused) and assigns.points == [] and
-            assigns.returned == []
-      )
-
     ~H"""
-    <.decision_frame id={@id} page={@page} bare={@bare} class={@class}>
+    <.decision_frame id={@id} page={@page} class={@class}>
       <p :if={@paused} id={"#{@id}-paused"}>
         {gettext("Paused: a problem in Qory, not in this work item.")}
       </p>
@@ -1187,7 +1180,6 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   attr :id, :string, required: true
   attr :page, :map, required: true
-  attr :bare, :boolean, default: false, doc: "whether the heading is all it has"
   attr :class, :string, default: nil
   attr :rest, :global
   slot :inner_block, required: true
@@ -1206,7 +1198,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         <.icon name="hero-flag-micro" class="q-xp-frame-i size-4" />
         <h2 id={"#{@id}-h"} class="q-xp-frame-t">{decision_title(@page)}</h2>
       </div>
-      <div :if={!@bare} class="q-xp-body q-xp-needs-body">{render_slot(@inner_block)}</div>
+      <div class="q-xp-body q-xp-needs-body">{render_slot(@inner_block)}</div>
     </section>
     """
   end
