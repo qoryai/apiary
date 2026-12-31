@@ -15,6 +15,12 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewBudgetTest do
 
   setup :register_and_log_in_user
 
+  # With both set, no draw of the page's frame reads the saved sign-up settings. The
+  # sidebar's timer draws it at a time that no test controls.
+  setup do
+    ApiaryPro.SignUpFixtures.put_variables(organisations: "open", operators: "closed")
+  end
+
   setup do
     Application.put_env(:apiary, ApiaryWeb.WorkspaceLive.Overview,
       coalesce: 3_600_000,

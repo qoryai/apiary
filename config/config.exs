@@ -127,7 +127,7 @@ config :logger, :default_formatter,
 # query carries (`/users/register?invitation=…`); `return` what an integration hands back
 # on the link it sends a person to after an install (`/integrations/…?return=…`); `key`
 # a model provider's key, which New model provider sends; `assertion` what a connected
-# application proves itself with (`POST /oauth/token`).
+# application proves itself with (`POST /oauth/token` and `/oauth/revoke`).
 config :phoenix, :filter_parameters, [
   "password",
   "secret",
