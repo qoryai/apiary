@@ -10705,7 +10705,7 @@ defmodule Apiary.Stages.SharedRunTest do
     end
 
     test "a paused stage shows its line once the process beside it, which stopped for a " <>
-           "person's cause, runs again",
+           "person's cause, ran again",
          %{scope: scope} do
       ctx = at_build_v2!(scope, [conflicts_beside()])
       on_qory!(ctx.run)
@@ -10723,7 +10723,18 @@ defmodule Apiary.Stages.SharedRunTest do
       assert Phoenix.LiveViewTest.render(button) =~ "resolve-conflicts again"
       refute listed(scope, ctx.work_item) =~ "Paused"
 
+      # While it is queued, with a pool that can take it, and runs, the page asks nothing.
+      ready_pool!(scope)
       press_beside!(scope, ctx, @fix_b)
+      refute has?(on_tab!(scope, ctx.work_item), "#work-item-needs")
+      refute listed(scope, ctx.work_item) =~ "Paused"
+      {run, registered} = side_run!(scope, ctx)
+      refute has?(on_tab!(scope, ctx.work_item), "#work-item-needs")
+      assert {:session, _resolve} = before_first(run, %{base: "conflicted"})
+      :ok = verdict!(run, "passed")
+      assert report(run, 1) == :end
+      exited!(run, Repo.reload!(registered))
+
       assert_paused!(on_tab!(scope, ctx.work_item), "implement-changes again")
       assert listed(scope, ctx.work_item) =~ "Paused"
     end
@@ -11027,6 +11038,342 @@ defmodule Apiary.Stages.SharedRunTest do
              ) == {:error, :not_escalated}
     end
 
+    # Sets `changes` on the run of the queue `run`.
+    defp set_queued!(run, changes),
+      do:
+        {1, _rows} = Repo.update_all(from(r in DispatchRun, where: r.id == ^run.id), set: changes)
+
+    # A pool of the scope's workspace that is ready, so a run of the queue needs no person.
+    defp ready_pool!(scope) do
+      _gateway = Apiary.DispatchedRunsFixtures.workspace_gateway!(scope)
+      pool = Apiary.NodesFixtures.pool_fixture(scope)
+      _key = Apiary.AccessKeysFixtures.enrolled_key_fixture(scope, pool)
+      Apiary.NodesFixtures.instance_fixture(pool)
+      pool
+    end
+
+    # A work item whose Build stopped with the question "The totals differ.", or in the way
+    # `how`, with Fix failed checks besides, which stopped too, for an open failed check; and
+    # a ready pool. `:asks` is a question that waits for its answer, with Check orders
+    # besides, which a member started and which stopped too.
+    defp both_stopped!(scope, how \\ :escalate) do
+      orders = side(@fix_b, @fix_b_stage, "Check orders", "triage-review", %{"member" => true})
+      more = if how == :asks, do: [checks_beside(), orders], else: [checks_beside()]
+      ctx = at_build_v2!(scope, more)
+      assert {:session, %{workflow: "implement-changes"}} = before_first(ctx.run)
+
+      if how == :asks do
+        at = [expect_stage: @build]
+        assert {:ok, _item} = Stages.member_start(scope, reload(ctx.work_item), @fix_b, at)
+        fails!(scope, ctx, "triage-review", %{}, :workspace)
+      end
+
+      case how do
+        :cancelled ->
+          end_as!(ctx.run, ctx.registered, "cancelled")
+
+        :asks ->
+          questions = questions_result(["Which rate counts?"])
+          push_output!(ctx.run, Repo.reload!(ctx.registered), questions)
+          point = %{"text" => "No rate.", "action" => "answer", "question" => "q1"}
+          verdict_document!(ctx.run, %{"verdict" => "escalate", "points" => [point]})
+          assert report(ctx.run, 1) == :end
+          exited!(ctx.run, Repo.reload!(ctx.registered))
+
+        :escalate ->
+          escalate!(ctx.run, ["The totals differ."])
+          assert report(ctx.run, 1) == :end
+          exited!(ctx.run, Repo.reload!(ctx.registered))
+      end
+
+      state = if how == :asks, do: :waiting_answers, else: :escalated
+      assert %WorkItem{stage_id: @build, stage_state: ^state} = reload(ctx.work_item)
+      checks = opened!(ctx, "change.checks_failed", "1a")
+      fails!(scope, ctx, "fix-checks", %{}, :workspace)
+      Map.merge(ctx, %{checks: checks, pool: ready_pool!(scope)})
+    end
+
+    # Whether the page, the Work items list, the sidebar's count and the Overview ask the
+    # work item's owner for a decision: each of them says the same.
+    defp decision_asked?(scope, %{work_item: work_item}) do
+      view = on_tab!(scope, work_item)
+      asked = has?(view, "#work-item-needs")
+      waits = "Waits for a person"
+      lists = Apiary.Overview.lists(scope, DateTime.utc_now())
+
+      assert %{
+               badge: Phoenix.LiveViewTest.has_element?(view, "#work-item-stage-state", waits),
+               form: has?(view, "#work-item-stage-escalation-another"),
+               executions:
+                 Phoenix.LiveViewTest.render(on_tab!(scope, work_item, "executions")) =~ waits,
+               list: listed(scope, work_item) =~ waits,
+               count: WorkItems.count_waiting_on(scope),
+               view: length(WorkItems.list_work_items(scope, view: :you).rows),
+               overview: lists.waiting.count,
+               decision: Decision.read(scope, reload(work_item)) != nil
+             } == %{
+               badge: asked,
+               form: asked,
+               executions: asked,
+               list: asked,
+               count: if(asked, do: 1, else: 0),
+               view: if(asked, do: 1, else: 0),
+               overview: if(asked, do: 1, else: 0),
+               decision: asked
+             }
+
+      asked
+    end
+
+    # The line of each other process under the title.
+    defp process_lines(scope, %{work_item: work_item}) do
+      on_tab!(scope, work_item)
+      |> Phoenix.LiveViewTest.render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#work-item-head-meta ~ p")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> String.split() |> Enum.join(" ")))
+    end
+
+    test "a stopped stage asks nothing while a run of a process beside it is queued or " <>
+           "runs, and its question is back once that passed",
+         %{scope: scope} do
+      ctx = both_stopped!(scope)
+      assert decision_asked?(scope, ctx)
+      view = on_tab!(scope, ctx.work_item)
+      assert Phoenix.LiveViewTest.render(view) =~ "fix-checks again"
+
+      press_beside!(scope, ctx, @fix_a)
+      refute decision_asked?(scope, ctx)
+      assert process_lines(scope, ctx) == ["Fix failed checks · Queued"]
+      assert listed(scope, ctx.work_item) =~ "Queued"
+
+      {run, registered} = side_run!(scope, ctx)
+      set_queued!(run, state: :handed_over)
+      refute decision_asked?(scope, ctx)
+      assert process_lines(scope, ctx) == ["Fix failed checks · Running"]
+      assert listed(scope, ctx.work_item) =~ "Running"
+      refute Phoenix.LiveViewTest.render(on_tab!(scope, ctx.work_item)) =~ "Build is running."
+
+      assert {:session, %{workflow: "fix-checks"}} = before_first(run)
+      :ok = verdict!(run, "passed")
+      assert report(run, 1) == :end
+      refute decision_asked?(scope, ctx)
+      exited!(run, Repo.reload!(registered))
+
+      assert decision_asked?(scope, ctx)
+      view = on_tab!(scope, ctx.work_item)
+      assert Phoenix.LiveViewTest.render(view) =~ "The totals differ."
+      button = view |> Phoenix.LiveViewTest.element("#work-item-stage-escalation-another")
+      assert Phoenix.LiveViewTest.render(button) =~ "implement-changes again"
+    end
+
+    test "a process beside a stopped stage that stops again asks first, and a round of it " <>
+           "reads Queued while the run before it ends",
+         %{scope: scope} do
+      ctx = both_stopped!(scope, :cancelled)
+      press_beside!(scope, ctx, @fix_a)
+      {run, registered} = side_run!(scope, ctx)
+      set_queued!(run, state: :handed_over)
+      assert {:session, %{workflow: "fix-checks"}} = before_first(run)
+      refute decision_asked?(scope, ctx)
+      escalate!(run, ["It did not work."])
+      assert report(run, 1) == :end
+
+      # Its process stopped, though the run has not ended.
+      assert decision_asked?(scope, ctx)
+      assert Phoenix.LiveViewTest.render(on_tab!(scope, ctx.work_item)) =~ "fix-checks again"
+
+      press_beside!(scope, ctx, @fix_a)
+      assert Repo.reload!(run).state != :ended
+      refute decision_asked?(scope, ctx)
+      assert process_lines(scope, ctx) == ["Fix failed checks · Queued"]
+
+      exited!(run, Repo.reload!(registered))
+      refute decision_asked?(scope, ctx)
+      assert process_lines(scope, ctx) == ["Fix failed checks · Queued"]
+    end
+
+    test "an open page shows the stage's question while a red base holds the run of a " <>
+           "process beside it in the queue",
+         %{scope: scope} do
+      ctx = scope |> both_stopped!() |> adapted!()
+      press_beside!(scope, ctx, @fix_a)
+      refute decision_asked?(scope, ctx)
+      view = on_tab!(scope, ctx.work_item)
+      refute has?(view, "#work-item-needs")
+
+      red!(ctx)
+      assert Apiary.Facts.Base.held?(newest_run(ctx.work_item))
+      assert has?(view, "#work-item-needs")
+      assert decision_asked?(scope, ctx)
+
+      cleared!(ctx)
+      refute has?(view, "#work-item-needs")
+      refute decision_asked?(scope, ctx)
+    end
+
+    test "an open page shows the stage's question again once the run of a process beside " <>
+           "it ends",
+         %{scope: scope} do
+      ctx = both_stopped!(scope)
+      press_beside!(scope, ctx, @fix_a)
+      {run, registered} = side_run!(scope, ctx)
+      assert {:session, %{workflow: "fix-checks"}} = before_first(run)
+      view = on_tab!(scope, ctx.work_item)
+      refute has?(view, "#work-item-needs")
+
+      :ok = verdict!(run, "passed")
+      assert report(run, 1) == :end
+      exited!(run, Repo.reload!(registered))
+      assert has?(view, "#work-item-stage-escalation-another")
+      assert Phoenix.LiveViewTest.render(view) =~ "The totals differ."
+    end
+
+    test "Executions says of no run that it waits for answers while a run beside the stage " <>
+           "is queued in place of another process's stop",
+         %{scope: scope} do
+      ctx = both_stopped!(scope, :asks)
+      waits? = fn -> Enum.any?(Stages.runs(reload(ctx.work_item)), & &1.waits) end
+      assert waits?.()
+      press_beside!(scope, ctx, @fix_a)
+      refute waits?.()
+      refute has?(on_tab!(scope, ctx.work_item), "#work-item-needs")
+    end
+
+    # Makes the queued run `run` of a process beside the stage of `ctx` wait for a person, in
+    # the way `how`; returns what lets it go on.
+    defp needs_person!(_scope, _ctx, run, :variables) do
+      set_queued!(run, waits_for_variables: ["SITE_URL"])
+      fn -> set_queued!(run, waits_for_variables: nil) end
+    end
+
+    defp needs_person!(scope, ctx, _run, :member) do
+      held = Apiary.MemberRunsFixtures.with_member!(ctx.work_item, scope.user)
+
+      fn ->
+        held |> Ecto.Changeset.change(member_id: nil, member_since: nil) |> Repo.update!()
+      end
+    end
+
+    defp needs_person!(_scope, ctx, _run, :pool) do
+      keys = from k in Apiary.AccessKeys.AccessKey, where: k.node_id == ^ctx.pool.id
+      Repo.update_all(keys, set: [revoked_at: DateTime.utc_now()])
+      fn -> Repo.update_all(keys, set: [revoked_at: nil]) end
+    end
+
+    defp needs_person!(_scope, ctx, _run, :silent) do
+      calls = from i in Apiary.Nodes.Instance, where: i.node_id == ^ctx.pool.id
+      now = DateTime.utc_now()
+      before = DateTime.add(now, -600, :second)
+      Repo.update_all(calls, set: [first_seen_at: before, last_seen_at: before])
+      fn -> Repo.update_all(calls, set: [last_seen_at: now]) end
+    end
+
+    defp needs_person!(_scope, ctx, run, :machine_type) do
+      spec = Apiary.MachineTypesFixtures.spec()
+      other = Apiary.MachineTypesFixtures.spec(%{arch: "arm64"})
+      set_queued!(run, machine_type: "large", machine_spec: spec, machine_type_was_default: false)
+      pool = Apiary.MachineTypesFixtures.with_offers(ctx.pool, [other])
+      fn -> Apiary.MachineTypesFixtures.with_offers(pool, [spec]) end
+    end
+
+    defp needs_person!(scope, _ctx, run, :key) do
+      {:ok, provider} =
+        Apiary.Connections.create_provider(scope, %{
+          provider: "anthropic",
+          name: "Team keys",
+          keys: [%{value_id: "main", value: "sk-ant-beside"}]
+        })
+
+      set_queued!(run, model_provider_ids: [provider.id])
+      value = Apiary.ModelKeysFixtures.key_value!(provider, "main")
+      now = DateTime.utc_now()
+
+      rejection =
+        Repo.insert!(%Apiary.ModelKeys.Rejection{
+          secret_value_id: value.id,
+          organisation_id: value.organisation_id,
+          rejected_at: now,
+          value_set_at: value.value_set_at,
+          updated_at: now
+        })
+
+      fn -> Repo.delete!(rejection) end
+    end
+
+    # The list of the Overview that has the one live work item, for a member whom it does not
+    # ask: a silent machine's row and a provider's stand in Stopped for those that wait.
+    defp listed_once(scope) do
+      lists = Apiary.Overview.lists(scope, DateTime.utc_now())
+      counts = %{waiting: lists.waiting.count, progress: lists.progress.count}
+      counts = Map.put(counts, :stopped, length(lists.stopped))
+      assert [{list, 1}] = for({list, n} <- counts, n > 0, do: {list, n})
+      list
+    end
+
+    test "a work item page looks again on a timer only while a run waits beside its stop",
+         %{scope: scope} do
+      ctx = both_stopped!(scope)
+      timer = &:sys.get_state(on_tab!(scope, &1).pid).socket.assigns.stop_timer
+      assert timer.(ctx.work_item) == nil
+      press_beside!(scope, ctx, @fix_a)
+      assert timer.(ctx.work_item) != nil
+      at = [state: :closed, closed_at: DateTime.utc_now()]
+      Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id), set: at)
+      assert timer.(ctx.work_item) == nil
+    end
+
+    test "an open page asks again once the lease of the run beside the stage lapses and no " <>
+           "machine is heard from",
+         %{scope: scope} do
+      ctx = both_stopped!(scope)
+      press_beside!(scope, ctx, @fix_a)
+      %{access_key: key} = Apiary.AccessKeysFixtures.enrolled_key_fixture(scope, ctx.pool)
+      now = Apiary.Dispatches.now()
+      assert {:ok, %{run: %{id: id}}} = Apiary.DispatchedRunsFixtures.walked_claim(key, now)
+      assert %DispatchRun{id: ^id, state: :claimed} = newest_run(ctx.work_item)
+      view = on_tab!(scope, ctx.work_item)
+      refute has?(view, "#work-item-needs")
+      assert :sys.get_state(view.pid).socket.assigns.stop_timer != nil
+
+      needs_person!(scope, ctx, newest_run(ctx.work_item), :silent)
+      Apiary.Dispatches.sweep(DateTime.add(now, 1, :day))
+      assert %DispatchRun{id: ^id, state: :waiting} = newest_run(ctx.work_item)
+      send(view.pid, :stop_tick)
+      assert has?(view, "#work-item-needs")
+    end
+
+    for {how, list, needs} <- [
+          {:variables, :progress, [:factory, :workflow_model]},
+          {:member, :progress, [:factory, :workflow_model]},
+          {:pool, :stopped, [:factory, :workflow_model]},
+          {:silent, :stopped, [:factory, :workflow_model]},
+          {:machine_type, :stopped, [:factory, :workflow_model]},
+          {:key, :stopped, [:factory, :workflow_model, :secrets]}
+        ] do
+      @tag needs: needs
+      test "a queued run of a process beside the stage that waits for a person " <>
+             "(#{how}) hides no question, on an open page too",
+           %{scope: scope} do
+        ctx = both_stopped!(scope)
+        press_beside!(scope, ctx, @fix_a)
+        refute decision_asked?(scope, ctx)
+        view = on_tab!(scope, ctx.work_item)
+
+        other = workspace_scope(member_fixture(scope, :member).user, scope.workspace)
+        goes_on = needs_person!(scope, ctx, newest_run(ctx.work_item), unquote(how))
+        assert decision_asked?(scope, ctx)
+        assert listed_once(other) == unquote(list)
+        send(view.pid, :stop_tick)
+        assert has?(view, "#work-item-needs")
+
+        goes_on.()
+        refute decision_asked?(scope, ctx)
+        send(view.pid, :stop_tick)
+        refute has?(view, "#work-item-needs")
+      end
+    end
+
     # A work item at Verify's gate with Analyze feedback besides, whose run a member's
     # Request changes or comment, or a member's start, queued: `{ctx, run, registered}`.
     defp started_by!(scope, how) do
@@ -11089,13 +11436,83 @@ defmodule Apiary.Stages.SharedRunTest do
       end
     end
 
-    for how <- ~w(request_changes member)a do
-      test "a run started by #{how} that a member cancels before its first session stops nothing",
+    # `run` cancelled by the scope's member on its page, then ended by its gateway.
+    defp cancel!(scope, run, registered) do
+      running =
+        registered
+        |> Repo.reload!()
+        |> Ecto.Changeset.change(state: "running")
+        |> Repo.update!()
+
+      assert {:ok, _cancelled} = Apiary.Runs.cancel(scope, running)
+
+      exited!(run, Repo.reload!(registered), %{
+        state: "cancelled",
+        exit_state: "cancelled",
+        outcome_state: nil,
+        outcome_time: nil,
+        outcome_received_at: nil,
+        outcome_digest: nil
+      })
+    end
+
+    # The page after `cancel!/3` shows the stop, by the member, of the process `process_id`
+    # that runs `workflow`, named `name`, whose button runs it again; nothing is queued.
+    defp assert_cancelled!(scope, ctx, process_id, name, workflow) do
+      assert Enum.all?(runs(ctx.work_item), &(&1.state == :ended))
+      assert [%{stage_state: :escalated}] = process_rows(ctx.work_item, process_id)
+      assert process_lines(scope, ctx) == []
+      view = on_tab!(scope, ctx.work_item)
+      refute has?(view, "#work-item-stage-gate-approve")
+      points = view |> Phoenix.LiveViewTest.element("#work-item-needs-points")
+      member = scope.user.email |> String.split("@") |> hd()
+      assert Phoenix.LiveViewTest.render(points) =~ "#{member} cancelled #{name}."
+      button = view |> Phoenix.LiveViewTest.element("#work-item-stage-escalation-another")
+      assert Phoenix.LiveViewTest.render(button) =~ "#{workflow} again"
+    end
+
+    for session? <- [false, true] do
+      test "a run that an event started and a member cancels, its session started: " <>
+             "#{session?}, shows the stop, and its button runs it again",
+           %{scope: scope} do
+        {workflow, name} = {"fix-checks", "Fix failed checks"}
+        ctx = at_verify_gate!(scope, [checks_beside()])
+        opened!(ctx, "change.checks_failed", "1a")
+        {run, registered} = side_run!(scope, ctx)
+        if unquote(session?), do: assert({:session, _first} = before_first(run))
+        cancel!(scope, run, registered)
+        assert_at_gate!(ctx)
+        assert_cancelled!(scope, ctx, @fix_a, name, workflow)
+
+        # A round that the button started, and that a member cancels too.
+        ready_pool!(scope)
+        press_beside!(scope, ctx, @fix_a)
+        assert process_lines(scope, ctx) == [name <> " · Queued"]
+        {again, registered} = side_run!(scope, ctx)
+        cancel!(scope, again, registered)
+        assert_cancelled!(scope, ctx, @fix_a, name, workflow)
+
+        press_beside!(scope, ctx, @fix_a)
+        {last, registered} = side_run!(scope, ctx)
+        assert {:session, %{workflow: ^workflow}} = before_first(last)
+        :ok = verdict!(last, "passed")
+        assert report(last, 1) == :end
+        exited!(last, Repo.reload!(registered))
+        assert [%{ended_at: %DateTime{}}] = process_rows(ctx.work_item, @fix_a)
+        assert_gate_card!(on_tab!(scope, ctx.work_item))
+      end
+    end
+
+    for session? <- [false, true], how <- ~w(request_changes member)a do
+      test "a run started by #{how} that a member cancels, its session started: #{session?}, " <>
+             "stops nothing",
            %{scope: scope} do
         {ctx, run, registered} = started_by!(scope, unquote(how))
-        end_as!(run, registered, "cancelled")
+        if unquote(session?), do: assert({:session, _first} = before_first(run))
+        cancel!(scope, run, registered)
         assert Enum.all?(process_rows(ctx.work_item, @fix_a), & &1.ended_at)
         assert newest_run(ctx.work_item).id == run.id
+        assert process_lines(scope, ctx) == []
         assert_gate_card!(on_tab!(scope, ctx.work_item))
       end
     end

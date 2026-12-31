@@ -198,7 +198,7 @@ defmodule ApiaryWeb.WorkItemLive.StageNamesTest do
       |> Repo.insert!()
 
     for {place, n} <- [
-          {%{list_entry_id: "fix"}, 1},
+          {%{list_entry_id: fix["id"]}, 1},
           {%{work_item_process_id: process.id, round: 2}, 2}
         ] do
       DispatchRun

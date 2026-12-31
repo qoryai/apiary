@@ -563,6 +563,72 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
       assert has_element?(view, "#{@note}-2-link", hd(changes()).option)
     end
 
+    test "leaves out an older decision about a criterion that is removed now", %{
+      conn: conn,
+      scope: scope,
+      sam: sam
+    } do
+      met = fn n, id ->
+        change(
+          "Does AC-#{n} need a change?",
+          criterion(id),
+          "already_met",
+          "AC-#{n} was already met.",
+          "The product already does this."
+        )
+      end
+
+      dropped =
+        change(
+          "Should AC-2 stay?",
+          criterion("ac-2"),
+          "criterion",
+          "AC-2 is dropped.",
+          "Another ticket has it."
+        )
+
+      # Shape's first run decided on each criterion. The second takes AC-3 out, as sam asked,
+      # and AC-2 by its decision. No person approved the criteria yet.
+      work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
+      {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1)
+
+      work_item =
+        end_run(work_item, fn run, registered ->
+          json!(run, "acceptance-criteria", @criteria_one)
+          record!(run, registered, [met.(1, "ac-1"), met.(2, "ac-2"), met.(3, "ac-3")])
+          passed!(run)
+        end)
+
+      {:ok, view, _html} = live(log_in_user(conn, sam), page(scope, work_item.number))
+      for n <- 1..3, do: assert(has_element?(view, "#{@note}-#{n}"))
+
+      {:ok, _work_item} =
+        Stages.request_changes(scope, work_item, "Take AC-3 out.", nil, expect_stage: @shape)
+
+      removed = &Map.put(&1, "removed", %{"reason" => &2})
+      [ac1, ac2, ac3] = @criteria_one["criteria"]
+
+      criteria = [
+        ac1,
+        removed.(ac2, "Another ticket has it."),
+        removed.(ac3, "A member took it out.")
+      ]
+
+      work_item =
+        end_run(work_item, fn run, registered ->
+          json!(run, "acceptance-criteria", %{@criteria_one | "criteria" => criteria})
+          record!(run, registered, [dropped])
+          passed!(run)
+        end)
+
+      assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = work_item
+      {:ok, view, _html} = live(log_in_user(conn, sam), page(scope, work_item.number))
+      assert has_element?(view, "#{@note}-1", "AC-1 was already met.")
+      refute has_element?(view, "#{@note}-2")
+      refute has_element?(view, "#{@note}-3")
+      assert has_element?(view, "#{@note}-4", "AC-2 is dropped.")
+    end
+
     test "leaves out a change made before the gate's last approval by a member", %{
       conn: conn,
       scope: scope,

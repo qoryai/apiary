@@ -156,19 +156,7 @@ defmodule Apiary.Facts.Starter do
   @spec base_cleared(Ecto.UUID.t()) :: :ok
   def base_cleared(collection_id) do
     if Stages.on?() do
-      collection = Repo.get!(Collection, collection_id)
-
-      ids =
-        Repo.all(
-          from c in ChangeRequest,
-            where: c.organisation_id == ^collection.organisation_id,
-            where: c.adapter_id == ^collection.adapter_id,
-            where: c.collection == ^collection.external_ref,
-            where: c.origin == :run and c.state == :open and not is_nil(c.work_item_id),
-            distinct: true,
-            order_by: c.work_item_id,
-            select: c.work_item_id
-        )
+      ids = Enum.map(on_base(collection_id), & &1.id)
 
       # Every work item is held before the first run takes the workspace's counter.
       work_items =
@@ -182,6 +170,24 @@ defmodule Apiary.Facts.Starter do
     end
 
     :ok
+  end
+
+  # on_base/1 is the work items with an open change request, that a run opened, in the
+  # collection, read without a lock.
+  @doc false
+  @spec on_base(Ecto.UUID.t()) :: [WorkItem.t()]
+  def on_base(collection_id) do
+    collection = Repo.get!(Collection, collection_id)
+
+    ids =
+      from c in ChangeRequest,
+        where: c.organisation_id == ^collection.organisation_id,
+        where: c.adapter_id == ^collection.adapter_id,
+        where: c.collection == ^collection.external_ref,
+        where: c.origin == :run and c.state == :open,
+        select: c.work_item_id
+
+    Repo.all(from w in WorkItem, where: w.id in subquery(ids), order_by: w.id)
   end
 
   defp event?(%{entry: %{"when" => %{"event" => _kind}}}), do: true

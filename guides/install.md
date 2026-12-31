@@ -881,6 +881,23 @@ SUPPORT_ADDRESS=https://help.example.com
 SUPPORT_ADDRESS=support@example.com
 ```
 
+### Last backup
+
+| Variable | Required or default | Meaning and accepted values |
+|---|---|---|
+| `QORY_LAST_BACKUP_FILE` | none | The path of a file with the time of the last good backup: one line in UTC, such as `2026-12-27T02:14:05Z`. |
+
+Let your backup write the file after each good backup:
+
+```sh
+date -u +%Y-%m-%dT%H:%M:%SZ > /var/backups/qory/last-backup
+```
+
+When that time is more than 48 hours ago, **Instance settings › General** shows the date
+of the last backup. It shows nothing for a newer backup, or when the file is missing,
+empty or has no such time. With `compose.yaml`, mount the file's folder into the service
+`apiary` with a `compose.override.yaml`, and set the path inside the container.
+
 ### Deletion
 
 | Variable | Required or default | Meaning and accepted values |

@@ -13349,6 +13349,11 @@ msgstr ""
 msgid "Last 90 days"
 msgstr ""
 
+#: lib/apiary_web/live/instance_live/general.ex
+#, elixir-autogen, elixir-format
+msgid "Last backup: %{day}"
+msgstr ""
+
 #: lib/apiary_web/live/policy_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Last change"

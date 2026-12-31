@@ -47,6 +47,14 @@ defmodule ApiaryWeb.InstanceLive.GeneralTest do
     {flash["info"], view, html}
   end
 
+  # Writes `at` as the time of the server's last backup.
+  defp last_backup(dir, at) do
+    file = Path.join(dir, "last-backup")
+    File.write!(file, DateTime.to_iso8601(DateTime.truncate(at, :second)) <> "\n")
+    Application.put_env(:apiary, :last_backup_file, file)
+    on_exit(fn -> Application.delete_env(:apiary, :last_backup_file) end)
+  end
+
   # Deletes the person's membership of the scope's organisation, with no broadcast.
   defp remove_membership(scope) do
     {1, _} =
@@ -320,6 +328,50 @@ defmodule ApiaryWeb.InstanceLive.GeneralTest do
       refute has_element?(view, "#instance-support-form")
       assert text(view, "#instance-support-address-value") == "https://help.example.com"
       assert text(view, "#instance-support-address-source") == "Set by SUPPORT_ADDRESS"
+    end
+
+    test "with no last backup known, shows nothing about backups", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/instance/general")
+      refute has_element?(view, "#instance-last-backup")
+    end
+
+    @tag :tmp_dir
+    test "with a last backup of three days ago, shows its day in a warning at the top",
+         %{conn: conn, tmp_dir: dir} do
+      at = DateTime.add(DateTime.utc_now(), -3, :day)
+      last_backup(dir, at)
+
+      {:ok, view, _html} = live(conn, ~p"/instance/general")
+
+      assert text(view, "#instance-last-backup") == "Last backup: #{ApiaryWeb.Format.day(at)}"
+      assert has_element?(view, "header + #instance-last-backup > .alert.bg-primary-soft")
+    end
+
+    @tag :tmp_dir
+    test "with a last backup of another year, shows the year too", %{conn: conn, tmp_dir: dir} do
+      at = DateTime.add(DateTime.utc_now(), -400, :day)
+      last_backup(dir, at)
+
+      {:ok, view, _html} = live(conn, ~p"/instance/general")
+
+      assert text(view, "#instance-last-backup") == "Last backup: #{ApiaryWeb.Format.date(at)}"
+    end
+
+    @tag :tmp_dir
+    test "reads the last backup when the page opens, not again after a save",
+         %{conn: conn, tmp_dir: dir} do
+      last_backup(dir, DateTime.add(DateTime.utc_now(), -3, :day))
+      {:ok, view, _html} = live(conn, ~p"/instance/general")
+      last_backup(dir, DateTime.utc_now())
+
+      view
+      |> form("#instance-support-form", support: %{support_address: "help@example.com"})
+      |> render_submit()
+
+      assert has_element?(view, "#instance-last-backup")
+
+      {:ok, view, _html} = live(conn, ~p"/instance/general")
+      refute has_element?(view, "#instance-last-backup")
     end
 
     # The page computes its instance scope again on the membership's change

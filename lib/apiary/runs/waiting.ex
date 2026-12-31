@@ -180,9 +180,15 @@ defmodule Apiary.Runs.Waiting do
     workspace = Repo.get!(Workspace, run.workspace_id)
 
     is_nil(Apiary.Edition.machines_ready(workspace)) or
-      is_binary(Apiary.MachineTypes.unserved_run(workspace, run)) or
-      match?({kind, _, _} when kind in [:sign_in, :new_key], cooldown(run, DateTime.utc_now()))
+      is_binary(Apiary.MachineTypes.unserved_run(workspace, run)) or needs_key?(run)
   end
+
+  @doc false
+  # needs_key?/1 is the part of `needs_person?/1` about the model keys, for a caller that
+  # reads the pools itself: whether one needs a sign-in or a new value before `run` starts.
+  @spec needs_key?(DispatchRun.t()) :: boolean
+  def needs_key?(%DispatchRun{} = run),
+    do: match?({kind, _, _} when kind in [:sign_in, :new_key], cooldown(run, DateTime.utc_now()))
 
   @doc false
   # starts_all/3 is, for each waiting run of the queue of `ids`, the member who has its work

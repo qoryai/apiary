@@ -16,7 +16,8 @@ defmodule Apiary.WorkItems.Standing do
   #     (no result, lost, at its time limit, cancelled or its attempts used), where the start
   #     run of a work item taken in from a change request ended, and in a stage that the
   #     process no longer has. A stopped process beside the stage asks only as the work item's
-  #     page shows it (`Apiary.Stages.stopped_beside/1`);
+  #     page shows it (`Apiary.Stages.stopped_beside/1`). Neither stop asks while a run of a
+  #     process beside the stage works in its place (`Apiary.Stages.works_beside/1`);
   #   * `:add`, where an input or a workflow is missing.
   #
   # At Explore the words of `Apiary.WorkItems.Explore` say what the place asks, as the pages
@@ -138,7 +139,9 @@ defmodule Apiary.WorkItems.Standing do
   end
 
   # list/2 is the list that `entry` stands in, with `holds` of `holds/3`: `:held` for one whose
-  # run waits for a machine or a provider that stands in Stopped in its place.
+  # run waits for a machine or a provider that stands in Stopped in its place. A run of a
+  # process beside a stage that asks a person is not the stage's: what it waits for hides
+  # nothing that the reader is asked.
   @doc false
   @spec list(entry, %{Ecto.UUID.t() => hold}) :: :stopped | :waiting | :progress | :held
   def list(%{paused: true}, _holds), do: :stopped
@@ -147,8 +150,9 @@ defmodule Apiary.WorkItems.Standing do
     hold = entry.run && holds[entry.run.id]
 
     cond do
-      hold == :no_machine -> :stopped
+      hold == :no_machine and (entry.running or entry.asks == []) -> :stopped
       Enum.any?(entry.asks, & &1.reader) -> :waiting
+      hold == :no_machine -> :stopped
       hold != nil -> :held
       true -> :progress
     end
@@ -186,12 +190,15 @@ defmodule Apiary.WorkItems.Standing do
           do: work_item.id
 
     runs = active_runs(for {work_item, _rows, _status} <- live, do: work_item.id)
+    works = Stages.works_beside(escalated)
+    stopped = escalated -- Map.keys(works)
 
     read = %{
       process: process,
       runs: runs,
-      beside: if(escalated == [], do: %{}, else: Stages.stopped_beside(escalated)),
-      paused: if(escalated == [], do: MapSet.new(), else: Stages.paused_work_items(escalated)),
+      works: works,
+      beside: if(stopped == [], do: %{}, else: Stages.stopped_beside(stopped)),
+      paused: Stages.paused_work_items(stopped),
       outside: outside(live, process, runs),
       start: start_name(workspace, live)
     }
@@ -358,6 +365,9 @@ defmodule Apiary.WorkItems.Standing do
       place == nil or process.explore == nil or place.stage_id in [nil, process.explore]
 
     cond do
+      is_map_key(read.works, work_item.id) ->
+        if run(work_item, place, read.runs), do: :running
+
       place && place.stage_state not in [nil, :running, :waiting_answers, :at_gate] ->
         stage_state(work_item, place, read)
 
@@ -431,15 +441,19 @@ defmodule Apiary.WorkItems.Standing do
     waiting =
       for %{run: %{state: :waiting} = run, work_item: %{member_id: nil}} <- entries, do: run
 
-    case waiting do
-      [] ->
-        %{}
+    run_holds(workspace, waiting, now)
+  end
 
-      waiting ->
-        if Apiary.Edition.machines_ready(workspace),
-          do: holds_by_machine(workspace, waiting, now),
-          else: Map.new(waiting, &{&1.id, :no_machine})
-    end
+  # run_holds/3 is `holds/3` of the waiting runs `waiting` of `workspace`, whose work items no
+  # member has.
+  @doc false
+  @spec run_holds(Workspace.t(), [DispatchRun.t()], DateTime.t()) :: %{Ecto.UUID.t() => hold}
+  def run_holds(_workspace, [], _now), do: %{}
+
+  def run_holds(workspace, waiting, now) do
+    if Apiary.Edition.machines_ready(workspace),
+      do: holds_by_machine(workspace, waiting, now),
+      else: Map.new(waiting, &{&1.id, :no_machine})
   end
 
   defp holds_by_machine(workspace, waiting, now) do

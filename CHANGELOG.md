@@ -2842,6 +2842,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The foot of the sidebar has a link to each connected application, on every page of a
   workspace and of an organisation, for the organisation's members. It opens the
   application in that organisation. A suspended organisation has no link.
+- Instance settings › **General** shows "Last backup: 27 Dec" when the server's last
+  backup is more than 48 hours old. Set `QORY_LAST_BACKUP_FILE` to the file your backup
+  writes the time to.
 
 ### Changed
 
@@ -4839,6 +4842,18 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   beside its run. Such a run queued again after the work item moved on, and the run that
   picks the stage where a pull request's work starts, start after a save too: before, they
   stayed queued for good.
+- While Fix failed checks or another process beside a stopped stage is queued or runs, the
+  work item asks for no decision: not on its page, in the Work items list, in **Waiting on
+  you** or in the count in the sidebar. The question is back when the run ends, and stays
+  while the run needs a person before it can start, such as for a variable or a model key.
+  Before, the page asked it again as soon as the process was queued.
+- The line of such a process under a work item's title reads Queued until its new run starts,
+  and is gone once no run of it is left. Before, it could read Running while the run before it
+  was still ending, and Queued with no run in the queue.
+- At a gate, **What Qory changed** no longer has a line such as "AC-3 was already met." for a
+  criterion that was taken out later.
+- A member who may not decide on a work item no longer reads "Your decision on Build". The
+  block's heading says "Build · Waits for a person", with why under it.
 - When Resolve conflicts, Fix failed checks or another process beside a stage stops, the
   stage keeps its gate or its question. While the cause is open and no run of the stage
   works, the work item's page shows why the process stopped in place of them, or "Paused: a

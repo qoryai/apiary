@@ -148,6 +148,14 @@ if config_env() != :test do
   config :apiary, :support_address_setting, System.get_env("SUPPORT_ADDRESS")
 end
 
+# QORY_LAST_BACKUP_FILE is the path of the file the server's backup writes after each good
+# backup: one line, the time in UTC, such as 2026-12-27T02:14:05Z. `Apiary.LastBackup`
+# reads it when Instance settings › General opens. Unset, the page shows nothing about
+# backups. Not read under test, where the tests set it.
+if config_env() != :test do
+  config :apiary, :last_backup_file, System.get_env("QORY_LAST_BACKUP_FILE")
+end
+
 # APIARY_ACCEPT_SIGNING_FINGERPRINT makes a new signing key the instance's on purpose: the
 # fingerprint the boot's key check names as the key's when APIARY_SIGNING_SECRET is not the
 # one the machines pinned. `Apiary.KeyCheck` records it at boot when it equals the current

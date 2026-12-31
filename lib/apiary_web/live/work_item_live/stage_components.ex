@@ -454,7 +454,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       )
 
     ~H"""
-    <p :if={!@page.queued} id={"#{@id}-line"}><.rich text={@line} /></p>
+    <p :if={!@page.queued and !@page[:held_state]} id={"#{@id}-line"}><.rich text={@line} /></p>
     """
   end
 
@@ -522,9 +522,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     """
   end
 
-  # The link to the block "Your decision on <stage>" (`needs_block/1`) from another tab: by
-  # its points, or, for a reader who may decide, by its heading where it lists none, as for
-  # a paused stage.
+  # The link to the block "Your decision on <stage>" (`needs_block/1`) from another tab: for
+  # a reader who may decide by its points, or by its heading where it lists none, as for a
+  # paused stage; for any other reader by its heading, where it lists points.
   defp stage_body(%{page: %{state: :escalated, escalation: escalation}} = assigns) do
     assigns =
       assign(
@@ -535,12 +535,12 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
     ~H"""
     <WorkItemComponents.waits_line
-      :if={@count > 0}
+      :if={@count > 0 and @page.can_decide}
       count={@count}
       path={@needs_path}
     />
     <p
-      :if={@count == 0 and @page.can_decide and not String.starts_with?(@needs_path, "#")}
+      :if={@count == 0 == @page.can_decide and not String.starts_with?(@needs_path, "#")}
       id={"#{@id}-decision"}
     >
       <.link href={@needs_path} class="q-link">{decision_title(@page)}</.link>
@@ -1038,7 +1038,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   who may decide finds the note, the criteria it changes and every button that sends them
   under the points, in one form and in this order (`needs_form/1`).
   While the stage waits for answers, the answers run the next round, so the block has no
-  form. An escalation that a fault in Qory raised (`paused`,
+  form. For a reader who may not decide, the heading is the stage and its state, as in the
+  page's head (`head_status/1`), and the block has no form. An escalation that a fault in
+  Qory raised (`paused`,
   `Apiary.Stages.StopCause.paused_stage?/2`) shows one pause line in place of the points,
   with Run <stage> again alone under it. The block shows no
   output of the stage: the stage's tab does. Under the points it lists the findings that sent the
@@ -1153,7 +1155,12 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         </li>
       </ol>
       <.findings :if={@returned != []} id={"#{@id}-returned"} findings={@returned} />
-      <.unknown_kind_line :if={@review} id={"#{@id}-kind"} kind={@unknown_kind} page={@page} />
+      <.unknown_kind_line
+        :if={@review and @page.can_decide}
+        id={"#{@id}-kind"}
+        kind={@unknown_kind}
+        page={@page}
+      />
       <.needs_form
         :if={@form}
         id="work-item-stage-escalation"
@@ -1196,7 +1203,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     """
   end
 
-  defp decision_title(page), do: gettext("Your decision on %{stage}", stage: page.stage.name)
+  defp decision_title(%{can_decide: true} = page),
+    do: gettext("Your decision on %{stage}", stage: page.stage.name)
+
+  defp decision_title(page), do: head_status(page).words
 
   attr :id, :string, required: true
   attr :page, :map, required: true

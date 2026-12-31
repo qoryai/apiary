@@ -309,7 +309,10 @@ place:
   again or Confirm on the step card; it is filled where none is. Where the block is on the page,
   the card has no "Waits for you" line: the block lists the points. On another tab, at
   Explore, the card links to the block: "Waits for you: 2 points", or "Your decision on
-  Explore" where the block lists no point. The block has the points, the note, "Criteria
+  Explore" where the block lists no point. To a member who may not decide, the block's heading
+  is the stage and its state, "Build · Waits for a person", "Build · Needs answers" or "Build ·
+  Paused", and under it is only why, with no form; at Explore, the card's link to a block with
+  points has the same words. The block has the points, the note, "Criteria
   this note changes" and one row with every button that sends them, in this order, and no
   output of the stage: the stage's tab shows those.
   An open finding in a point has no finding id. Below the points the block lists the
@@ -461,7 +464,10 @@ replaces the navigation it is in.
   menu's button shows where no name is set, while titles, log-in pages and emails show
   Qory Apiary there; and under Save, where the edition says "Powered by Qory Apiary", the
   note of when it does. Saving reloads the page with the toast "Instance renamed to …"; a
-  name breaking an organisation's name's rules shows its error under the field. Then the
+  name breaking an organisation's name's rules shows its error under the field. When the
+  server's last backup is more than 48 hours old (`Apiary.LastBackup`), a warning notice
+  above the form reads "Last backup: 27 Dec", with the year when it is not this year
+  (`Format.day/2`); otherwise nothing about backups shows. Then the
   core's Features (`/instance/features`, `ApiaryWeb.InstanceLive.Features`, its `<h1>`
   Features): the instance's features, turned on and off by its admins. Then the
   edition's sections (`ApiaryWeb.Edition.instance_sections/1`), then the core's
@@ -3464,13 +3470,27 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   that a stage's stop has. For a process that an event starts, the cause is open
   while the adapter's record of that event is. A run of the stage that waits for the
   conflict to be resolved does not work. What the stage asks is back, with what the member
-  typed, while the process runs again, once it passed, and once the adapter cleared the
-  record. After Resolve conflicts sent the work item back to Build, a stopped Fix failed
+  typed, while the process runs again (its gate, not its stop: see below), once it passed,
+  and once the adapter cleared the record. After Resolve conflicts sent the work item back to Build, a stopped Fix failed
   checks shows only once Build pushed (`Apiary.Stages.checks_held?/1`). With two such rows,
   the block is that of the process which comes first in the process file. A process that waits for answers shows its questions beside the gate, as
   before. While the block has the pause line, the Work items list reads Paused and the
   server refuses the same acts as for a paused stage, another round of the stage too; for
   another stop, the list reads the stage's row, so it says that the gate waits.
+
+  While a run of a process beside the stage waits for a machine or runs, the page asks for no
+  decision on a stop, of the stage or of another process beside it
+  (`Apiary.Stages.works_beside/1`): it shows no block, and the stage reads Queued or Running
+  by that run. The Work items list reads the same, and the work item is not in Waiting on
+  you or its count. The stop is back when the run ends; if its process stopped too, that stop
+  comes first. Only a run that goes on without a person hides a stop. These hide none: a
+  queued run that a red base or a conflict holds, one that waits for variables, for a new
+  sign-in or value of a model key, for a pool that can start its machine type, or for a
+  machine that has not called for as long as makes a run lost, and one whose work item a
+  member has in their program. An open work item page follows such a change, within five
+  seconds for a model key or a pool; the Work items list and its count follow at the next
+  event. The server takes an act sent from an older page meanwhile. The process's line under
+  the title reads Queued until its newest run is handed over, and is gone once that run ended.
 
   A run of a process's start that dies before its first session stops the process too,
   whatever started it: an event, a request for changes, a comment, or a member from the "…"
@@ -4487,7 +4507,9 @@ value: a kind it does not know shows as the others do. Each line links to the de
 in the Decisions frame on the tab of the stage whose run made it,
 `#work-item-tab-decisions-decision-<n>`, or `#work-item-explore-decisions-decision-<n>` on
 Explore's tab, `n` the question's number.
-Every reader sees the same list.
+Every reader sees the same list. A criterion that is removed now has no line of a decision
+that came before its removal; the decision of the run that removed it keeps its line
+(`ApiaryWeb.WorkItemLive.Show.told/4`).
 
 A record, of any kind, links the version of the output its `about` names that its run
 pushed, as a person's note links a version (`Apiary.Explore.Questions.linked/1`).

@@ -8150,6 +8150,54 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert at == Enum.sort(at)
     end
 
+    # The page of `work_item` for a member whom its stage's gate does not list.
+    defp reader_view!(scope, work_item) do
+      %{user: reader} = Apiary.OrganisationsFixtures.member_fixture(scope, :member)
+      conn = log_in_user(build_conn(), reader)
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+      refute render(view) =~ "Your decision on"
+      refute has_element?(view, "#work-item-needs form")
+      refute has_element?(view, "#work-item-needs button")
+      view
+    end
+
+    # Shape's gate lists the scope's person alone.
+    defp only_mine!(scope) do
+      gate = %{"kind" => "person", "approvers" => %{"members" => [scope.user.id]}}
+      process!(scope, %{"gate" => gate})
+    end
+
+    test "a member who may not decide reads that the stage waits, and why", %{scope: scope} do
+      only_mine!(scope)
+      {work_item, _ticket} = two_problems!(scope)
+      view = reader_view!(scope, work_item)
+      assert line(view, "#work-item-needs-h") == "Shape · Waits for a person"
+      assert line(view, "#work-item-needs-point-1-text") == @email
+      refute has_element?(view, "#work-item-needs-kind")
+
+      # A stop that is not stored says that the run stopped.
+      Repo.delete_all(from e in Stages.Escalation, where: e.work_item_id == ^work_item.id)
+
+      assert scope |> reader_view!(work_item) |> line("#work-item-needs") ==
+               "Shape · Waits for a person The agent stopped before it finished."
+    end
+
+    test "a member who may not decide reads that the stage needs answers", %{scope: scope} do
+      only_mine!(scope)
+
+      {work_item, _ticket} =
+        unknown_kind!(
+          scope,
+          [%{"text" => @voucher, "action" => "answer", "question" => "q1"}],
+          ["Should an expired voucher come off the basket?"]
+        )
+
+      assert work_item.stage_state == :waiting_answers
+      view = reader_view!(scope, work_item)
+      assert line(view, "#work-item-needs-h") == "Shape · Needs answers"
+      assert line(view, "#work-item-needs-point-1-needs") == "Needs your answer: question 1"
+    end
+
     test "one problem: the singular line", %{conn: conn, scope: scope} do
       {work_item, _ticket} =
         unknown_kind!(scope, [%{"text" => @voucher, "action" => "run_again"}])
