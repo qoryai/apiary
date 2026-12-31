@@ -491,8 +491,11 @@ replaces the navigation it is in.
   https://reports.example.com exists.", "Paste a P-256 public key as a JWK." or, for a key
   with its private half, which leaves the form, "This is the private key. Paste the public
   key." The danger zone has Remove application…, confirmed in place (`…/remove`): "Remove
-  Reports?". A change needs a recent sign-in, and leads back to the list with a toast;
-  anyone else gets a page not found.
+  Reports?". A change needs a recent sign-in, and leads back to the list with a toast. The
+  form asks for the sign-in before it opens, and opens once the admin has logged in again
+  (`ApiaryWeb.RecentSignIn`); a sign-in that grows older than 20 minutes while the form is
+  open leads Add, Save and Yes, remove to the log-in page, and what was typed is gone.
+  Anyone else gets a page not found.
 - **Instance settings › Machine types** (`/instance/machine-types`,
   `ApiaryWeb.InstanceLive.MachineTypes`, with the feature `factory`, after Nodes) lists
   the instance's machine types (`Apiary.MachineTypes`) for its admins: Name, with the key

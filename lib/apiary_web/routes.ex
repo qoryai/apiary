@@ -213,6 +213,11 @@ defmodule ApiaryWeb.Routes do
       pipeline :path_scope do
         plug ApiaryWeb.ReservedSlugs
       end
+
+      # The forms of Instance settings › Applications: a recent sign-in before they open.
+      pipeline :application_form do
+        plug ApiaryWeb.RecentSignIn, :"connected_application.create"
+      end
     end
   end
 
@@ -703,14 +708,17 @@ defmodule ApiaryWeb.Routes do
             # Instance settings › Applications, for the instance's admins: the applications
             # people open with their account here, Add application (`…/new`), and an
             # application's page with its removal, confirmed in place, by its id. The fixed
-            # path goes first, so that `:application_id` never takes it.
+            # path goes first, so that `:application_id` never takes it. Each form asks for a
+            # recent sign-in before it opens (`ApiaryWeb.RecentSignIn`).
             live "/instance/applications", InstanceLive.Applications, :index
-            live "/instance/applications/new", InstanceLive.Applications, :new
-            live "/instance/applications/:application_id", InstanceLive.Applications, :show
 
-            live "/instance/applications/:application_id/remove",
-                 InstanceLive.Applications,
-                 :remove
+            scope "/instance/applications" do
+              pipe_through :application_form
+
+              live "/new", InstanceLive.Applications, :new
+              live "/:application_id", InstanceLive.Applications, :show
+              live "/:application_id/remove", InstanceLive.Applications, :remove
+            end
 
             # Instance settings › Machine types, with the `factory` feature, for the
             # instance's admins: the machine types runs start on, Add machine type

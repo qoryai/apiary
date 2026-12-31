@@ -7,6 +7,7 @@ defmodule ApiaryWeb.InstanceLive.ApplicationsTest do
   use ApiaryWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
+  import Apiary.AccountsFixtures, only: [set_password: 1, valid_user_password: 0]
   import Apiary.ConnectedApplicationsFixtures
 
   alias Apiary.ConnectedApplications
@@ -47,8 +48,10 @@ defmodule ApiaryWeb.InstanceLive.ApplicationsTest do
   # What the field's error says, under it.
   defp refusal(view, field), do: text(view, "#application_#{field}-error")
 
+  defp minutes_ago(minutes), do: DateTime.add(DateTime.utc_now(:second), -minutes, :minute)
+
   defp signed_in_long_ago(view) do
-    old = DateTime.add(DateTime.utc_now(:second), -21, :minute)
+    old = minutes_ago(21)
 
     :sys.replace_state(view.pid, fn state ->
       put_in(state.socket.assigns.current_scope.user.authenticated_at, old)
@@ -201,19 +204,53 @@ defmodule ApiaryWeb.InstanceLive.ApplicationsTest do
       end
     end
 
-    test "asks for a recent sign-in before a change", %{conn: conn} do
+    test "asks for a recent sign-in before a form opens, and leads back to it", %{user: user} do
       application = application_fixture()
-      says = %{"error" => "You must re-authenticate to access this page."}
+      user = set_password(user)
 
-      {:ok, view, _html} = live(conn, @index <> "/new")
+      for path <- ["/new", "/#{application.id}", "/#{application.id}/remove"] do
+        path = @index <> path
+        conn = log_in_user(build_conn(), user, token_authenticated_at: minutes_ago(16))
+
+        # From the list, with no request of its own, and at the address.
+        {:ok, view, _html} = live(conn, @index)
+        assert {:error, {:redirect, %{to: ^path}}} = render_patch(view, path)
+
+        conn = get(conn, path)
+        assert redirected_to(conn) == ~p"/users/log-in"
+
+        assert Phoenix.Flash.get(conn.assigns.flash, :error) ==
+                 "You must re-authenticate to access this page."
+
+        log_in = %{"email" => user.email, "password" => valid_user_password()}
+        conn = post(conn, ~p"/users/log-in", %{"user" => log_in})
+        assert redirected_to(conn) == path
+        {:ok, view, _html} = live(conn, path)
+        assert has_element?(view, "#application-form")
+      end
+    end
+
+    test "a sign-in that grows old while the form is open leads a change to the log-in page", %{
+      conn: conn
+    } do
+      application = application_fixture()
+
+      path = @index <> "/new"
+      {:ok, view, _html} = live(conn, path)
       signed_in_long_ago(view)
-      assert {:error, {:redirect, %{to: "/users/log-in"}}} = save(view, values())
-      assert assert_redirect(view, ~p"/users/log-in") == says
+      assert {:error, {:redirect, %{to: ^path}}} = save(view, values())
 
-      {:ok, view, _html} = live(conn, "#{@index}/#{application.id}/remove")
+      # What is typed stays as the removal opens, though the form would not open now.
+      path = "#{@index}/#{application.id}"
+      {:ok, view, _html} = live(conn, path)
+      view |> form("#application-form", application: %{name: "Typed"}) |> render_change()
       signed_in_long_ago(view)
+      view |> element("#application-remove-button") |> render_click()
+      assert has_element?(view, "#application_name[value='Typed']")
 
-      assert {:error, {:redirect, %{to: "/users/log-in"}}} =
+      path = path <> "/remove"
+
+      assert {:error, {:redirect, %{to: ^path}}} =
                view |> element("#application-danger form") |> render_submit()
 
       assert ConnectedApplications.list() == [application]
