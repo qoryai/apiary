@@ -2380,6 +2380,50 @@ with one `ref` in a body, the last is kept. Qory Apiary then links each change r
 the report changed to work items again (How Qory Apiary links a change request to a work
 item).
 
+## The keys of a connection
+
+The `application_adapter` role of an adapter's description may list the names of keys that
+an organisation enters on the adapter's page (`connection_secrets`). The adapter keeps them
+in Qory Apiary, one set for each connection, with the signed
+`POST /v1/connections/{connection_id}/secrets` of the integrations contract
+(`connection-secrets.schema.json`), and reads them back with the `GET` of the same path.
+Both are of the feature `factory`. Qory Apiary answers the `POST` in this order:
+
+1. `413` `payload_too_large`, unsigned, for a body over 1 MiB.
+2. `404` `not_found` for an adapter installed with Qory Apiary that
+   `QORY_INSTALLED_ADAPTERS` no longer lists, whatever its body.
+3. `400` `invalid_request` for a body that breaks the schema.
+4. `401`, unsigned, for a `time` more than 300 seconds from the clock, either way, and for
+   a request whose signature was accepted before.
+5. `403` `forbidden` for a key that may not store them (`adapter.connection_secrets_set`),
+   then `403` `connection_unknown`, `409` `connection_ended` and `409`
+   `connection_suspended`. A pending connection is taken, because the keys come before the
+   return that connects it.
+6. `400` `unknown_server_key` for an envelope sealed to a key that the instance does not
+   hold. `400` `invalid_request` for one that does not open for this adapter, access key and
+   connection, for a plaintext that breaks the contract, and for a name that the adapter's
+   latest description does not list in `connection_secrets`.
+7. A signed `204` with no body, or `503` `unavailable`.
+
+The keys replace the whole set of that connection. A refused request leaves the set as it
+was. The `GET` answers a signed `200` with the set, sealed to the access key that signed the
+request and bound to the connection. With no key stored, it is an empty list. It refuses as
+in 2 and 5, and a pending connection is `connection_unknown` to it.
+
+Qory Apiary deletes a set:
+
+- in the transaction that ends its connection, whatever ends it: Uninstall, the adapter's
+  report, the removal of the adapter or the deletion of the organisation;
+- when it was stored more than an hour ago and its connection has no live grant, so a set
+  that never came into use does not stay. A job looks every ten minutes.
+
+While the organisation is out of use, its sets stay and both requests answer
+`connection_suspended`. No list of secrets names these keys, and no run gets them.
+
+The name of the organisation is in the connect pass of every adapter, as
+`organisation_name`, without the characters that the contract refuses and at most 120
+characters long. `GET /v1/grants` gives the `organisation_id` of each grant.
+
 ## How Qory Apiary links a change request to a work item
 
 Qory Apiary applies the rules of the integrations contract (its README, How the control
@@ -2406,7 +2450,7 @@ plane links a change request to a work item), and its tests run every case of
 These readers of Qory Apiary ignore a member that their schema does not define, at any
 depth: a node pool's requests (A run of the queue), the next-session request
 ([run-api.md](contract/run-api.md)), an adapter's declaration, listing of collections,
-sources disconnect, grant report, grant end and secrets upload, the plaintext of its
+sources disconnect, grant report, grant end and both secrets uploads, the plaintext of its
 sealed secrets, its connect return token, its answers to `resolve`, `run-credential`,
 `read` and `read-public`, its reply to a change request, its work item events and its
 reports of change requests, and a source's items, comments and failure reports. A sender that needs a member acted on lists the

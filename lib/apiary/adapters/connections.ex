@@ -27,6 +27,7 @@ defmodule Apiary.Adapters.Connections do
   # organisation (`Apiary.Accounts.Scope.for_connection/2`).
   #
   # A connection ends for good: when the adapter says it is gone (`end_connection/2`),
+  # when a person uninstalls the integration (`uninstall/2`, `Apiary.Adapters.uninstall/2`),
   # when a press of Install replaces it (`start/3`), while pending when its next pass
   # would expire too far ahead,
   # when the adapter is deleted (`end_for_adapter/2`, `Apiary.Adapters.delete_adapter/2`),
@@ -68,9 +69,9 @@ defmodule Apiary.Adapters.Connections do
   #     Backlog switch (`set_collection_backlog/4` there); a target's Backlog switch and a
   #     workspace's unlink hold the connections of the collections they change
   #     `FOR SHARE`, by id, then the collections (`set_backlog/3`, `unlink_workspace/2`
-  #     there). An end (`end_connection/2`,
+  #     there). An end (`end_connection/2`, `uninstall/2`,
   #     `end_for_organisation/1`) holds the connection, or all of the organisation's,
-  #     then its grants, then its collections, then the adapter's feed counter. A grant
+  #     then its keys, then its grants, then its collections, then the adapter's feed counter. A grant
   #     report holds the connection `FOR UPDATE`, then its linked pass, then the grant,
   #     then the feed counter (`Apiary.Adapters.Grants.report/2`).
   #
@@ -87,7 +88,17 @@ defmodule Apiary.Adapters.Connections do
   alias Apiary.{Access, AccessKeys, Organisations, PublicId, Repo}
   alias Apiary.Accounts.{Scope, User}
   alias Apiary.AccessKeys.AccessKey
-  alias Apiary.Adapters.{Collections, ConnectPass, Connection, Grants, LinkedPass, ReturnToken}
+
+  alias Apiary.Adapters.{
+    Collections,
+    ConnectionSecrets,
+    ConnectPass,
+    Connection,
+    Grants,
+    LinkedPass,
+    ReturnToken
+  }
+
   alias Apiary.Contract.Ed25519
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.Organisation
@@ -214,16 +225,18 @@ defmodule Apiary.Adapters.Connections do
           {:ok, Connection.t(), String.t(), Connection.t() | nil}
           | {:error, :too_soon | :invalid | :too_long}
   def start(
-        %Scope{user: %User{id: user_id}, organisation: %Organisation{id: organisation_id}},
+        %Scope{user: %User{id: user_id}, organisation: %Organisation{} = organisation},
         %Node{kind: :adapter} = adapter,
         <<_::128>> = nonce,
         opts \\ []
       ) do
     now = Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
-    take_live(organisation_id, adapter, user_id, nonce, now)
+    take_live(organisation, adapter, user_id, nonce, now)
   end
 
-  defp take_live(organisation_id, %Node{id: adapter_id} = adapter, user_id, nonce, now) do
+  defp take_live(organisation, %Node{id: adapter_id} = adapter, user_id, nonce, now) do
+    %Organisation{id: organisation_id} = organisation
+
     # A public id that collides makes the insert run again with a new one.
     {_count, _rows} =
       PublicId.Insert.run(Connection, fn _try ->
@@ -238,7 +251,7 @@ defmodule Apiary.Adapters.Connections do
     case lock_live(organisation_id, adapter_id) do
       # The live row it waited on ended meanwhile.
       nil ->
-        take_live(organisation_id, adapter, user_id, nonce, now)
+        take_live(organisation, adapter, user_id, nonce, now)
 
       # Its pass is made here, under the row's lock: the previous pass's expiry is read and
       # the new one written in the same update. Should the new pass have to expire more
@@ -250,10 +263,10 @@ defmodule Apiary.Adapters.Connections do
 
         cond do
           not ConnectPass.beyond_validity?(now, not_before) ->
-            new_pass(live, adapter, user_id, nonce, now, not_before)
+            new_pass(live, organisation, adapter, user_id, nonce, now, not_before)
 
           live.state == :pending ->
-            replace(live, organisation_id, adapter, user_id, nonce, now)
+            replace(live, organisation, adapter, user_id, nonce, now)
 
           true ->
             {:error, :too_soon}
@@ -264,7 +277,7 @@ defmodule Apiary.Adapters.Connections do
   # Gives `live`, held `FOR UPDATE`, a new pass with `nonce`, unused, started by
   # `user_id`, who is also the one who started a pending connection. `{:ok, connection,
   # pass, nil}`.
-  defp new_pass(%Connection{} = live, adapter, user_id, nonce, now, not_before) do
+  defp new_pass(%Connection{} = live, organisation, adapter, user_id, nonce, now, not_before) do
     started =
       [
         pass_nonce: nonce,
@@ -273,7 +286,8 @@ defmodule Apiary.Adapters.Connections do
         updated_at: now
       ] ++ if(live.state == :pending, do: [created_by_id: user_id], else: [])
 
-    with {:ok, pass, expires_at} <- issue(adapter, live.public_id, nonce, now, not_before),
+    with {:ok, pass, expires_at} <-
+           issue(organisation, adapter, live.public_id, nonce, now, not_before),
          {:ok, connection} <-
            live
            |> Ecto.Changeset.change([pass_expires_at: expires_at] ++ started)
@@ -287,10 +301,10 @@ defmodule Apiary.Adapters.Connections do
   # connection in its place, with a new public id, started by the person who pressed,
   # whose pass, with `nonce`, is its first and expires `validity/0` seconds after now.
   # `{:ok, connection, pass, ended}`.
-  defp replace(live, organisation_id, %Node{} = adapter, user_id, nonce, now) do
+  defp replace(live, organisation, %Node{} = adapter, user_id, nonce, now) do
     with {:ok, ended} <- end_live(live, :replaced, now),
          {:ok, connection, pass} <-
-           insert_replacement(organisation_id, adapter, user_id, nonce, now) do
+           insert_replacement(organisation, adapter, user_id, nonce, now) do
       {:ok, connection, pass, ended}
     end
   end
@@ -299,11 +313,12 @@ defmodule Apiary.Adapters.Connections do
   # collides makes the pass and the row again with a new one. Made after `end_live/3`, as
   # the live index needs the ended row; a pass that cannot be made rolls the transaction
   # back, as it does made before.
-  defp insert_replacement(organisation_id, %Node{id: adapter_id} = adapter, user_id, nonce, now) do
+  defp insert_replacement(organisation, %Node{id: adapter_id} = adapter, user_id, nonce, now) do
     PublicId.Insert.run(Connection, fn _try ->
-      fields = new_pending(organisation_id, adapter_id, user_id, nonce, now)
+      fields = new_pending(organisation.id, adapter_id, user_id, nonce, now)
 
-      with {:ok, pass, expires_at} <- issue(adapter, fields.public_id, nonce, now, nil),
+      with {:ok, pass, expires_at} <-
+             issue(organisation, adapter, fields.public_id, nonce, now, nil),
            {:ok, connection} <-
              Connection
              |> struct!(%{fields | pass_expires_at: expires_at})
@@ -318,12 +333,14 @@ defmodule Apiary.Adapters.Connections do
   defp after_previous(nil), do: nil
   defp after_previous(%DateTime{} = previous), do: DateTime.add(previous, 1, :second)
 
-  # The connect pass of `adapter` for the connection `public_id`, made at `now`, and when
-  # it expires (`Apiary.Adapters.ConnectPass.expires_at/2` of now and `not_before`), the
-  # same time the pass says.
-  defp issue(%Node{public_id: adapter_public_id}, public_id, nonce, now, not_before) do
+  # The connect pass of `adapter` for the connection `public_id` of `organisation`, whose
+  # name it has, made at `now`, and when it expires
+  # (`Apiary.Adapters.ConnectPass.expires_at/2` of now and `not_before`), the same time
+  # the pass says.
+  defp issue(organisation, %Node{} = adapter, public_id, nonce, now, not_before) do
     with {:ok, pass} <-
-           ConnectPass.issue(adapter_public_id, public_id,
+           ConnectPass.issue(adapter.public_id, public_id,
+             organisation_name: organisation.name,
              nonce: nonce,
              now: now,
              not_before: not_before
@@ -604,7 +621,7 @@ defmodule Apiary.Adapters.Connections do
 
   # The connection `public_id` of the adapter `adapter_id`, with its organisation: for
   # `:find`, one that is not pending (connected, or ended from either state, which
-  # `connection_for_key/3` answers `{:error, :ended}`); for `:end`, one in any state, held
+  # `connection_for_key/3` answers `{:error, :ended}`); for `:hold`, one in any state, held
   # `FOR UPDATE`. `{:error, :unknown}` for anything else: an id that names no connection,
   # a connection of another adapter, and, for `:find`, one pending.
   defp key_connection(adapter_id, public_id, mode) do
@@ -624,7 +641,7 @@ defmodule Apiary.Adapters.Connections do
 
     case mode do
       :find -> where(query, [c], c.state != :pending)
-      :end -> lock(query, "FOR UPDATE")
+      :hold -> lock(query, "FOR UPDATE")
     end
   end
 
@@ -652,6 +669,25 @@ defmodule Apiary.Adapters.Connections do
          Access.check(scope, action, organisation) == :ok,
        do: :ok,
        else: {:error, :suspended}
+  end
+
+  @doc false
+  # hold_for_key/3 is `connection_for_key/3` for a change that holds the connection, and
+  # that a pending one takes too, as it comes before the return that connects it: inside
+  # the caller's transaction, the adapter's row held `FOR SHARE`, then the connection
+  # `FOR UPDATE`. `{:ok, adapter, connection}`, the connection with its organisation; the
+  # refusals are `connection_for_key/3`'s, in its order, but `:unknown` for a pending one.
+  @spec hold_for_key(Scope.t() | nil, term, Access.action()) ::
+          {:ok, Node.t(), Connection.t()}
+          | {:error, :forbidden | :unknown | :ended | :suspended}
+  def hold_for_key(key_scope, public_id, action) do
+    with {:ok, adapter_id} <- key_rights(key_scope, action),
+         adapter = Repo.one!(from n in Node, where: n.id == ^adapter_id, lock: "FOR SHARE"),
+         {:ok, connection} <- key_connection(adapter_id, public_id, :hold),
+         :ok <- not_ended(connection),
+         {:ok, _scope} <- in_use(key_scope, connection, action) do
+      {:ok, adapter, connection}
+    end
   end
 
   @doc false
@@ -709,7 +745,7 @@ defmodule Apiary.Adapters.Connections do
     Repo.transact(fn ->
       with {:ok, adapter_id} <- key_adapter(key_scope),
            :ok <- key_may(key_scope, :"adapter.disconnect"),
-           {:ok, connection} <- key_connection(adapter_id, public_id, :end),
+           {:ok, connection} <- key_connection(adapter_id, public_id, :hold),
            :ok <- not_ended(connection) do
         end_live(connection, :adapter_reported, DateTime.utc_now())
       end
@@ -720,8 +756,23 @@ defmodule Apiary.Adapters.Connections do
     end)
   end
 
-  # Ends `connection`, held `FOR UPDATE` and live, for `reason`, and its collections with
-  # it. `{:ok, connection}`, ended.
+  @doc false
+  # uninstall/2 is a person's end of the live connection of the scope's organisation to
+  # `adapter`, inside `Apiary.Adapters.uninstall/2`'s transaction, which asked
+  # `adapter.uninstall` and holds `adapter`'s row `FOR SHARE`: `{:ok, connection, names}`,
+  # ended (`uninstalled`), and the names of the keys it had, which are deleted;
+  # `{:error, :not_found}` for none.
+  @spec uninstall(Scope.t(), Node.t()) ::
+          {:ok, Connection.t(), [String.t()]} | {:error, :not_found}
+  def uninstall(%Scope{organisation: %Organisation{id: organisation_id}}, %Node{id: adapter_id}) do
+    with %Connection{} = live <- lock_live(organisation_id, adapter_id) || {:error, :not_found},
+         names = ConnectionSecrets.delete(live),
+         {:ok, ended} <- end_live(live, :uninstalled, DateTime.utc_now()),
+         do: {:ok, ended, names}
+  end
+
+  # Ends `connection`, held `FOR UPDATE` and live, for `reason`, and its keys and its
+  # collections with it. `{:ok, connection}`, ended.
   defp end_live(%Connection{} = connection, reason, now) do
     with {:ok, ended} <-
            connection
@@ -732,15 +783,19 @@ defmodule Apiary.Adapters.Connections do
              updated_at: now
            )
            |> Repo.update() do
-      :ok = end_with([ended.id], now)
+      :ok = end_with([ended], reason, now)
       {:ok, ended}
     end
   end
 
-  # Ends the grants and the live collections of the connections `connection_ids`, which
-  # the caller's transaction ended and holds, in the lock order: the grants, the
-  # collections with their `unlinked` entries, then the grants' `unlinked` entries.
-  defp end_with(connection_ids, now) do
+  # Ends with `connections`, which the caller's transaction ended for `reason` and holds,
+  # what belongs to them. Every end comes here. First the keys that the adapter stored for
+  # each (`Apiary.Adapters.ConnectionSecrets.delete_for_connections/2`); then, in the lock
+  # order, the grants, the live collections with their `unlinked` entries, and the grants'
+  # `unlinked` entries.
+  defp end_with(connections, reason, now) do
+    :ok = ConnectionSecrets.delete_for_connections(connections, reason)
+    connection_ids = Enum.map(connections, & &1.id)
     grants = Grants.end_for_connections(connection_ids, now)
     _count = Collections.end_for_connections(connection_ids, now)
     Grants.tell_unlinked(grants)
@@ -757,13 +812,13 @@ defmodule Apiary.Adapters.Connections do
       Repo.update_all(
         from(c in Connection,
           where: c.adapter_id == ^adapter_id and is_nil(c.ended_at),
-          select: {c.id, c.public_id}
+          select: c
         ),
         set: [state: :ended, ended_at: now, ended_reason: :integration_deleted, updated_at: now]
       )
 
-    :ok = end_with(Enum.map(ended, &elem(&1, 0)), now)
-    ended |> Enum.map(&elem(&1, 1)) |> Enum.sort()
+    :ok = end_with(ended, :integration_deleted, now)
+    ended |> Enum.map(& &1.public_id) |> Enum.sort()
   end
 
   @doc false
@@ -804,7 +859,7 @@ defmodule Apiary.Adapters.Connections do
             ]
           )
 
-        :ok = end_with(Enum.map(ended, & &1.id), now)
+        :ok = end_with(ended, :organisation_deleted, now)
         {:ok, ended}
       end)
 

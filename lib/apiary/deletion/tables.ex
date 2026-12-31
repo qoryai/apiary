@@ -153,6 +153,8 @@ defmodule Apiary.Deletion.Tables do
     {"secret_values", :workspace},
     {"secrets", :workspace},
     {"workspace_data_keys", :workspace},
+    # The keys of a connection before the organisation's data key and the connection.
+    {"adapter_connection_secrets", :organisation},
     {"organisation_data_keys", :organisation},
     {"target_pins", :workspace},
     {"targets", :workspace},

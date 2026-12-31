@@ -351,10 +351,15 @@ defmodule Apiary.Dispatches.WireTest do
   # At 36090439 (#178), for the integration contract only:
   # - work-item-events.schema.json: the kind change.checks_passed with checks, every check of
   #   a version of a change request.
-  @integrations_ref "36090439fca129601487e1babb3fa3321def56d5"
-  # At 21da4e24 (#180), for the diagnostics contract only:
+  # At 21da4e24 (#179 and #180), for the integration and diagnostics contracts only:
+  # - connect-pass.schema.json: organisation_name, the organisation's name, optional.
+  # - connection-secrets.schema.json and connection-secrets-answer.schema.json: the keys an
+  #   adapter stores for one connection.
+  # - grants.schema.json: organisation_id, required in each entry.
+  # - description.schema.json: the role application_adapter.
   # - events.schema.json: a page of a run's events below the sequence of the query parameter
   #   events_before, with its refusal in runs-refusal.schema.json.
+  @integrations_ref "21da4e24bf0343d9c268f899e1f44206d69ac454"
   # At e1182f55 (#182), for the diagnostics contract only, descriptions alone:
   # - runs.schema.json: workflow is the workflow that the run runs now or ran last, and the
   #   query parameter workflow selects the runs that run or ran it, or will start with it.

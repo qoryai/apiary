@@ -2771,13 +2771,8 @@ defmodule Apiary.Secrets do
   # `organisation_id` keeps one key, `ON CONFLICT DO NOTHING` leaves the other's, and the
   # read after it takes whichever is there.
   defp data_key(%Secret{workspace_id: nil, organisation_id: organisation_id}) do
-    data_key =
-      organisation_data_key(organisation_id) || new_organisation_data_key(organisation_id)
-
-    case unwrap(data_key) do
-      {:ok, key} -> {:ok, [organisation_data_key_id: data_key.id], key}
-      {:error, _reason} -> {:error, :key_unavailable}
-    end
+    with {:ok, id, key} <- organisation_key(organisation_id),
+         do: {:ok, [organisation_data_key_id: id], key}
   end
 
   defp data_key(%Secret{workspace_id: workspace_id, organisation_id: organisation_id}) do
@@ -2801,6 +2796,21 @@ defmodule Apiary.Secrets do
       wrapped_key: Cipher.wrap(wrapping_key, Cipher.new_data_key(), aad),
       wrapping_key_id: key_id
     })
+  end
+
+  @doc false
+  # organisation_key/1 is the data key of the organisation `organisation_id`, made when it
+  # has none: `{:ok, id, key}`, its row's id and the key unwrapped, or
+  # `{:error, :key_unavailable}`, which the log says. A secret of the organisation is
+  # encrypted under it, and so are the keys that an adapter stores for a connection of the
+  # organisation (`Apiary.Adapters.ConnectionSecrets`), the only caller elsewhere.
+  @spec organisation_key(Ecto.UUID.t()) ::
+          {:ok, Ecto.UUID.t(), Cipher.key()} | {:error, :key_unavailable}
+  def organisation_key(organisation_id) do
+    data_key =
+      organisation_data_key(organisation_id) || new_organisation_data_key(organisation_id)
+
+    with {:ok, key} <- unwrap(data_key), do: {:ok, data_key.id, key}
   end
 
   defp organisation_data_key(organisation_id),

@@ -86,6 +86,7 @@ defmodule Apiary.Adapters do
     Connection,
     ConnectPass,
     Connections,
+    ConnectionSecrets,
     Feed,
     Installed,
     SetupPass,
@@ -335,6 +336,19 @@ defmodule Apiary.Adapters do
   def items?(%Node{kind: :adapter, items: items}), do: items
 
   @doc false
+  # collections?/1 says whether `adapter` reports collections: false for an adapter of an
+  # application, which is no source of work.
+  @spec collections?(Node.t()) :: boolean
+  def collections?(%Node{kind: :adapter, collections: collections}), do: collections
+
+  @doc false
+  # connection_keys?/1 says whether `adapter` stores keys for each connection, which a
+  # person enters on its page (`Apiary.Adapters.ConnectionSecrets`).
+  @spec connection_keys?(Node.t()) :: boolean
+  def connection_keys?(%Node{kind: :adapter, connection_secret_names: names}),
+    do: is_list(names)
+
+  @doc false
   # shared_item_noun/1 is the words a page about the items of many sources uses, of
   # `adapters`: those of the adapters with items (`items?/1`), when every one of them names
   # the same (`item_noun/1`); nil, the default, ticket, otherwise, and when none has items.
@@ -463,12 +477,15 @@ defmodule Apiary.Adapters do
 
   @doc false
   # shared_collection_noun/1 is the words a page about the collections of many sources
-  # uses, of `adapters`: those of every one of them, with items or not, since a source
-  # with no items still reports collections, when each names the same
-  # (`collection_noun/1`); nil, "collections", otherwise, and when there is none.
+  # uses, of `adapters`: those of every one that reports collections (`collections?/1`),
+  # with items or not, when each names the same (`collection_noun/1`); nil, "collections",
+  # otherwise, and when there is none.
   @spec shared_collection_noun([Node.t()]) :: %{one: String.t(), other: String.t()} | nil
   def shared_collection_noun(adapters) when is_list(adapters) do
-    case adapters |> Enum.map(&collection_noun/1) |> Enum.uniq() do
+    case adapters
+         |> Enum.filter(&collections?/1)
+         |> Enum.map(&collection_noun/1)
+         |> Enum.uniq() do
       [%{} = noun] -> noun
       _none_or_several -> nil
     end
@@ -828,6 +845,38 @@ defmodule Apiary.Adapters do
     end
   end
 
+  @doc false
+  # Ends the connection of the scope's organisation to `adapter` for a person
+  # (`adapter.uninstall`, owners and admins, asked of the organisation), and deletes the
+  # keys that the adapter stored for it, in one transaction with its entry, the
+  # organisation's, about the organisation, with the names of the keys. The adapter is not
+  # called: its next read no longer lists the connection. Only an adapter that stores keys
+  # for a connection is uninstalled here (`connection_keys?/1`).
+  # `{:ok, connection}`, ended; `{:error, :forbidden}`; `{:error, :not_found}` for any other
+  # adapter, and with no connection to end.
+  @spec uninstall(Scope.t(), Node.t()) ::
+          {:ok, Connection.t()} | {:error, Access.reason()}
+  def uninstall(%Scope{} = scope, %Node{id: id}) do
+    Repo.transact(fn ->
+      with :ok <- Access.authorize(scope, :"adapter.uninstall", scope.organisation),
+           %Node{} = current <-
+             live_query() |> where([n], n.id == ^id) |> lock("FOR SHARE") |> Repo.one() ||
+               {:error, :not_found},
+           true <- connection_keys?(current) || {:error, :not_found},
+           {:ok, connection, names} <- Connections.uninstall(scope, current),
+           {:ok, _entry} <-
+             Audit.record(Repo, scope, :"adapter.uninstall", scope.organisation, %{
+               details: ConnectionSecrets.details(current, connection, names)
+             }) do
+        {:ok, connection}
+      end
+    end)
+    |> tap(fn
+      {:ok, ended} -> :ok = Collections.broadcast_connection(ended)
+      _refused -> :ok
+    end)
+  end
+
   defp connectable(%Node{connect_url: nil}), do: {:error, :no_connect_url}
 
   defp connectable(%Node{} = adapter),
@@ -1173,11 +1222,10 @@ defmodule Apiary.Adapters do
   # transaction (`Apiary.Adapters.Collections.relink_adapter/2`), before the first
   # declaration's `sync` entry, so that the feed counter is taken after the collections,
   # last, as the lock order has it; after the commit those collections are broadcast.
-  # A start that changes the adapter's title, the source's line on access or its words for
-  # its items or its collections tells, after the commit, each organisation with a
-  # connection to the adapter that its connection changed, once (`connection_changed`), so
-  # an open page of the integration shows them; a start that changes none of them tells
-  # none. The start is stored by then: where the database fails to read those connections,
+  # A start that changes what the integration's page shows of it (`@shown`) tells, after
+  # the commit, each organisation with a connection to the adapter that its connection
+  # changed, once (`connection_changed`), so an open page of the integration shows it; a
+  # start that changes none of it tells none. The start is stored by then: where the database fails to read those connections,
   # the failure is logged, no organisation is told, and the start answers as stored.
   # `opts[:connections]` replaces that read, a function of the adapter, for a test that
   # makes it fail. A start that changes the adapter's `setup_url` or `connect_url` tells,
@@ -1234,14 +1282,18 @@ defmodule Apiary.Adapters do
   end
 
   # What an integration's page shows of a start: the adapter's title, the source's line on
-  # access and its words for its items and its collections.
+  # access and its words for its items and its collections, whether it reports collections,
+  # whether it stores keys for a connection, and its sentence on where to end them.
   @shown [
     :title,
     :source_access,
     :item_noun_one,
     :item_noun_other,
     :collection_noun_one,
-    :collection_noun_other
+    :collection_noun_other,
+    :collections,
+    :connection_secret_names,
+    :disconnect
   ]
 
   defp shown_changed?(current, declared),

@@ -624,6 +624,14 @@ defmodule Apiary.Access do
       roles: @admins,
       asked_of: :organisation
     ),
+    # The end of that connection by a person, with the keys that the adapter stored for it.
+    Action.new(
+      :"adapter.uninstall",
+      "uninstall an integration whose keys the organisation entered",
+      feature: :factory,
+      roles: @admins,
+      asked_of: :organisation
+    ),
     # What an adapter reports, each assigned to a workspace of the organisation.
     Action.new(:"collection.assign", "assign what an adapter reports to a workspace",
       feature: :factory,
@@ -810,6 +818,27 @@ defmodule Apiary.Access do
     Action.new(:"adapter.app_values_seal", "read the secrets the adapter keeps in Qory",
       feature: :factory,
       roles: [:adapter_key],
+      asked_of: :organisation
+    ),
+    # The keys an adapter stores for one connection (`Apiary.Adapters.ConnectionSecrets`):
+    # its upload, in the trail of the connection's organisation; its read, sealed to the key
+    # that asks, in the trail of the instance's organisation; and their deletion when the
+    # connection ends, or an hour after with no account, by the instance.
+    Action.new(:"adapter.connection_secrets_set", "store the keys of a connection of the adapter",
+      feature: :factory,
+      roles: [:adapter_key],
+      asked_of: :organisation
+    ),
+    Action.new(:"adapter.connection_secrets_seal", "read the keys of a connection of the adapter",
+      feature: :factory,
+      roles: [:adapter_key],
+      asked_of: :organisation
+    ),
+    Action.new(
+      :"adapter.connection_secrets_delete",
+      "delete the keys an adapter stored for a connection: the instance, by itself, when the connection ends or has no account (Apiary.Adapters.ConnectionSecrets)",
+      feature: :factory,
+      roles: [:instance],
       asked_of: :organisation
     ),
     Action.new(:"adapter.disconnect", "end a connection of the adapter",

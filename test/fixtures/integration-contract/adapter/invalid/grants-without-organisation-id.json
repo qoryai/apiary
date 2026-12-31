@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "revision": 1,
+  "grants": [
+    {
+      "connection_id": "ac_f1xt0re000000000",
+      "grant_ref": "G_1",
+      "organisation_id": "0198f3a2-5c1e-7b40-9d2a-3f6b8c0e1a01"
+    },
+    {
+      "connection_id": "ac_f1xt0re000000001",
+      "grant_ref": "G_2"
+    }
+  ]
+}

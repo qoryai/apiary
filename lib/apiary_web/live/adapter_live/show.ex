@@ -25,8 +25,21 @@ defmodule ApiaryWeb.AdapterLive.Show do
   #     one, and has no Install, reads not installed;
   #   * installed: who installed it and when, then its collections, the section's heading
   #     in the adapter's words. Until the adapter's first listing names the connection, a
-  #     line says the page waits for the integration to send them; a minute after the page
-  #     opened so, it says to install again if nothing appears, beside Install.
+  #     line says the page waits for the integration to send them; a minute after the
+  #     return, it says to install again if nothing appears, beside Install.
+  #
+  # An adapter that has no collections (`Apiary.Adapters.collections?/1`), such as one of a
+  # connected application, has none of what follows about them. Once installed, the page
+  # says "Connecting…" until the adapter reports the account the organisation connected
+  # (`Apiary.Adapters.Grants`), and to install again as above. Then it shows the account.
+  # For an adapter that keeps the keys the organisation entered
+  # (`Apiary.Adapters.connection_keys?/1`), whoever may connect one has Change keys beside
+  # the account, which is Install once more, and whoever may uninstall one
+  # (`adapter.uninstall`, owners and admins) has a danger zone with Uninstall…, also while
+  # the page says "Connecting…", confirmed in place at `/uninstall`, with the adapter's
+  # sentence on what is left to do at its system (`disconnect` in its description), shown
+  # as sent and isolated. Yes, uninstall ends the connection and deletes the keys
+  # (`Apiary.Adapters.uninstall/2`).
   #
   # Once a listing names the connection, its collections are a table, a page of them at a
   # time (`Apiary.Adapters.Collections.list_collections/3`), by title while a listing is
@@ -105,7 +118,7 @@ defmodule ApiaryWeb.AdapterLive.Show do
   on_mount {ApiaryWeb.Access, :"adapter.read"}
 
   alias Apiary.{Access, Adapters}
-  alias Apiary.Adapters.{Collections, Connection, Connections}
+  alias Apiary.Adapters.{Collections, Connection, Connections, Grants}
   alias Apiary.Lingo.Domain
   alias Apiary.Organisations
 
@@ -117,7 +130,8 @@ defmodule ApiaryWeb.AdapterLive.Show do
     SourceComponents
   }
 
-  # How long the page waits for the first listing before it says to install again.
+  # How long after the return the page waits for the first listing, or the account, before
+  # it says to install again.
   @late_after :timer.minutes(1)
 
   @impl true
@@ -135,6 +149,7 @@ defmodule ApiaryWeb.AdapterLive.Show do
        paths: IntegrationComponents.paths(scope, adapter),
        adapter: adapter,
        connects: Access.can?(scope, :"adapter.connect", scope.organisation),
+       may_uninstall: Access.can?(scope, :"adapter.uninstall", scope.organisation),
        may_assign: Access.can?(scope, :"collection.assign", scope.organisation),
        may_set_backlog: Access.can?(scope, :"collection.set_backlog", scope.organisation),
        selected: %{},
@@ -183,7 +198,8 @@ defmodule ApiaryWeb.AdapterLive.Show do
   defp page_param(_value), do: 1
 
   # The connection as it stands, with its adapter, whose line on its access the first foot
-  # note shows; the state it puts the page in, who started it, and whether any of its live
+  # note shows; the account connected, for an adapter without collections; the state it puts
+  # the page in, who started it, and whether any of its live
   # collections has a target, for the foot note.
   defp load(socket) do
     %{current_scope: scope, adapter: adapter} = socket.assigns
@@ -195,30 +211,52 @@ defmodule ApiaryWeb.AdapterLive.Show do
       end
 
     ended = if is_nil(connection), do: Connections.latest_ended(scope, adapter)
-    state = if reported_gone?(ended), do: :ended, else: state(connection)
+    grant = connected_account(connection)
+
+    state =
+      cond do
+        reported_gone?(ended) -> :ended
+        grant -> :connected
+        state(connection) == :waiting and not Adapters.collections?(adapter) -> :connecting
+        true -> state(connection)
+      end
 
     person =
       connection &&
         People.account(People.accounts([connection.created_by_id]), connection.created_by_id)
 
     socket
-    |> assign(connection: connection, ended: ended, state: state, person: person)
+    |> assign(connection: connection, ended: ended, state: state, person: person, grant: grant)
     |> assign(:targets, connection != nil and Collections.targets?(connection))
     |> assign(:ready, IntegrationComponents.ready?(adapter))
     |> wait()
   end
 
-  # Starts the minute the page waits for the first listing, once, as the page opens in
-  # that state or comes to it; `timer` keeps the minute's timer.
-  defp wait(%{assigns: %{state: :waiting, timer: nil}} = socket) do
-    if connected?(socket) do
-      assign(socket, :timer, Process.send_after(self(), :late, @late_after))
-    else
-      socket
+  # The grant of a connected connection to an adapter without collections: the account the
+  # organisation connected; nil while the adapter has not reported it, and for any other.
+  defp connected_account(%Connection{state: :connected, adapter: adapter} = connection),
+    do: if(!Adapters.collections?(adapter), do: Grants.live_for_connection(connection))
+
+  defp connected_account(_connection), do: nil
+
+  # While the page waits for the first listing, or for the account: late at once when the
+  # person came back from the adapter over a minute ago; else a minute's timer, which
+  # `timer` keeps until it fires.
+  defp wait(%{assigns: %{state: state}} = socket) when state in [:waiting, :connecting] do
+    cond do
+      over_a_minute?(socket.assigns.connection) -> assign(socket, :late, true)
+      socket.assigns.timer != nil or not connected?(socket) -> socket
+      true -> assign(socket, :timer, Process.send_after(self(), :late, @late_after))
     end
   end
 
-  defp wait(socket), do: socket
+  defp wait(socket), do: assign(socket, :late, false)
+
+  # The latest return, or, while another pass is out, the one that connected it.
+  defp over_a_minute?(%Connection{} = connection) do
+    since = connection.pass_nonce_used_at || connection.connected_at
+    DateTime.diff(DateTime.utc_now(), since, :millisecond) >= @late_after
+  end
 
   # The organisation's latest connection to the adapter, once connected, ended because
   # the adapter said the installation was gone.
@@ -252,14 +290,40 @@ defmodule ApiaryWeb.AdapterLive.Show do
 
   defp today?(at), do: DateTime.to_date(Format.local(at)) == Format.today()
 
-  # Install, pressed while the page offers it: the form then posts to Install's path.
+  # Whether the page offers Change keys: with an account, for an adapter that keeps the
+  # keys the organisation entered.
+  defp changes_keys?(%{state: state, connects: connects, adapter: adapter}),
+    do: state == :connected and connects and Adapters.connection_keys?(adapter)
+
+  # Install, or Change keys, pressed while the page offers it: the form then posts to
+  # Install's path.
   @impl true
   def handle_event("install", _params, socket) do
     %{connects: connects, ready: ready, state: state, late: late} = socket.assigns
 
-    if connects and ready and (state in [:not_installed, :pending, :expired, :ended] or late),
+    offered =
+      state in [:not_installed, :pending, :expired, :ended] or late or
+        changes_keys?(socket.assigns)
+
+    if connects and ready and offered,
       do: {:noreply, assign(socket, :sending, true)},
       else: {:noreply, socket}
+  end
+
+  # Yes, uninstall: the page then says how the connection stands, whether this press ended
+  # it or it had ended meanwhile. A refusal leaves a person who may no longer uninstall
+  # without the button.
+  def handle_event("uninstall", _params, %{assigns: %{state: state}} = socket)
+      when state in [:connecting, :connected] do
+    %{current_scope: scope, adapter: adapter, paths: paths} = socket.assigns
+
+    socket =
+      case Adapters.uninstall(scope, adapter) do
+        {:error, :forbidden} -> assign(socket, :may_uninstall, false)
+        _uninstalled_or_gone -> socket
+      end
+
+    {:noreply, socket |> reload() |> leave_uninstall(paths.show)}
   end
 
   def handle_event("search", %{"q" => q}, socket) do
@@ -455,6 +519,10 @@ defmodule ApiaryWeb.AdapterLive.Show do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
+  # Back to the page's address, unless the page leaves for the list already.
+  defp leave_uninstall(%{redirected: nil} = socket, path), do: push_patch(socket, to: path)
+  defp leave_uninstall(socket, _path), do: socket
+
   # The focus, once, on the row's name, or on the section's heading where the row has left
   # the page (`FocusOn`). The row's name is drawn only while `:listed`; in any other state
   # this pushes no focus, and the app moves the lost focus to the page title.
@@ -495,7 +563,7 @@ defmodule ApiaryWeb.AdapterLive.Show do
 
   @impl true
   def handle_info(:late, socket) do
-    {:noreply, assign(socket, :late, socket.assigns.state == :waiting)}
+    {:noreply, assign(socket, timer: nil, late: socket.assigns.state in [:waiting, :connecting])}
   end
 
   def handle_info({:connection_changed, %{adapter_id: id}}, socket)
@@ -704,13 +772,82 @@ defmodule ApiaryWeb.AdapterLive.Show do
           id="integration-install"
           adapter={@adapter}
           organisation={@current_scope.organisation}
-          collections={collection_word(@adapter, :other)}
+          collections={if Adapters.collections?(@adapter), do: collection_word(@adapter, :other)}
           named={false}
           action={@paths.install}
           ready={@ready}
           instance_admin={Apiary.Access.instance_admin?(@current_scope)}
           sending={@sending}
         />
+
+        <div :if={@state in [:connecting, :connected]} class="grid gap-8">
+          <div :if={@state == :connecting} class="grid gap-3">
+            <p id="integration-connecting" role="status" class="text-[13.5px]/5">
+              <span class="q-sdot q-sdot-running">
+                <i aria-hidden="true"></i><span>{gettext("Connecting…")}</span>
+              </span>
+            </p>
+            <.install_again
+              :if={@late && @connects}
+              id="integration-late"
+              form="integration-again"
+              adapter={@adapter}
+              action={@paths.install}
+              ready={@ready}
+              instance_admin={Apiary.Access.instance_admin?(@current_scope)}
+              sending={@sending}
+            />
+          </div>
+
+          <SettingsComponents.part
+            :if={@state == :connected}
+            id="integration-account"
+            title={gettext("Account")}
+          >
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13.5px]/5">
+              <span id="integration-account-name" class="min-w-0 font-medium">
+                <.external_text text={@grant.account_title} />
+              </span>
+              <IntegrationComponents.install_form
+                :if={changes_keys?(assigns)}
+                id="integration-keys"
+                adapter={@adapter}
+                action={@paths.install}
+                ready={@ready}
+                instance_admin={Apiary.Access.instance_admin?(@current_scope)}
+                sending={@sending}
+                variant="default"
+                size="xs"
+                label={gettext("Change keys")}
+              />
+            </div>
+          </SettingsComponents.part>
+          <SettingsComponents.danger_zone
+            :if={@may_uninstall && Adapters.connection_keys?(@adapter)}
+            id="integration-danger"
+          >
+            <SettingsComponents.danger_action
+              id="integration-uninstall"
+              title={gettext("Uninstall this integration")}
+              button={gettext("Uninstall…")}
+              open={@live_action == :uninstall}
+              open_path={@paths.uninstall}
+              close_path={@paths.show}
+              question={gettext("Uninstall %{integration}?", integration: Adapters.title(@adapter))}
+              submit="uninstall"
+              confirm_label={gettext("Yes, uninstall")}
+              busy_label={gettext("Uninstalling")}
+            >
+              {gettext("Its keys are deleted from Qory Apiary.")}
+              <:lost
+                :if={Apiary.ExternalText.present(@adapter.disconnect)}
+                id="integration-uninstall-after"
+              >
+                <.external_text text={@adapter.disconnect} />
+              </:lost>
+            </SettingsComponents.danger_action>
+          </SettingsComponents.danger_zone>
+        </div>
 
         <section
           :if={@state in [:waiting, :listed]}
@@ -746,23 +883,17 @@ defmodule ApiaryWeb.AdapterLive.Show do
               )}</span>
             </span>
           </p>
-          <div
+          <.install_again
             :if={@state == :waiting && @late && @connects}
             id="collections-late"
-            class="mb-3 flex flex-wrap items-center gap-2.5 text-[13.5px] text-muted"
-          >
-            <span>{gettext("If nothing appears, install again.")}</span>
-            <IntegrationComponents.install_form
-              id="collections-install"
-              adapter={@adapter}
-              action={@paths.install}
-              ready={@ready}
-              instance_admin={Apiary.Access.instance_admin?(@current_scope)}
-              sending={@sending}
-              variant="default"
-              size="xs"
-            />
-          </div>
+            class="mb-3"
+            form="collections-install"
+            adapter={@adapter}
+            action={@paths.install}
+            ready={@ready}
+            instance_admin={Apiary.Access.instance_admin?(@current_scope)}
+            sending={@sending}
+          />
           <p
             :if={@state == :listed && !@complete}
             id="collections-filling"
@@ -1032,6 +1163,37 @@ defmodule ApiaryWeb.AdapterLive.Show do
     """
   end
 
+  attr :id, :string, required: true
+  attr :form, :string, required: true, doc: "the form's id"
+  attr :adapter, Apiary.Nodes.Node, required: true
+  attr :action, :string, required: true
+  attr :ready, :boolean, required: true
+  attr :instance_admin, :boolean, required: true
+  attr :sending, :boolean, required: true
+  attr :class, :any, default: nil
+
+  # The line to install again, a minute after the return, while the page waits.
+  defp install_again(assigns) do
+    ~H"""
+    <div
+      id={@id}
+      class={["flex flex-wrap items-center gap-2.5 text-[13.5px] text-muted", @class]}
+    >
+      <span>{gettext("If nothing appears, install again.")}</span>
+      <IntegrationComponents.install_form
+        id={@form}
+        adapter={@adapter}
+        action={@action}
+        ready={@ready}
+        instance_admin={@instance_admin}
+        sending={@sending}
+        variant="default"
+        size="xs"
+      />
+    </div>
+    """
+  end
+
   # Whether the block of foot notes under the table shows: while any of its notes does.
   defp foot_notes?(assigns),
     do: access_line(assigns) != nil or ended_line?(assigns) or assigns.targets
@@ -1057,7 +1219,8 @@ defmodule ApiaryWeb.AdapterLive.Show do
     do: state == :listed and Adapters.items?(adapter)
 
   # The line under the name: where the connection stands.
-  defp status(%{state: state} = assigns) when state in [:waiting, :listed] do
+  defp status(%{state: state} = assigns)
+       when state in [:waiting, :listed, :connecting, :connected] do
     at = assigns.connection.connected_at
 
     if today?(at),

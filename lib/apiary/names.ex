@@ -61,6 +61,14 @@ defmodule Apiary.Names do
     do: not String.valid?(text) or Regex.match?(pattern(opts), text)
 
   @doc """
+  drop_refused/1 is `text` without the bytes that are not UTF-8 text and without the
+  characters that `validate_characters/3` refuses in a text of one line.
+  """
+  @spec drop_refused(String.t()) :: String.t()
+  def drop_refused(text) when is_binary(text),
+    do: text |> String.replace_invalid("") |> String.replace(@refused, "")
+
+  @doc """
   blank?/1 is true when `text` is empty or has only white space, U+200C and U+200D. The
   join controls have no glyph, so a text of only them is blank.
   """

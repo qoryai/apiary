@@ -97,6 +97,7 @@ defmodule ApiaryWeb.FactoryShellTest do
   # `ApiaryWeb.Contract.SourceCollectionsControllerTest`,
   # `ApiaryWeb.Contract.SourceItemsTest`, `ApiaryWeb.Contract.SourceItemCommentsTest`,
   # `ApiaryWeb.Contract.AppValuesControllerTest`,
+  # `ApiaryWeb.Contract.ConnectionSecretsControllerTest`,
   # `ApiaryWeb.Contract.GrantsControllerTest`,
   # `ApiaryWeb.Contract.GrantEndControllerTest` and their fixtures' tests, and
   # `ApiaryWeb.Contract.PoolRequestTest`, answer for them. A
@@ -115,6 +116,7 @@ defmodule ApiaryWeb.FactoryShellTest do
     ApiaryWeb.Contract.SourceItemsController,
     ApiaryWeb.Contract.SourceItemCommentsController,
     ApiaryWeb.Contract.AppValuesController,
+    ApiaryWeb.Contract.ConnectionSecretsController,
     ApiaryWeb.Contract.GrantsController,
     ApiaryWeb.Contract.GrantEndController,
     ApiaryWeb.Contract.PoolClaimController,
@@ -200,6 +202,8 @@ defmodule ApiaryWeb.FactoryShellTest do
                  {:get, "#{org}/settings/integrations"},
                  {:get, "#{org}/settings/integrations/new"},
                  {:get, integration},
+                 # Its page, asking whether to uninstall it.
+                 {:get, integration <> "/uninstall"},
                  # Install, which connects the organisation to it.
                  {:post, integration <> "/install"},
                  # The instance admins': the list, Add for one entry of the catalogue, and
@@ -475,6 +479,10 @@ defmodule ApiaryWeb.FactoryShellTest do
       assert {"adapter.setup", "Adapter set-up started"} in options
       assert {"adapter.app_values_set", "Adapter secrets stored"} in options
       assert {"adapter.app_values_seal", "Adapter secrets sent"} in options
+      assert {"adapter.connection_secrets_set", "Integration keys stored"} in options
+      assert {"adapter.connection_secrets_seal", "Integration keys read"} in options
+      assert {"adapter.connection_secrets_delete", "Integration keys deleted"} in options
+      assert {"adapter.uninstall", "Integration uninstalled"} in options
       assert {"adapter.end_grant", "Ended a grant"} in options
       assert {"run_credential.issue", "Run access sent or refused"} in options
       assert {"model_choice.write", "Model choice changed"} in options
@@ -503,6 +511,10 @@ defmodule ApiaryWeb.FactoryShellTest do
             :"adapter.setup",
             :"adapter.app_values_set",
             :"adapter.app_values_seal",
+            :"adapter.connection_secrets_set",
+            :"adapter.connection_secrets_seal",
+            :"adapter.connection_secrets_delete",
+            :"adapter.uninstall",
             :"adapter.end_grant",
             :"run_credential.issue",
             :"model_choice.write",

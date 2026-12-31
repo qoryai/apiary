@@ -29,7 +29,8 @@ defmodule Apiary.Integrations.DescriptionTest do
 
       assert names ==
                ~w(acme-chat.json acme-cloud.json acme-models.json acme-subscription.json
-                  acme-tracker.json example-gateway.json example-links.json example-projects.json
+                  acme-tracker.json example-application-adapter.json
+                  example-gateway.json example-links.json example-projects.json
                   example-source-apply-basic.json
                   example-source-apply-bearer.json example-source-apply-header.json
                   example-source-apply-methods.json
@@ -45,7 +46,7 @@ defmodule Apiary.Integrations.DescriptionTest do
 
     test "every refused fixture is refused, those a reader refuses included" do
       names = fixture_names("invalid/*.json") ++ fixture_names("refused-by-reader/*.json")
-      assert length(names) == 223
+      assert length(names) == 228
 
       for name <- names do
         assert {:error, {:description_invalid, _}} = parse_fixture(name), name
@@ -56,7 +57,7 @@ defmodule Apiary.Integrations.DescriptionTest do
     # a closed copy of the schema, which the tests of qoryai/integrations use, refuses these.
     test "a fixture that only a closed copy of the schema refuses is read" do
       names = fixture_names("closed/*.json")
-      assert length(names) == 18
+      assert length(names) == 19
 
       for name <- names, do: assert({:ok, %Description{}} = parse_fixture(name), name)
     end
@@ -707,6 +708,10 @@ defmodule Apiary.Integrations.DescriptionTest do
 
     # The pointers the schema's `must_understand` allows and Qory Apiary does not read.
     @not_read ~w(
+      /roles/application_adapter/connect /roles/application_adapter/description
+      /roles/application_adapter/program /roles/application_adapter/setup
+      /roles/application_adapter/setup/command /roles/application_adapter/setup/help
+      /roles/application_adapter/start
       /roles/model_provider/key_lifetime_days /roles/model_provider/apis/#/oauth_refresh/scope
       /roles/source/connect /roles/source/credential_scope /roles/source/description
       /roles/source/disconnect

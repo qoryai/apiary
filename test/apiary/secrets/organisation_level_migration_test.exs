@@ -26,12 +26,17 @@ defmodule Apiary.Secrets.OrganisationLevelMigrationTest do
   @provider {20_261_019_070_000, Apiary.Repo.Migrations.KeepAProviderAsAnIntegrationConnection,
              "keep_a_provider_as_an_integration_connection"}
 
+  # The later migration of the keys of an adapter's connection, whose table has a key to the
+  # organisations' data keys: down first, and up last.
+  @connection_keys {20_270_101_090_400, Apiary.Repo.Migrations.KeepTheKeysOfAConnection,
+                    "keep_the_keys_of_a_connection"}
+
   @options [log: false, migration_lock: false]
 
   @tables ~w(secret_values secrets workspace_data_keys organisation_data_keys)
 
   setup_all do
-    for {version, migration, name} <- [@level, @validate, @provider],
+    for {version, migration, name} <- [@level, @validate, @provider, @connection_keys],
         not Code.ensure_loaded?(migration) do
       Application.app_dir(:apiary, "priv/repo/migrations")
       |> Path.join("#{version}_#{name}.exs")
@@ -48,6 +53,7 @@ defmodule Apiary.Secrets.OrganisationLevelMigrationTest do
     do: assert(:ok = Ecto.Migrator.up(Repo, version, migration, @options))
 
   defp down_all! do
+    down!(@connection_keys)
     down!(@provider)
     down!(@validate)
     down!(@level)
@@ -57,6 +63,7 @@ defmodule Apiary.Secrets.OrganisationLevelMigrationTest do
     up!(@level)
     up!(@validate)
     up!(@provider)
+    up!(@connection_keys)
   end
 
   # What the tables are: their columns, indexes, constraints and triggers, by name.

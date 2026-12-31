@@ -26,8 +26,16 @@ defmodule Apiary.Secrets.AdapterSealing do
       and lp(access key id);
     * `aad`, both ways: lp(adapter id) and lp(access key id).
 
-  lp is a u16 big-endian length, then the bytes. The two domains differ from each other and
-  from the gateway's (`qory secrets v1`), so no envelope of one kind opens as another.
+  **The keys of one connection**, `POST` and `GET /v1/connections/{connection_id}/secrets`
+  (`connection-secrets.schema.json`, `connection-secrets-answer.schema.json`), are sealed
+  the same way, with two domains of their own, `qory connection secrets upload v1` and
+  `qory connection secrets v1`, and with lp(connection id) after the two in `aad`, the id
+  as the request's path has it. `open_connection_upload/5` opens the upload, and
+  `delivery/3` seals the answer for a recipient with a `connection_id`.
+
+  lp is a u16 big-endian length, then the bytes. The four domains differ from each other and
+  from the gateway's (`qory secrets v1`), so no envelope of one kind opens as another, and
+  none of one connection opens as another's.
 
   **The plaintext**: compact JSON, `{"version":1,"secrets":[{"name":…,"value":…}]}`, at most
   16 secrets, each name once, of lower-case letters, digits, dots, underscores and hyphens,
@@ -51,17 +59,26 @@ defmodule Apiary.Secrets.AdapterSealing do
   @suite "x25519-sha256-aes256gcm"
   @upload_domain "qory adapter secrets upload v1"
   @delivery_domain "qory adapter secrets v1"
+  @connection_upload_domain "qory connection secrets upload v1"
+  @connection_delivery_domain "qory connection secrets v1"
   @entry_keys ~w(name value)
   # The members of a plaintext that `plaintext/1` reads: every member its schema defines.
   @plaintext_reads [["secrets"], ["secrets", :index]] ++
                      Enum.map(@entry_keys, &["secrets", :index, &1]) ++ [["version"]]
 
-  @typedoc "Whom a delivery is sealed for: the adapter's public id, and the access key the request verified under, its id and its Ed25519 public key."
-  @type recipient :: %{
-          required(:adapter_id) => String.t(),
-          required(:access_key_id) => String.t(),
-          required(:public_key) => <<_::256>>
-        }
+  @typedoc """
+  Whom a delivery is sealed for: the adapter's public id, and the access key the request
+  verified under, its id and its Ed25519 public key; for the keys of one connection, that
+  connection's public id too.
+  """
+  @type recipient ::
+          %{adapter_id: String.t(), access_key_id: String.t(), public_key: <<_::256>>}
+          | %{
+              adapter_id: String.t(),
+              access_key_id: String.t(),
+              public_key: <<_::256>>,
+              connection_id: String.t()
+            }
 
   @doc "suite/0 is the suite of every envelope."
   @spec suite() :: String.t()
@@ -81,6 +98,21 @@ defmodule Apiary.Secrets.AdapterSealing do
   def aad(adapter_id, access_key_id) when is_binary(adapter_id) and is_binary(access_key_id),
     do: lp(adapter_id) <> lp(access_key_id)
 
+  @doc "connection_upload_info/1 is `upload_info/1` for the keys of one connection."
+  @spec connection_upload_info(String.t()) :: binary
+  def connection_upload_info(server_key) when is_binary(server_key),
+    do: info(@connection_upload_domain, server_key)
+
+  @doc "connection_delivery_info/1 is `delivery_info/1` for the keys of one connection."
+  @spec connection_delivery_info(String.t()) :: binary
+  def connection_delivery_info(access_key_id) when is_binary(access_key_id),
+    do: info(@connection_delivery_domain, access_key_id)
+
+  @doc "aad/3 is `aad/2` for the keys of the connection `connection_id`."
+  @spec aad(String.t(), String.t(), String.t()) :: binary
+  def aad(adapter_id, access_key_id, connection_id) when is_binary(connection_id),
+    do: aad(adapter_id, access_key_id) <> lp(connection_id)
+
   defp info(domain, id), do: domain <> <<0>> <> Hpke.suite_ids() <> lp(id)
 
   @doc """
@@ -98,13 +130,37 @@ defmodule Apiary.Secrets.AdapterSealing do
   """
   @spec open_upload(term, String.t(), String.t(), SigningKey.t() | nil) ::
           {:ok, [InstanceSecretValue.t()]} | {:error, :sealed | :server_key | :open | :plaintext}
-  def open_upload(sealed, adapter_id, access_key_id, signing_key \\ nil)
-      when is_binary(adapter_id) and is_binary(access_key_id) do
+  def open_upload(sealed, adapter_id, access_key_id, signing_key \\ nil),
+    do: open(sealed, &upload_info/1, aad(adapter_id, access_key_id), signing_key)
+
+  @doc """
+  open_connection_upload/5 opens `sealed`, the upload of the keys of the connection
+  `connection_id`, as `open_upload/4` opens an upload of the adapter's secrets, with the
+  same answers.
+  """
+  @spec open_connection_upload(term, String.t(), String.t(), String.t(), SigningKey.t() | nil) ::
+          {:ok, [InstanceSecretValue.t()]} | {:error, :sealed | :server_key | :open | :plaintext}
+  def open_connection_upload(
+        sealed,
+        adapter_id,
+        access_key_id,
+        connection_id,
+        signing_key \\ nil
+      ),
+      do:
+        open(
+          sealed,
+          &connection_upload_info/1,
+          aad(adapter_id, access_key_id, connection_id),
+          signing_key
+        )
+
+  defp open(sealed, info, aad, signing_key) do
     signing_key = signing_key || SigningKey.current()
 
     with {:ok, server_key, enc, ct} <- sealed(sealed),
          :ok <- held(server_key, signing_key),
-         {:ok, pt} <- open(signing_key, enc, ct, server_key, adapter_id, access_key_id) do
+         {:ok, pt} <- hpke_open(signing_key, enc, info.(server_key), aad, ct) do
       plaintext(pt)
     end
   end
@@ -129,14 +185,8 @@ defmodule Apiary.Secrets.AdapterSealing do
       else: {:error, :server_key}
   end
 
-  defp open(signing_key, enc, ct, server_key, adapter_id, access_key_id) do
-    case Hpke.open(
-           SigningKey.x25519_private_key(signing_key),
-           enc,
-           upload_info(server_key),
-           aad(adapter_id, access_key_id),
-           ct
-         ) do
+  defp hpke_open(signing_key, enc, info, aad, ct) do
+    case Hpke.open(SigningKey.x25519_private_key(signing_key), enc, info, aad, ct) do
       {:ok, pt} -> {:ok, pt}
       :error -> {:error, :open}
     end
@@ -198,8 +248,9 @@ defmodule Apiary.Secrets.AdapterSealing do
   end
 
   @doc """
-  delivery/3 is the body of the answer to `GET /v1/adapter/secrets`: `values`, sorted by
-  name, sealed to `recipient`'s access key with a fresh ephemeral key, for the contract
+  delivery/3 is the body of the answer to `GET /v1/adapter/secrets`, or, for a recipient
+  with a `connection_id`, to `GET /v1/connections/{connection_id}/secrets`: `values`, sorted
+  by name, sealed to `recipient`'s access key with a fresh ephemeral key, for the contract
   revision `revision`, as compact JSON: `{"version":1,"revision":…,"sealed":{"suite":…,
   "access_key_id":…,"enc":…,"ct":…}}`. `{:ok, bytes}`, or `{:error, :key}` for an access key
   that is not a point of the curve or a seal that fails in `:crypto`, or
@@ -218,23 +269,27 @@ defmodule Apiary.Secrets.AdapterSealing do
           {:ok, binary} | {:error, :key | :plaintext}
   def delivery(
         values,
-        %{adapter_id: adapter_id, access_key_id: access_key_id, public_key: public_key},
+        %{adapter_id: adapter_id, access_key_id: access_key_id, public_key: public_key} =
+          recipient,
         revision,
         ephemeral
       )
       when is_binary(adapter_id) and is_binary(access_key_id) and is_integer(revision) and
              revision > 0 do
+    {info, aad} =
+      case recipient do
+        %{connection_id: connection_id} ->
+          {connection_delivery_info(access_key_id), aad(adapter_id, access_key_id, connection_id)}
+
+        _adapter ->
+          {delivery_info(access_key_id), aad(adapter_id, access_key_id)}
+      end
+
     with true <- Instance.valid_values?(values) || {:error, :plaintext},
          {:ok, pk_r} <- recipient_key(public_key),
          pt = encode_plaintext(values),
          {:ok, enc, ct} <-
-           Hpke.seal(
-             ephemeral,
-             pk_r,
-             delivery_info(access_key_id),
-             aad(adapter_id, access_key_id),
-             pt
-           ) do
+           Hpke.seal(ephemeral, pk_r, info, aad, pt) do
       {:ok,
        Jason.encode!(
          Jason.OrderedObject.new([

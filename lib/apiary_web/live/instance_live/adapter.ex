@@ -343,7 +343,10 @@ defmodule ApiaryWeb.InstanceLive.Adapter do
               "Its keys are revoked, so the adapter can no longer reach Qory Apiary. A command still waiting is cancelled."
             )}
           </li>
-          <li>
+          <li :if={Adapters.connection_keys?(@adapter)} id="adapter-remove-keys">
+            {gettext("The keys organisations entered for it are deleted.")}
+          </li>
+          <li :if={Adapters.collections?(@adapter)} id="adapter-remove-work">
             {gettext(
               "Its open work items, in every organisation, are closed as a member would close them. If it is added again, taking in one of its %{items} makes a new work item.",
               items: SourceComponents.items(Adapters.item_noun(@adapter))

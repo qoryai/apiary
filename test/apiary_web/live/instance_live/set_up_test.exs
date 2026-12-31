@@ -173,6 +173,18 @@ defmodule ApiaryWeb.InstanceLive.SetUpTest do
     refute has_element?(lv, "#set-up-steps-sources")
   end
 
+  test "an adapter without collections says that organisations can install it", %{conn: conn} do
+    %{adapter: adapter} = settable_adapter_fixture(%{name: named("webshop")})
+    adapter |> describe_source("example-application-adapter.json") |> describe_title("Webshop")
+
+    {:ok, lv, _html} = live(conn, ~p"/instance/set-up")
+
+    assert words(lv, "#set-up-what") ==
+             "Organisations on this instance can install Webshop once its " <>
+               "adapter is set up. Set up opens the Webshop adapter's set-up page " <>
+               "in a new tab, and this step shows the new state without a reload."
+  end
+
   test "an adapter not set up says so, with Set up in a new tab and Skip", %{conn: conn} do
     %{adapter: adapter} = settable_adapter_fixture(%{name: named("tracker")})
 

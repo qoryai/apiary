@@ -242,7 +242,9 @@ defmodule Apiary.Adapters.GrantEndTest do
              }
 
       # Qory Apiary's copy no longer has the grant; a listing under it is refused.
-      assert Grants.list_for_adapter(ctx.key_scope) == {:ok, [{theirs.public_id, g2}]}
+      assert Grants.list_for_adapter(ctx.key_scope) ==
+               {:ok, [{theirs.public_id, g2, theirs.organisation_id}]}
+
       assert post(ctx, [{"TRK", "G_1"}], id: "again") == {:error, :invalid}
     end
 

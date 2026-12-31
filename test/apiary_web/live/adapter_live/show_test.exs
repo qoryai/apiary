@@ -11,11 +11,13 @@ defmodule ApiaryWeb.AdapterLive.ShowTest do
   # cleaned; the line for those the integration no longer reaches; a page past the
   # last, and the address that names the page shown. With several workspaces: the
   # unassigned ones first, the warning, the views, the workspace filter, the selection and
-  # its menu, which assigns them, then shows the first page.
+  # its menu, which assigns them, then shows the first page. For an adapter whose keys the
+  # organisation enters: connecting, the account, Change keys and Uninstall.
   use ApiaryWeb.ConnCase, async: true
 
   import Ecto.Query
   import Phoenix.LiveViewTest
+  import Apiary.ConnectionSecretsFixtures
   import Apiary.NodesFixtures
   import Apiary.OrganisationsFixtures
 
@@ -1997,6 +1999,214 @@ defmodule ApiaryWeb.AdapterLive.ShowTest do
     :ok = Edition.put_test_stub(EditionStubs.HidesNamed)
     :ok = EditionStubs.HidesNamed.put([:factory])
     assert_raise ApiaryWeb.Features.NotFound, fn -> live(conn, page(scope, adapter)) end
+  end
+
+  describe "an adapter whose keys the organisation enters" do
+    setup %{scope: scope} do
+      made = keys_adapter_fixture()
+      %{webshop: made, connection: fn state -> connected(scope, made, state) end}
+    end
+
+    defp connected(scope, made, state) do
+      {connection, _nonce} = connection_fixture(scope, made.adapter, state)
+      connection
+    end
+
+    defp report_account(made, connection) do
+      {:ok, _grant} =
+        Apiary.Adapters.Grants.report(Apiary.SourcesFixtures.key_scope(made.access_key), %{
+          connection_id: connection.public_id,
+          grant_ref: "shop-1",
+          account: %{ref: "shop-1", title: "Acme Outdoor"},
+          pass_nonce: connection.pass_nonce
+        })
+
+      :ok
+    end
+
+    defp end_account(made, connection) do
+      {:ok, _grant} =
+        Apiary.Adapters.Grants.end_grant(Apiary.SourcesFixtures.key_scope(made.access_key), %{
+          connection_id: connection.public_id,
+          grant_ref: "shop-1"
+        })
+
+      :ok
+    end
+
+    test "says Connecting… until the account is reported, then shows it",
+         %{conn: conn, scope: scope, webshop: made, connection: connected} do
+      connection = connected.(:connected)
+      {:ok, lv, _html} = live(conn, page(scope, made.adapter))
+
+      assert words(lv, "#integration-connecting") == "Connecting…"
+      refute has_element?(lv, "#collections")
+      refute has_element?(lv, "#integration-late")
+
+      send(lv.pid, :late)
+      assert words(lv, "#integration-late") =~ "If nothing appears, install again."
+      assert has_element?(lv, "#integration-late button", "Install")
+
+      :ok = report_account(made, connection)
+      refute has_element?(lv, "#integration-connecting")
+      assert words(lv, "#integration-account-name") == "Acme Outdoor"
+      assert words(lv, "#integration-keys") == "Change keys"
+      refute has_element?(lv, "#collections")
+      assert words(lv, "#integration-status") =~ "Installed by"
+    end
+
+    test "Change keys posts to Install's path", ctx do
+      connection = ctx.connection.(:connected)
+      :ok = report_account(ctx.webshop, connection)
+      {:ok, lv, _html} = live(ctx.conn, page(ctx.scope, ctx.webshop.adapter))
+
+      form = form(lv, "#integration-keys")
+      assert render_submit(form) =~ "phx-trigger-action"
+      # The connection is one second older than the press, so it takes a new pass.
+      :ok = pass_made_earlier(connection.public_id)
+      conn = follow_trigger_action(form, ctx.conn)
+      assert conn.request_path == page(ctx.scope, ctx.webshop.adapter) <> "/install"
+      assert conn.status == 200
+      assert conn.resp_body =~ "https://tracker.example.com/connect?state="
+      assert Repo.reload!(connection).state == :connected
+    end
+
+    test "Uninstall… asks in place with the adapter's sentence, then ends the connection", ctx do
+      connection = ctx.connection.(:connected)
+      :ok = report_account(ctx.webshop, connection)
+      :ok = store_keys(ctx.webshop, connection, [{"api-key", "v"}])
+      {:ok, lv, _html} = live(ctx.conn, page(ctx.scope, ctx.webshop.adapter))
+
+      assert words(lv, "#integration-uninstall") ==
+               "Uninstall this integration Its keys are deleted from Qory Apiary. Uninstall…"
+
+      lv |> element("#integration-uninstall-button") |> render_click()
+      assert_patch(lv, page(ctx.scope, ctx.webshop.adapter) <> "/uninstall")
+
+      assert words(lv, "#integration-uninstall-after") ==
+               "To end the key, delete it in Webshop: Settings, then API keys."
+
+      assert words(lv, "#integration-uninstall-form") =~ "Uninstall Webshop?"
+      assert has_element?(lv, "#integration-uninstall-confirm", "Yes, uninstall")
+
+      lv |> element("#integration-uninstall-form") |> render_submit()
+      assert_patch(lv, page(ctx.scope, ctx.webshop.adapter))
+      assert words(lv, "#integration-status") == "Not installed."
+      assert has_element?(lv, "#integration-install button", "Install")
+      refute has_element?(lv, "#integration-danger")
+      assert stored_names(connection) == []
+    end
+
+    test "Uninstall… is there while it says Connecting… too, for owners and admins", ctx do
+      connection = ctx.connection.(:connected)
+      path = page(ctx.scope, ctx.webshop.adapter)
+
+      {:ok, lv, _html} = live(member_conn(ctx.scope), path <> "/uninstall")
+      assert words(lv, "#integration-connecting") == "Connecting…"
+      refute has_element?(lv, "#integration-danger")
+      render_submit(lv, "uninstall", %{})
+      assert Repo.reload!(connection).state == :connected
+
+      {:ok, lv, _html} = live(ctx.conn, path)
+      send(lv.pid, :late)
+      assert words(lv, "#integration-late") =~ "If nothing appears, install again."
+
+      assert words(lv, "#integration-uninstall") ==
+               "Uninstall this integration Its keys are deleted from Qory Apiary. Uninstall…"
+
+      lv |> element("#integration-uninstall-button") |> render_click()
+      lv |> element("#integration-uninstall-form") |> render_submit()
+      assert_patch(lv, path)
+      assert words(lv, "#integration-status") == "Not installed."
+      assert Repo.reload!(connection).ended_reason == :uninstalled
+    end
+
+    test "a second open page follows an uninstall", ctx do
+      connection = ctx.connection.(:connected)
+      :ok = report_account(ctx.webshop, connection)
+      {:ok, lv, _html} = live(ctx.conn, page(ctx.scope, ctx.webshop.adapter))
+      assert has_element?(lv, "#integration-account")
+
+      {:ok, _ended} = Apiary.Adapters.uninstall(ctx.scope, ctx.webshop.adapter)
+      assert words(lv, "#integration-status") == "Not installed."
+    end
+
+    test "an open page whose account ends later says Connecting…, with Install", ctx do
+      connection = ctx.connection.(:connected)
+      {:ok, lv, _html} = live(ctx.conn, page(ctx.scope, ctx.webshop.adapter))
+      :ok = report_account(ctx.webshop, connection)
+
+      # The minute passes while the account is there.
+      send(lv.pid, :late)
+      assert has_element?(lv, "#integration-account")
+
+      earlier = DateTime.add(DateTime.utc_now(), -61, :second)
+      set(connection, connected_at: earlier, pass_nonce_used_at: earlier)
+      :ok = end_account(ctx.webshop, connection)
+
+      assert words(lv, "#integration-connecting") == "Connecting…"
+      assert has_element?(lv, "#integration-late button", "Install")
+    end
+
+    test "Install shows at once over a minute after the latest return, and not before", ctx do
+      connection = ctx.connection.(:connected)
+      path = page(ctx.scope, ctx.webshop.adapter)
+      earlier = DateTime.add(DateTime.utc_now(), -61, :second)
+
+      set(connection, connected_at: earlier)
+      {:ok, lv, _html} = live(ctx.conn, path)
+      refute has_element?(lv, "#integration-late")
+
+      # Another pass is out, so there is no return but the one that connected it.
+      set(connection, pass_nonce_used_at: nil)
+      {:ok, lv, _html} = live(ctx.conn, path)
+      assert has_element?(lv, "#integration-late button", "Install")
+    end
+
+    test "a member sees the account alone, also at the confirmation's path", ctx do
+      connection = ctx.connection.(:connected)
+      :ok = report_account(ctx.webshop, connection)
+      path = page(ctx.scope, ctx.webshop.adapter)
+
+      for path <- [path, path <> "/uninstall"] do
+        {:ok, lv, _html} = live(member_conn(ctx.scope), path)
+        assert words(lv, "#integration-account") == "Account Acme Outdoor"
+        refute has_element?(lv, "#integration-danger")
+        render_submit(lv, "uninstall", %{})
+      end
+
+      assert Repo.reload!(connection).state == :connected
+    end
+
+    test "an adapter without a sentence for the end shows none", ctx do
+      connection = ctx.connection.(:connected)
+      :ok = report_account(ctx.webshop, connection)
+
+      Repo.update_all(from(n in Apiary.Nodes.Node, where: n.id == ^ctx.webshop.adapter.id),
+        set: [disconnect: nil]
+      )
+
+      {:ok, lv, _html} = live(ctx.conn, page(ctx.scope, ctx.webshop.adapter) <> "/uninstall")
+      assert has_element?(lv, "#integration-uninstall-confirm")
+      refute has_element?(lv, "#integration-uninstall-after")
+    end
+
+    test "before Install, the line about its collections is left out", ctx do
+      {:ok, lv, _html} = live(ctx.conn, page(ctx.scope, ctx.webshop.adapter))
+
+      assert words(lv, "#integration-install") =~
+               "Webshop then brings you back here. #{ctx.scope.organisation.name} can have one installation of Webshop."
+    end
+  end
+
+  test "an integration with collections has no account and no Uninstall",
+       %{conn: conn, scope: scope, adapter: adapter} do
+    {connection, _nonce} = connection_fixture(scope, adapter, :listed)
+    listing_grant(connection)
+    {:ok, lv, _html} = live(conn, page(scope, adapter) <> "/uninstall")
+    assert has_element?(lv, "#collections")
+    refute has_element?(lv, "#integration-account")
+    refute has_element?(lv, "#integration-danger")
   end
 
   describe "who installed it" do

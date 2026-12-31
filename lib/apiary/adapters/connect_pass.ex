@@ -15,8 +15,8 @@ defmodule Apiary.Adapters.ConnectPass do
   # pass's message (`Apiary.Contract.SignedMessage.connect_pass/1`):
   # `qory-connect-ed25519-v1`, a line feed, then the payload's bytes.
   #
-  # The payload, its members in this order, each required and no other, with no
-  # whitespace:
+  # The payload, its members in this order and no other, each required but the last, with
+  # no whitespace:
   #
   #   * `version`, 1;
   #   * `adapter_id`, the adapter, by its public id (`na_`);
@@ -29,7 +29,10 @@ defmodule Apiary.Adapters.ConnectPass do
   #     ahead (`beyond_validity?/2`), the connection ends instead, and the pass is the first
   #     of a new connection in its place (`issue/3`). So no pass expires more than
   #     `validity/0` seconds after it was made; one that did could reach the adapter more
-  #     than `validity/0` seconds ahead of its clock, which the adapter refuses.
+  #     than `validity/0` seconds ahead of its clock, which the adapter refuses;
+  #   * `organisation_name`, optional, the name of the connection's organisation, which the
+  #     adapter's page shows: UTF-8 without `\u` escapes, 1 to `name_length/0` characters
+  #     that the contract allows (`organisation_name/1`).
   #
   # `issue/3` makes one; `verify/3` reads one back: the length, both parts decoded
   # strictly, the signature over the message under the public key given, the payload
@@ -38,23 +41,26 @@ defmodule Apiary.Adapters.ConnectPass do
   # or puts a pass in an error.
 
   alias Apiary.Contract.{Ed25519, SignedMessage}
-  alias Apiary.{PublicId, SigningKey}
+  alias Apiary.{Names, PublicId, SigningKey}
 
   @max_length 1024
   @version 1
   @validity 900
   @nonce_size 16
   @members ~w(version adapter_id connection_id nonce expires_at)
+  @name_length 120
 
   @whole_seconds ~r/\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\z/
 
   # What a connect pass grants, as `verify/3` gives it back: the adapter's public id, the
-  # connection's, the nonce's 16 raw bytes, and when it stops being good, to the second.
+  # connection's, the nonce's 16 raw bytes, when it stops being good, to the second, and
+  # the organisation's name where the pass has it.
   @type pass :: %{
-          adapter_id: String.t(),
-          connection_id: String.t(),
-          nonce: <<_::128>>,
-          expires_at: DateTime.t()
+          required(:adapter_id) => String.t(),
+          required(:connection_id) => String.t(),
+          required(:nonce) => <<_::128>>,
+          required(:expires_at) => DateTime.t(),
+          optional(:organisation_name) => String.t()
         }
 
   # The longest a connect pass may be, in characters.
@@ -66,6 +72,11 @@ defmodule Apiary.Adapters.ConnectPass do
   @doc false
   @spec validity() :: pos_integer
   def validity, do: @validity
+
+  # The most characters of the organisation's name that a pass has.
+  @doc false
+  @spec name_length() :: pos_integer
+  def name_length, do: @name_length
 
   # A fresh nonce for a pass: 16 random bytes. The connection keeps the nonce of its latest
   # pass: `Apiary.Adapters.connect/2` makes it with this, and
@@ -94,7 +105,8 @@ defmodule Apiary.Adapters.ConnectPass do
   # bytes, which the caller that keeps it makes with `new_nonce/0`, else 16 fresh random
   # bytes. `:now`, a `DateTime`, is the time the pass is made, the current time unless
   # given: that caller gives the time it keeps with the pass, and tests and the shared
-  # fixture give one for a known answer. `:key`, a `t:Apiary.SigningKey.t/0`, is for a
+  # fixture give one for a known answer. `:organisation_name` is the organisation's name;
+  # the pass has it as `organisation_name/1` gives it, and no member for none. `:key`, a `t:Apiary.SigningKey.t/0`, is for a
   # known answer in tests and the shared fixture only: a production caller passes none,
   # and a pass then has the instance's signing key.
   @doc false
@@ -113,7 +125,8 @@ defmodule Apiary.Adapters.ConnectPass do
          true <- is_nil(not_before) or is_struct(not_before, DateTime) do
       expires_at = expires_at(now, not_before)
 
-      payload = payload(adapter_id, connection_id, nonce, expires_at)
+      name = organisation_name(opts[:organisation_name])
+      payload = payload(adapter_id, connection_id, nonce, expires_at, name)
 
       pass =
         Ed25519.encode(payload) <>
@@ -123,6 +136,16 @@ defmodule Apiary.Adapters.ConnectPass do
     else
       _ -> {:error, :invalid}
     end
+  end
+
+  # `name` as the contract lets a pass have it: without the characters that it refuses
+  # (`Apiary.Names.drop_refused/1`), the first `name_length/0` of the rest; nil for no name
+  # and for one with nothing left. A character is a code point, as the schema counts them.
+  defp organisation_name(nil), do: nil
+
+  defp organisation_name(name) do
+    name = name |> Names.drop_refused() |> String.codepoints() |> Enum.take(@name_length)
+    if name == [], do: nil, else: Enum.join(name)
   end
 
   # When a pass made at `now` expires, in UTC to the second: `validity/0` seconds after
@@ -190,16 +213,19 @@ defmodule Apiary.Adapters.ConnectPass do
 
   def verify(_pass, _public_key, _opts), do: :error
 
-  defp payload(adapter_id, connection_id, nonce, expires_at) do
-    Jason.encode!(
-      Jason.OrderedObject.new(
-        version: @version,
-        adapter_id: adapter_id,
-        connection_id: connection_id,
-        nonce: Ed25519.encode(nonce),
-        expires_at: DateTime.to_iso8601(expires_at)
-      )
-    )
+  # `Jason` escapes only what JSON requires, so the name stays UTF-8 and the pass short.
+  defp payload(adapter_id, connection_id, nonce, expires_at, organisation_name) do
+    members = [
+      version: @version,
+      adapter_id: adapter_id,
+      connection_id: connection_id,
+      nonce: Ed25519.encode(nonce),
+      expires_at: DateTime.to_iso8601(expires_at)
+    ]
+
+    name = if organisation_name, do: [organisation_name: organisation_name], else: []
+
+    Jason.encode!(Jason.OrderedObject.new(members ++ name))
   end
 
   # Strict base64url without padding: the bytes, encoded again, are the text as given.
@@ -212,24 +238,29 @@ defmodule Apiary.Adapters.ConnectPass do
     end
   end
 
-  # The payload against its rules, every member required and no other, and its bytes
-  # exactly those `issue/3` writes: the members in their order, no whitespace.
+  # The payload against its rules, every member required but the organisation's name, and
+  # no other, and its bytes exactly those `issue/3` writes: the members in their order, no
+  # whitespace.
   defp read(payload) do
     with {:ok, %{} = map} <- Jason.decode(payload),
-         true <- Enum.sort(Map.keys(map)) == Enum.sort(@members),
+         {name, required} = Map.pop(map, "organisation_name"),
+         true <- Enum.sort(Map.keys(required)) == Enum.sort(@members),
          true <- map["version"] === @version,
          true <- PublicId.valid?("na", map["adapter_id"]),
          true <- PublicId.valid?("ac", map["connection_id"]),
          {:ok, nonce} <- Ed25519.decode(map["nonce"], @nonce_size),
          {:ok, expires_at} <- read_time(map["expires_at"]),
-         true <- payload(map["adapter_id"], map["connection_id"], nonce, expires_at) == payload do
-      {:ok,
-       %{
-         adapter_id: map["adapter_id"],
-         connection_id: map["connection_id"],
-         nonce: nonce,
-         expires_at: expires_at
-       }}
+         true <- is_nil(name) or (is_binary(name) and organisation_name(name) == name),
+         true <-
+           payload(map["adapter_id"], map["connection_id"], nonce, expires_at, name) == payload do
+      read = %{
+        adapter_id: map["adapter_id"],
+        connection_id: map["connection_id"],
+        nonce: nonce,
+        expires_at: expires_at
+      }
+
+      {:ok, if(name, do: Map.put(read, :organisation_name, name), else: read)}
     else
       _ -> :error
     end

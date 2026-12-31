@@ -21,9 +21,10 @@ defmodule ApiaryWeb.Contract.GrantsController do
   #
   # `GET /v1/grants`, the adapter's read of Qory Apiary's copy: `403` `forbidden` for a
   # key that may not read it (`adapter.read_grants`); else `200`, signed:
-  # `{version: 1, revision, grants}`, each grant `{connection_id, grant_ref}`, of the
-  # adapter's connections that have not ended, `revision` the request's
-  # (`X-Qory-Contract-Version`).
+  # `{version: 1, revision, grants}`, each grant `{connection_id, grant_ref,
+  # organisation_id}`, of the adapter's connections that have not ended, `revision` the
+  # request's (`X-Qory-Contract-Version`), and `organisation_id` the id of the
+  # connection's organisation.
   #
   # When the change cannot be stored or the copy read, the answer is `503`
   # `unavailable`. Nothing here logs the body, a header or a signature.
@@ -77,10 +78,11 @@ defmodule ApiaryWeb.Contract.GrantsController do
               {"version", 1},
               {"revision", conn.assigns.contract_version},
               {"grants",
-               for {connection_id, grant_ref} <- grants do
+               for {connection_id, grant_ref, organisation_id} <- grants do
                  Jason.OrderedObject.new([
                    {"connection_id", connection_id},
-                   {"grant_ref", grant_ref}
+                   {"grant_ref", grant_ref},
+                   {"organisation_id", organisation_id}
                  ])
                end}
             ])

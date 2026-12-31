@@ -5,8 +5,9 @@ defmodule Apiary.Secrets.Cipher do
   tag stored after the ciphertext.
 
   A value and a data key are bound to the level their secret is at: a workspace (v1), an
-  organisation (v2) or the instance (v3). The three bindings are in use, each for its
-  level.
+  organisation (v2) or the instance (v3). A key that an adapter stores for one connection
+  of an organisation is no secret of a list, and has a binding of its own (v4). The four
+  bindings are in use, each for its level.
 
   **A value of a workspace's secret** is encrypted under its workspace's data key, with
   associated data that binds it to where it belongs:
@@ -23,12 +24,18 @@ defmodule Apiary.Secrets.Cipher do
 
       lp("qory-secret-v3") ‖ lp(adapter id) ‖ lp(secret id) ‖ lp(value id)
 
+  **A key that an adapter stores for one connection** is encrypted under its organisation's
+  data key, with the associated data
+
+      lp("qory-secret-v4") ‖ lp(organisation id) ‖ lp(adapter id) ‖ lp(connection id) ‖ lp(name)
+
   The workspace id and the organisation id are UUIDs in their canonical string form, the
-  adapter id the adapter's public `na_` id, the secret id the secret's public `sec_` id,
-  and the value id the value's, or the empty string for a secret's one value without one;
-  an instance's secret's every value has one. A value copied to another workspace,
-  organisation or adapter, another secret, another value id or another level does not
-  decrypt there, so the database alone cannot move a value.
+  adapter id the adapter's public `na_` id, the connection id the connection's public `ac_`
+  id, the secret id the secret's public `sec_` id, and the value id the value's, or the
+  empty string for a secret's one value without one; an instance's secret's every value has
+  one. A value copied to another workspace, organisation, adapter or connection, another
+  secret, another value id or another level does not decrypt there, so the database alone
+  cannot move a value.
 
   **A data key**, 32 random bytes per workspace, per organisation and one for the
   instance, is encrypted
@@ -62,6 +69,7 @@ defmodule Apiary.Secrets.Cipher do
   @organisation_data_key_label "apiary-data-key-v2"
   @instance_value_label "qory-secret-v3"
   @instance_data_key_label "apiary-data-key-v3"
+  @connection_value_label "qory-secret-v4"
 
   @typedoc "A 32-byte AES-256 key."
   @type key :: <<_::256>>
@@ -118,6 +126,24 @@ defmodule Apiary.Secrets.Cipher do
       lp(adapter_id),
       lp(secret_id),
       lp(value_id)
+    ])
+  end
+
+  @doc """
+  connection_value_aad/4 is the associated data of a key that an adapter stores for one
+  connection: see the module's documentation. `adapter_id` and `connection_id` are the
+  public `na_` and `ac_` ids.
+  """
+  @spec connection_value_aad(Ecto.UUID.t(), String.t(), String.t(), String.t()) :: binary
+  def connection_value_aad(organisation_id, adapter_id, connection_id, name)
+      when is_binary(organisation_id) and is_binary(adapter_id) and is_binary(connection_id) and
+             is_binary(name) do
+    IO.iodata_to_binary([
+      lp(@connection_value_label),
+      lp(organisation_id),
+      lp(adapter_id),
+      lp(connection_id),
+      lp(name)
     ])
   end
 

@@ -13,6 +13,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Added
 
 <!-- feature: factory -->
+- An adapter can keep the keys of each organisation that connected it in Qory Apiary, such
+  as an API key, encrypted under the organisation's data key. Only the adapter reads them.
+  They are deleted when the connection ends, or an hour after they came if no account is
+  connected with them.
+- The page of such an integration has the account, and **Change keys** and **Uninstall…**
+  for owners and admins. It says "Connecting…" until the account is there.
+- An adapter of a connected application (the role `application_adapter` of its description)
+  shows in Integrations and in none of the lists of work.
+- The connect pass has the organisation's name, so an adapter's page can say who connects.
+  `GET /v1/grants` has the organisation's id of each grant.
 - A new guide for instance admins, Connect GitHub (`guides/github.md`), shows how to set up
   the GitHub adapter and choose the repositories of a workspace.
 <!-- /feature -->
@@ -2845,6 +2855,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+<!-- feature: factory -->
+- Organisation settings › Integrations names the integrations that serve workspaces
+  through collections, in place of "An integration installed here".
+- Instance settings › Adapters says that adapters connect Qory Apiary to other systems.
+- The page of an integration that has sent nothing offers **Install** as you open it, if
+  you installed it over a minute ago. Before, the page had to be open for a minute.
+<!-- /feature -->
 - `DATABASE_URL` takes `channel_binding=require`, `prefer` or `disable`, as libpq does.
   Before, it had no effect.
 <!-- feature: observability -->
@@ -5564,6 +5581,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+<!-- feature: factory -->
+- `nodes` (20270101090300): the nullable columns `connection_secret_names` and `disconnect`,
+  empty on every row, and `collections`, true on every row, with a check each. No row is
+  rewritten: an adapter's next start stores them. The checks read the table once, which
+  takes no writes meanwhile. A rollback drops them.
+- `adapter_connection_secrets` (20270101090400): a new table, the keys that an adapter keeps
+  for a connection, each encrypted. It starts empty. `adapter_connections` allows one more
+  reason of an end, `uninstalled`. A rollback drops the table with the keys, and marks an
+  uninstalled connection as reported gone by its adapter.
+<!-- /feature -->
 - `users_tokens` (20270101090000): a nullable column `session_id`, empty on every row, and a
   partial index on it, built in one pass over the table, which takes no writes meanwhile. No
   row changes. A rollback drops both.

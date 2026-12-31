@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "name": "webshop",
+  "title": "Webshop",
+  "program_version": "0.1.0",
+  "settings": {
+    "type": "object"
+  },
+  "roles": {
+    "application_adapter": {
+      "description": "Reads the orders of a Webshop store for an application connected to Qory.",
+      "program": "qory-webshop",
+      "setup": {
+        "command": "qory-webshop setup",
+        "help": "Asks for the client id and the client secret of the Webshop developer account."
+      },
+      "start": "qory-webshop serve",
+      "connect": "The next page asks for the API key of your Webshop store.",
+      "guide": {
+        "connect": {
+          "steps": [
+            "In Webshop, open Settings, then API keys, and press New key.",
+            "Copy the key, and enter it on the next page."
+          ]
+        }
+      },
+      "secrets": [
+        "client-secret"
+      ],
+      "connection_secrets": [
+        "api-key",
+        "client-secret"
+      ]
+    }
+  }
+}

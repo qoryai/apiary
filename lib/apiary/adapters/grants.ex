@@ -105,7 +105,9 @@ defmodule Apiary.Adapters.Grants do
   # entry, `linked`, is written; and the entry `adapter.report_grant` goes into the trail
   # the key records in, the instance organisation's, about the adapter, with the key as
   # its actor and the connection's and the grant's public ids, without the nonce or the
-  # ref. `{:ok, grant}`. None of the refusals changes anything or leaves an entry.
+  # ref. Once it commits, the organisation is told that its connection changed
+  # (`Apiary.Adapters.Collections.broadcast_connection/1`). `{:ok, grant}`. None of the
+  # refusals changes anything or leaves an entry.
   @spec report(Scope.t() | nil, report) :: {:ok, Grant.t()} | {:error, refusal}
   def report(
         key_scope,
@@ -134,9 +136,17 @@ defmodule Apiary.Adapters.Grants do
                  replaced: replaced
                }
              }) do
-        {:ok, grant}
+        {:ok, {connection, grant}}
       end
     end)
+    |> case do
+      {:ok, {connection, grant}} ->
+        :ok = Collections.broadcast_connection(connection)
+        {:ok, grant}
+
+      {:error, _reason} = refused ->
+        refused
+    end
   end
 
   # The connection, found for the key, held `FOR UPDATE` and still connected: an end
@@ -247,11 +257,11 @@ defmodule Apiary.Adapters.Grants do
   @doc false
   # list_for_adapter/1 is Qory Apiary's copy of the grants of the connections of the
   # adapter whose key `key_scope` carries that have not ended (`adapter.read_grants`), as
-  # `GET /v1/grants` answers it: `{:ok, [{connection_id, grant_ref}]}`, by connection id,
-  # then ref, a connection whose organisation is out of use included.
+  # `GET /v1/grants` answers it: `{:ok, [{connection_id, grant_ref, organisation_id}]}`, by
+  # connection id, then ref, a connection whose organisation is out of use included.
   # `{:error, :forbidden}` for a request outside the key's rights.
   @spec list_for_adapter(Scope.t() | nil) ::
-          {:ok, [{String.t(), String.t()}]} | {:error, :forbidden}
+          {:ok, [{String.t(), String.t(), Ecto.UUID.t()}]} | {:error, :forbidden}
   def list_for_adapter(key_scope) do
     with {:ok, adapter_id} <- Connections.key_rights(key_scope, :"adapter.read_grants") do
       {:ok,
@@ -261,10 +271,17 @@ defmodule Apiary.Adapters.Grants do
            on: c.id == g.connection_id,
            where: g.adapter_id == ^adapter_id and is_nil(g.ended_at) and is_nil(c.ended_at),
            order_by: [c.public_id, g.grant_ref],
-           select: {c.public_id, g.grant_ref}
+           select: {c.public_id, g.grant_ref, c.organisation_id}
        )}
     end
   end
+
+  @doc false
+  # live_for_connection/1 is the live grant of `connection`, the account the organisation
+  # connected, or nil: a connection has one at most.
+  @spec live_for_connection(Connection.t()) :: Grant.t() | nil
+  def live_for_connection(%Connection{id: id}),
+    do: Repo.one(from g in Grant, where: g.connection_id == ^id and is_nil(g.ended_at))
 
   @doc false
   # live_for_organisation/3 is the live grant of the adapter `adapter_id` with
@@ -311,7 +328,8 @@ defmodule Apiary.Adapters.Grants do
   # the instance organisation's, about the adapter, with the key as its actor, the
   # connection's and the grant's public ids and the number of collections ended, without
   # the ref. The connection stays connected.
-  # Once it commits, the collections ended are broadcast to the organisation.
+  # Once it commits, the collections ended are broadcast to the organisation, and that the
+  # connection changed.
   # `{:ok, grant}`, ended. None of the refusals changes anything or leaves an entry.
   @spec end_grant(Scope.t() | nil, grant_end) ::
           {:ok, Grant.t()} | {:error, :forbidden | :unknown | :ended | :grant_unknown}
@@ -353,6 +371,7 @@ defmodule Apiary.Adapters.Grants do
       |> case do
         {:ok, {connection, ended, collections}} ->
           :ok = Collections.broadcast_ended(connection, collections)
+          :ok = Collections.broadcast_connection(connection)
           {:ok, ended}
 
         {:error, _reason} = refused ->

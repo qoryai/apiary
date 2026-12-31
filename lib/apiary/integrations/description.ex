@@ -73,6 +73,12 @@ defmodule Apiary.Integrations.Description do
   # and `access`, a prose line of 1 to 300 characters with no control characters, on how
   # to change, at the source, which collections the adapter reaches. The schema holds all
   # four to that.
+  #
+  # The `application_adapter` role is that feature's too: an adapter of an application, no
+  # source of work. It reports no items and no collections (`items?/1`, `collections?/1`).
+  # Its `secrets` and `guide` are read as the source role's, and `connection_secrets/1` and
+  # `disconnect/1` read the names of the keys that it stores for each connection and its
+  # sentence on where to end them.
 
   require Logger
 
@@ -112,11 +118,11 @@ defmodule Apiary.Integrations.Description do
   `domains`, `links` (the link templates, each a `system` and a `template` on that system,
   nil for none), `program_version` (nil in the data form), every role it names, its secrets
   (each `name`, and `title`, the secret's title or else its name), the names of its plain
-  settings, what its source role says (nil, and `items` true, without one), and the
-  decoded document.
+  settings, what its source role says (nil, and `items` true, without one; `items` false
+  for an adapter of an application), and the decoded document.
   """
   # Of the source role: its words for its items (`item_noun`, nil where it names none),
-  # whether that source reports items (`items`, true without a source role), its words for
+  # whether that source reports items (`items`, `items?/1`), its words for
   # its collections (`collection_noun`, nil where it names none), and its line on how to
   # change which collections the adapter reaches (`access`, nil without a source role).
   @type t :: %__MODULE__{
@@ -150,9 +156,10 @@ defmodule Apiary.Integrations.Description do
   # refer to; not the top level's `type`, `required` or any rule across settings. The
   # pointers the schema allows and Qory Apiary does not read:
   # `/roles/model_provider/key_lifetime_days`,
-  # `/roles/model_provider/apis/#/oauth_refresh/scope`, and of the source role `connect`,
+  # `/roles/model_provider/apis/#/oauth_refresh/scope`, of the source role `connect`,
   # `credential_scope`, `description`, `disconnect`, `program`,
-  # `setup` and below it, and `start`.
+  # `setup` and below it, and `start`, and of the application_adapter role the same but
+  # `credential_scope`, which it does not have, and `disconnect`, which Qory Apiary reads.
   @schema_file Path.expand("../../../priv/contract/integration/description.schema.json", __DIR__)
   @external_resource @schema_file
   @pointer @schema_file
@@ -165,6 +172,18 @@ defmodule Apiary.Integrations.Description do
     /description /domains /domains/# /egress_hosts /egress_hosts/# /egress_hosts/#/setting
     /links /links/# /links/#/system /links/#/template
     /name /product /program_version /title /vendor /version /roles
+    /roles/application_adapter /roles/application_adapter/connection_secrets
+    /roles/application_adapter/connection_secrets/# /roles/application_adapter/disconnect
+    /roles/application_adapter/guide /roles/application_adapter/guide/connect
+    /roles/application_adapter/guide/connect/after
+    /roles/application_adapter/guide/connect/before
+    /roles/application_adapter/guide/connect/steps
+    /roles/application_adapter/guide/connect/steps/# /roles/application_adapter/guide/setup
+    /roles/application_adapter/guide/setup/after
+    /roles/application_adapter/guide/setup/before
+    /roles/application_adapter/guide/setup/steps
+    /roles/application_adapter/guide/setup/steps/# /roles/application_adapter/secrets
+    /roles/application_adapter/secrets/#
     /roles/credential /roles/credential/argument /roles/credential/hosts
     /roles/credential/hosts/#
     /roles/model_provider /roles/model_provider/apis /roles/model_provider/apis/#
@@ -480,12 +499,18 @@ defmodule Apiary.Integrations.Description do
       settings:
         properties |> Map.keys() |> Enum.reject(&(&1 in secrets or &1 in files)) |> Enum.sort(),
       item_noun: read_noun(get_in(document, ["roles", "source", "item_noun"])),
-      items: get_in(document, ["roles", "source", "items"]) != false,
+      items:
+        reports_collections?(document) and
+          get_in(document, ["roles", "source", "items"]) != false,
       collection_noun: read_noun(get_in(document, ["roles", "source", "collection_noun"])),
       access: get_in(document, ["roles", "source", "access"]),
       document: document
     }
   end
+
+  # An adapter of an application alone reports no collections, so no items either.
+  defp reports_collections?(%{"roles" => roles}),
+    do: not is_map_key(roles, "application_adapter") or is_map_key(roles, "source")
 
   # The entries whose template has its system as the host, nil for none: the contract has a
   # reader ignore any other entry.
@@ -513,10 +538,17 @@ defmodule Apiary.Integrations.Description do
 
   @doc """
   items?/1 says whether the source of `description` reports items: false when its source
-  role says `items: false`; true otherwise.
+  role says `items: false`, and for an adapter of an application, which has no source
+  role; true otherwise.
   """
   @spec items?(t) :: boolean
   def items?(%__MODULE__{items: items}), do: items
+
+  @doc false
+  # collections?/1 says whether the adapter reports collections: false for a description
+  # with the application_adapter role and no source role; true otherwise.
+  @spec collections?(t) :: boolean
+  def collections?(%__MODULE__{document: document}), do: reports_collections?(document)
 
   # collection_noun/1 is the source role's words for one of its collections and for many,
   # `%{one: one, other: other}`, or nil when it names none, as for a description with no
@@ -534,25 +566,46 @@ defmodule Apiary.Integrations.Description do
   def access(%__MODULE__{access: access}), do: access
 
   @doc """
-  source_secrets/1 is the source role's `secrets`, the names of the secrets the adapter
-  stores in Qory Apiary, sorted, or nil for a description whose source role lists none,
-  or that has no source role.
+  source_secrets/1 is the source role's `secrets`, or else the application_adapter
+  role's: the names of the secrets the adapter stores in Qory Apiary for itself, sorted,
+  or nil for a description that lists none.
   """
   @spec source_secrets(t) :: [String.t()] | nil
-  def source_secrets(%__MODULE__{document: document}) do
-    case get_in(document, ["roles", "source", "secrets"]) do
-      [_ | _] = names -> Enum.sort(names)
-      _none -> nil
-    end
-  end
+  def source_secrets(%__MODULE__{} = description),
+    do: description |> source_or_application("secrets") |> sorted_names()
 
   @doc false
-  # source_guide/1 is the source role's `guide`, the steps for setting the adapter up
+  # connection_secrets/1 is the application_adapter role's `connection_secrets`, the names
+  # of the keys that the adapter stores in Qory Apiary for each connection, sorted, or nil
+  # for a description that lists none.
+  @spec connection_secrets(t) :: [String.t()] | nil
+  def connection_secrets(%__MODULE__{document: document}),
+    do:
+      document |> get_in(["roles", "application_adapter", "connection_secrets"]) |> sorted_names()
+
+  defp sorted_names([_ | _] = names), do: Enum.sort(names)
+  defp sorted_names(_none), do: nil
+
+  # `member` of the source role, or else of the application_adapter role; nil for neither.
+  defp source_or_application(%__MODULE__{document: document}, member),
+    do:
+      get_in(document, ["roles", "source", member]) ||
+        get_in(document, ["roles", "application_adapter", member])
+
+  @doc false
+  # disconnect/1 is the application_adapter role's `disconnect`, one sentence on where a
+  # person ends the keys at the external system, or nil for a description with no such
+  # role.
+  @spec disconnect(t) :: String.t() | nil
+  def disconnect(%__MODULE__{document: document}),
+    do: get_in(document, ["roles", "application_adapter", "disconnect"])
+
+  @doc false
+  # source_guide/1 is the source role's `guide`, or else the application_adapter role's: the steps for setting the adapter up
   # (`setup`) and for connecting it (`connect`), each with `steps` and an optional
   # `before` and `after`, as decoded; nil for a description with none.
   @spec source_guide(t) :: map | nil
-  def source_guide(%__MODULE__{document: document}),
-    do: get_in(document, ["roles", "source", "guide"])
+  def source_guide(%__MODULE__{} = description), do: source_or_application(description, "guide")
 
   @doc false
   # targets?/1 says whether the adapter's collections can have a target, a place where a

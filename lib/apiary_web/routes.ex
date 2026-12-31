@@ -390,13 +390,15 @@ defmodule ApiaryWeb.Routes do
       end
 
       # An adapter's requests: its declaration as it starts, and the secrets it stores in
-      # Qory Apiary and reads back.
+      # Qory Apiary and reads back, for itself and for one connection.
       scope "/v1", ApiaryWeb.Contract do
         pipe_through :contract_adapter
 
         post "/adapter", AdapterController, :create
         post "/adapter/secrets", AppValuesController, :create
         get "/adapter/secrets", AppValuesController, :show
+        post "/connections/:connection_id/secrets", ConnectionSecretsController, :create
+        get "/connections/:connection_id/secrets", ConnectionSecretsController, :show
       end
 
       # A node pool's starter's requests, with the `factory` feature: its claim of a run
@@ -901,6 +903,7 @@ defmodule ApiaryWeb.Routes do
               live "/settings/integrations", AdapterLive.Index, :index
               live "/settings/integrations/new", AdapterLive.Index, :new
               live "/settings/integrations/:adapter_id", AdapterLive.Show, :collections
+              live "/settings/integrations/:adapter_id/uninstall", AdapterLive.Show, :uninstall
               # Organisation settings › Model provider keys, with the features `factory` and
               # `secrets`: the list of keys, New model provider key a separate page, and a
               # key's Edit key, by its provider's public id (`con_…`) and the key's row id.
