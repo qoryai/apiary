@@ -582,8 +582,11 @@ defmodule ApiaryWeb.AttemptLimitsTest do
     # The edition serves its page at the path, so the core's is asked here as the module
     # it is: what "save" makes of a page open from `client`.
     defp core_sign_up(client, email, name \\ unique_organisation_name()) do
+      # A mounted page's socket has its flash.
+      mounted = %Phoenix.LiveView.Socket{assigns: %{__changed__: %{}, flash: %{}}}
+
       socket =
-        Phoenix.Component.assign(%Phoenix.LiveView.Socket{},
+        Phoenix.Component.assign(mounted,
           invitation: nil,
           invitation_token: nil,
           mail?: true,
