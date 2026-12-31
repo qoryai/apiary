@@ -592,6 +592,19 @@ defmodule Apiary.Runs.SessionsTest do
       assert record.dispatch_run_id == queued.id
     end
 
+    test "a session of a test work item's run has the built-in workflow, not its stage's", %{
+      scope: scope
+    } do
+      run = run_fixture(scope)
+      walk = %{state: :resolved, origin: :builtin, workflow: "hello"}
+      queue_run!(scope, run, queued: [stage_id: @build, workflow: "plan-the-build"], walk: walk)
+      events_fixture(run, session_events(1, 1))
+      {:ok, run} = Projector.project(run)
+
+      assert [%{stage_id: @build, workflow: "hello"}] = records(run)
+      assert Sessions.workflows(run, [1, 2]) == %{1 => "hello", 2 => "hello"}
+    end
+
     test "a continuation adds attempt 2 and the paused run keeps its attempt 1", %{scope: scope} do
       work_item = Apiary.WorkItemsFixtures.work_item_fixture(scope)
       paused = run_fixture(scope)

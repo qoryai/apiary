@@ -5,11 +5,12 @@ defmodule ApiaryWeb.NodeLive.ShowTest do
   import Phoenix.LiveViewTest
   import Apiary.NodesFixtures
   import Apiary.OrganisationsFixtures
+  import Apiary.RunListFixtures, only: [queue_run!: 3]
 
   alias Apiary.Nodes
   alias Apiary.Nodes.Node
   alias Apiary.Repo
-  alias Apiary.Runs.Run
+  alias Apiary.Runs.{Run, SessionRecord}
 
   defp node_path(scope, node, rest \\ ""),
     do: ~p"/#{scope.organisation}/#{scope.workspace}/machines/#{node}" <> rest
@@ -437,6 +438,47 @@ defmodule ApiaryWeb.NodeLive.ShowTest do
       assert has_element?(lv, "#node-state", "Last seen")
       assert has_element?(lv, "#node-instance", "Last seen")
       refute has_element?(lv, "#node-instance-clear")
+    end
+
+    @tag needs: :factory
+    test "a recent run of several workflows names the one it runs now, or ran last", %{
+      conn: conn,
+      scope: scope
+    } do
+      node = node_fixture(scope, name: "build-01")
+      ticket = %{"type" => "ticket", "ref" => "ENG-17"}
+      about = %{about_kind: "analyze-feedback", about_subjects: [ticket]}
+      [one, other] = for n <- 1..2, do: node_run_fixture(node, "i_#{n}", about)
+
+      # Both start with analyze-feedback; the second goes on with review-changes.
+      for {run, sessions} <- [
+            {one, ["analyze-feedback"]},
+            {other, ["analyze-feedback", "review-changes"]}
+          ] do
+        walk = %{state: :resolved, origin: :file, workflow: "analyze-feedback"}
+        queued = queue_run!(scope, run, walk: walk, queued: [workflow: "analyze-feedback"])
+
+        for {workflow, number} <- Enum.with_index(sessions, 1) do
+          Repo.insert!(%SessionRecord{
+            organisation_id: run.organisation_id,
+            workspace_id: run.workspace_id,
+            run_id: run.id,
+            dispatch_run_id: queued.id,
+            session_number: number,
+            workflow: workflow
+          })
+        end
+      end
+
+      {:ok, lv, _html} = live(conn, node_path(scope, node))
+      render_async(lv)
+
+      names = Apiary.Stages.workflow_names(scope.workspace)
+      line = &"#{Apiary.Stages.workflow_name(names, &1)} · ticket ENG-17"
+      about = &"#node-runs-table #run-#{&1.public_id} .q-rl-about"
+      assert line.("analyze-feedback") != line.("review-changes")
+      assert has_element?(lv, about.(one), line.("analyze-feedback"))
+      assert has_element?(lv, about.(other), line.("review-changes"))
     end
 
     test "a pool's running instances, against its limit, and the starts refused", %{

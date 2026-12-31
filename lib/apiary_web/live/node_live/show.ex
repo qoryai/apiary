@@ -161,7 +161,8 @@ defmodule ApiaryWeb.NodeLive.Show do
           listing = Runs.page_runs(scope, filters)
           # The runs are the workspace's: its workflow names name their kinds.
           names = Apiary.Stages.workflow_names(scope.workspace)
-          %{runs: listing.runs, total: listing.total, names: names}
+          workflows = Runs.workflows(scope, listing.runs)
+          %{runs: listing.runs, total: listing.total, names: names, workflows: workflows}
         end)
       end)
     else
@@ -873,6 +874,7 @@ defmodule ApiaryWeb.NodeLive.Show do
           label={gettext("Recent runs")}
           runs={(@recent && @recent.runs) || []}
           names={(@recent && @recent.names) || %{}}
+          workflows={(@recent && @recent.workflows) || %{}}
           scope={@scope}
           loading={@recent == nil}
         />

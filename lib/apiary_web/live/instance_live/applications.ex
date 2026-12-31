@@ -8,7 +8,10 @@ defmodule ApiaryWeb.InstanceLive.Applications do
   (`…/new`) and an application (`…/:application_id`) are the same form: the name, the two
   addresses and the public key, a JWK. A refusal is under its field. An application's page
   has the danger zone too, with Remove application…, confirmed in place (`…/remove`). Each
-  save and removal needs a recent sign-in, and leads back to the list.
+  save and removal needs a recent sign-in, and leads back to the list. The form asks for it
+  before it opens, and opens after the log-in (`ApiaryWeb.RecentSignIn`). Where the sign-in
+  passes the limit of a save while the form is open, the save leads to the log-in page too,
+  then to the form as it was before anything was typed.
 
   A private key sent by mistake is refused, and taken out of the form.
   """
@@ -18,7 +21,7 @@ defmodule ApiaryWeb.InstanceLive.Applications do
 
   alias Apiary.{Access, ConnectedApplications}
   alias Apiary.ConnectedApplications.Application
-  alias ApiaryWeb.{Format, SettingsComponents}
+  alias ApiaryWeb.{Format, RecentSignIn, SettingsComponents}
 
   @index "/instance/applications"
   @fields ~w(name address return_address public_key)
@@ -43,8 +46,15 @@ defmodule ApiaryWeb.InstanceLive.Applications do
   end
 
   @impl true
-  def handle_params(params, _uri, socket),
-    do: {:noreply, socket |> apply_action(socket.assigns.live_action, params) |> put_title()}
+  def handle_params(params, uri, socket) do
+    %{live_action: action, form: form, current_scope: scope} = socket.assigns
+    socket = assign(socket, :path, URI.parse(uri).path)
+
+    # Only as the form opens: one that is open keeps what is typed when the removal opens.
+    if action == :index or form != nil or RecentSignIn.recent?(scope),
+      do: {:noreply, socket |> apply_action(action, params) |> put_title()},
+      else: {:noreply, sign_in_again(socket)}
+  end
 
   defp apply_action(socket, :index, _params), do: assign(socket, application: nil, form: nil)
 
@@ -140,14 +150,14 @@ defmodule ApiaryWeb.InstanceLive.Applications do
   defp back(socket, message),
     do: socket |> load() |> put_flash(:info, message) |> push_patch(to: @index)
 
-  defp refused(socket, :sudo) do
-    socket
-    |> put_flash(:error, gettext("You must re-authenticate to access this page."))
-    |> redirect(to: ~p"/users/log-in")
-  end
+  defp refused(socket, :sudo), do: sign_in_again(socket)
 
   # Removed since, or no longer an instance admin.
   defp refused(socket, _reason), do: socket |> load() |> push_patch(to: @index)
+
+  # The page's path again, as a request, which leads to the log-in page and back here
+  # (`ApiaryWeb.RecentSignIn`).
+  defp sign_in_again(socket), do: redirect(socket, to: socket.assigns.path)
 
   # The form with one line under each refused field.
   defp refused_form(changeset, params) do

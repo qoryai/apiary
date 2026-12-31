@@ -4815,15 +4815,26 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 - The organisation menu no longer shows the button **Organisations**, a phone's way back, on
   wide screens.
+- Instance settings › Applications asks an instance admin with an older log-in to log in
+  again before the form of an application opens, then opens the form. Before, it asked only
+  after **Add** or **Save**, and what was typed was gone.
+<!-- feature: security -->
+- The guide Machines, pools and their keys says which hosts to allow on a gateway that runs
+  on Qory Apiary's machine, so that runs can install their agent.
+<!-- /feature -->
 <!-- feature: factory, workflow_model -->
 - The page of a run of several workflows shows the workflow that runs now, or ran last, in
   its header and as **Kind** in Details. Before, it showed the first one.
+- **Recent runs** on a machine's page names a run of several workflows by the one it runs
+  now, or ran last. Before, it named the first one.
 - `workflow` of a run in `GET /v1/runs` is the workflow that runs now, or ran last, and
   `?workflow=` finds the runs that run or ran that workflow, or will start with it. Before,
   both read the first workflow alone.
 - The Runs page shows `hello` for the run of a test work item, and its Workflow filter and
   `?workflow=` find the run by `hello`. Before, the page showed the workflow of the item's
   stage once the session started, and the filter found the run by that one.
+- **Steps** of a test work item's run says `Start session: hello`, the workflow the run runs.
+  Before, it had the workflow of the item's stage.
 - A run that a member has in a program on their computer shows the workflow that runs now, or
   ran last, on the Runs page, in `GET /v1/runs` and in the header of its page, and is found by
   each workflow it ran. **Where the work was** on the Overview counts its time. Before, the

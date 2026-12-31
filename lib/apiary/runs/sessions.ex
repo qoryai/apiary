@@ -55,6 +55,7 @@ defmodule Apiary.Runs.Sessions do
   require Logger
 
   alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Harnesses.RunHarness
   alias Apiary.{Repo, Retention}
   alias Apiary.Runs.{Event, Projector, Run, SessionKeyWindow, SessionRecord}
   alias Apiary.Stages.Session
@@ -425,8 +426,9 @@ defmodule Apiary.Runs.Sessions do
     end
   end
 
-  # What the run's place in the queue gives its sessions: the run of the queue and the
-  # sessions of its shared run, nil and [] for a run the queue did not start.
+  # What the run's place in the queue gives its sessions: the run of the queue, the
+  # sessions of its shared run, and the built-in harness's workflow where the run runs it
+  # (a test work item's run); nil, [] and nil for a run the queue did not start.
   defp context(%Run{dispatch_run_id: id}) when is_binary(id) do
     %{
       dispatch_run: Repo.get(DispatchRun, id),
@@ -435,11 +437,17 @@ defmodule Apiary.Runs.Sessions do
           from s in Session,
             where: s.dispatch_run_id == ^id and s.sequence >= 1,
             order_by: s.sequence
+        ),
+      builtin:
+        Repo.one(
+          from h in RunHarness,
+            where: h.dispatch_run_id == ^id and h.state == :resolved and h.origin == :builtin,
+            select: h.workflow
         )
     }
   end
 
-  defp context(%Run{}), do: %{dispatch_run: nil, sessions: []}
+  defp context(%Run{}), do: %{dispatch_run: nil, sessions: [], builtin: nil}
 
   # The record's columns that come from Qory Apiary, not from the events.
   defp row(%Run{} = run, context, number, now) do
@@ -463,8 +471,11 @@ defmodule Apiary.Runs.Sessions do
     }
   end
 
-  # The workflow of Forager's session `number`: that of its row of the shared run's
-  # sessions, else that of the run of the queue; nil for a run the queue did not start.
+  # The workflow of Forager's session `number`: the built-in harness's where the run runs
+  # it, whatever its stage's; else that of its row of the shared run's sessions, else that
+  # of the run of the queue; nil for a run the queue did not start.
+  defp workflow(%{builtin: workflow}, _number) when is_binary(workflow), do: workflow
+
   defp workflow(context, number) do
     session = shared_session(context.sessions, number)
     (session && session.workflow) || (context.dispatch_run && context.dispatch_run.workflow)

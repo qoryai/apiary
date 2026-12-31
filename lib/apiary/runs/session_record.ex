@@ -7,9 +7,9 @@ defmodule Apiary.Runs.SessionRecord do
   deletes it.
 
   From the run and its place in the queue: `dispatch_run_id`, `work_item_id`, `target_id`,
-  `stage_id`, `workflow` and `attempt` (`dispatch_runs.attempt`: a run that continues a
-  paused run has the paused run's attempt plus 1). `stage_id`, `workflow` and `attempt`
-  are nil for a run the queue did not start.
+  `stage_id`, `workflow`, for a test work item's run the built-in harness's, and `attempt`
+  (`dispatch_runs.attempt`: a run that continues a paused run has the paused run's attempt
+  plus 1). `stage_id`, `workflow` and `attempt` are nil for a run the queue did not start.
 
   From the events: `started_at` and `ended_at`, the times of the session's
   `dev.qory.session.started` and `dev.qory.session.exited`, nil until the event is

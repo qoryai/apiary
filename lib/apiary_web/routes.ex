@@ -18,7 +18,8 @@ defmodule ApiaryWeb.Routes do
     `:docs_admin` (the files of the documentation for instance admins),
     `:contract` (a signed request of the server contract), `:contract_events`,
     `:contract_registration` and `:contract_run_api` (the same, each typing its body and
-    held to a bucket of the key's rate limit) and `:path_scope` (the reserved names,
+    held to a bucket of the key's rate limit), `:application_form` (a recent sign-in,
+    `ApiaryWeb.RecentSignIn`) and `:path_scope` (the reserved names,
     `ApiaryWeb.ReservedSlugs`), with the plugs of `ApiaryWeb.UserAuth` the routes pipe
     through imported. First, since the others pipe through them.
   - `public_routes/0`: the home page, `/docs`, `/health`, the server contract under
@@ -212,6 +213,11 @@ defmodule ApiaryWeb.Routes do
       # a slug that can never be one answers as a path the router does not know.
       pipeline :path_scope do
         plug ApiaryWeb.ReservedSlugs
+      end
+
+      # The forms of Instance settings › Applications: a recent sign-in before they open.
+      pipeline :application_form do
+        plug ApiaryWeb.RecentSignIn, :"connected_application.create"
       end
     end
   end
@@ -703,14 +709,17 @@ defmodule ApiaryWeb.Routes do
             # Instance settings › Applications, for the instance's admins: the applications
             # people open with their account here, Add application (`…/new`), and an
             # application's page with its removal, confirmed in place, by its id. The fixed
-            # path goes first, so that `:application_id` never takes it.
+            # path goes first, so that `:application_id` never takes it. Each form asks for a
+            # recent sign-in before it opens (`ApiaryWeb.RecentSignIn`).
             live "/instance/applications", InstanceLive.Applications, :index
-            live "/instance/applications/new", InstanceLive.Applications, :new
-            live "/instance/applications/:application_id", InstanceLive.Applications, :show
 
-            live "/instance/applications/:application_id/remove",
-                 InstanceLive.Applications,
-                 :remove
+            scope "/instance/applications" do
+              pipe_through :application_form
+
+              live "/new", InstanceLive.Applications, :new
+              live "/:application_id", InstanceLive.Applications, :show
+              live "/:application_id/remove", InstanceLive.Applications, :remove
+            end
 
             # Instance settings › Machine types, with the `factory` feature, for the
             # instance's admins: the machine types runs start on, Add machine type

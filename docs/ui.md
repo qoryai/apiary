@@ -493,8 +493,11 @@ replaces the navigation it is in.
   https://reports.example.com exists.", "Paste a P-256 public key as a JWK." or, for a key
   with its private half, which leaves the form, "This is the private key. Paste the public
   key." The danger zone has Remove application…, confirmed in place (`…/remove`): "Remove
-  Reports?". A change needs a recent sign-in, and leads back to the list with a toast;
-  anyone else gets a page not found.
+  Reports?". A change needs a recent sign-in, and leads back to the list with a toast. The
+  form asks for the sign-in before it opens, and opens once the admin has logged in again
+  (`ApiaryWeb.RecentSignIn`); a sign-in that grows older than 20 minutes while the form is
+  open leads Add, Save and Yes, remove to the log-in page, and what was typed is gone.
+  Anyone else gets a page not found.
 - **Instance settings › Machine types** (`/instance/machine-types`,
   `ApiaryWeb.InstanceLive.MachineTypes`, with the feature `factory`, after Nodes) lists
   the instance's machine types (`Apiary.MachineTypes`) for its admins: Name, with the key
@@ -1137,8 +1140,8 @@ version in force is exported; another version's path sends on to it.
   "n/a") and its state; its work item; when it started and how long it ran; its denials
   when it has any. Another list of
   runs, such as a machine's recent runs, keeps the line it had: the title, else the id,
-  the target after it, what the run is about under it, and Runtime and Host from 1150
-  px.
+  the target after it, what the run is about under it, its kind the workflow that the run
+  runs now, or ran last (`Apiary.Runs.workflows/2`), and Runtime and Host from 1150 px.
 - **A host is one line** (`<.connections_table>`, `RunComponents.connection_row/1`): its
   ports and paths are one row, its host in mono the only strong text; the requests to the
   run API are one row, named as the product is, last, with a reason only while a path's
@@ -2759,7 +2762,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
      refused under it, so the rows after it are Skipped.
   6. **Start session: Build**, **Start session: Review** and on, one for each agent
      session, named by its workflow as on the Executions page
-     (`Apiary.Stages.workflow_name/2`). A workflow that ran before in the run has its
+     (`Apiary.Stages.workflow_name/2`), and for a test work item's run "hello", the
+     workflow it runs. A workflow that ran before in the run has its
      count: **Start session: Build (2)**. A session with no workflow, as in a run no
      queue started, is **Start session 1**, **Start session 2** by its place. An agent
      session is every session except a bare one and one whose wall failed. A bare session
