@@ -20,6 +20,10 @@ defmodule Apiary.DatabaseUrl do
   `sslrootcert` and Ecto's `ssl` are taken out of the URL before Ecto reads it, and the
   `sslmode` becomes the repository's `ssl:` option.
 
+  `channel_binding`, as libpq has it, is taken out too and becomes the repository's
+  `channel_binding:` option: `require`, `prefer` or `disable`; any other value stops the
+  boot. With `require`, a connection without TLS is refused, as with libpq.
+
   `DATABASE_PASSWORD` is the password when the URL carries none (an empty one counts as
   none, as with libpq). It is passed as it is, so it needs no percent-encoding; a password
   in the URL does.
@@ -29,10 +33,13 @@ defmodule Apiary.DatabaseUrl do
 
   @unchecked "The database connection is encrypted, and the server's certificate is not checked (sslmode=require)."
 
+  # The keys of the URL's query that are read here and taken out of it.
+  @read ~w(sslmode sslrootcert channel_binding)
+
   @doc """
   The options for `config :apiary, Apiary.Repo` from `url` and `password` (`nil` when
-  `DATABASE_PASSWORD` is not set): `url:`, without `sslmode` and `sslrootcert`, and
-  `ssl:` and `password:` when they apply. Raises with the message for the person when the
+  `DATABASE_PASSWORD` is not set): `url:`, without `sslmode`, `sslrootcert` and
+  `channel_binding`, and `ssl:`, `channel_binding:` and `password:` when they apply. Raises with the message for the person when the
   URL asks for what Qory does not take.
   """
   @spec repo_options(String.t(), String.t() | nil) :: keyword()
@@ -46,6 +53,12 @@ defmodule Apiary.DatabaseUrl do
         {:ok, mode} -> {[ssl: ssl(mode, Map.get(params, "sslrootcert"))], drop(query, ["ssl"])}
       end
 
+    channel_binding =
+      case Map.fetch(params, "channel_binding") do
+        :error -> []
+        {:ok, mode} -> [channel_binding: channel_binding(mode)]
+      end
+
     {userinfo, has_password?} = userinfo(uri.userinfo)
 
     password =
@@ -56,7 +69,7 @@ defmodule Apiary.DatabaseUrl do
         do: url,
         else: URI.to_string(%{uri | query: join(query), userinfo: userinfo})
 
-    [url: url] ++ ssl ++ password
+    [url: url] ++ ssl ++ channel_binding ++ password
   end
 
   @doc """
@@ -99,18 +112,29 @@ defmodule Apiary.DatabaseUrl do
     """
   end
 
-  # The query's parts as written, without sslmode and sslrootcert, and the values of
-  # those two, decoded as Ecto decodes a query. The last of a repeated key wins, as in libpq.
+  defp channel_binding("require"), do: :require
+  defp channel_binding("prefer"), do: :prefer
+  defp channel_binding("disable"), do: :disable
+
+  defp channel_binding(mode) do
+    raise """
+    environment variable DATABASE_URL asks channel_binding=#{mode}, which Qory does not take.
+    Use channel_binding=require, channel_binding=prefer or channel_binding=disable.
+    """
+  end
+
+  # The query's parts as written, without the keys of @read, and the values of those
+  # keys, decoded as Ecto decodes a query. The last of a repeated key wins, as in libpq.
   defp split_query(query) do
     parts = raw_parts(query)
 
     params =
       parts
       |> Enum.map(&decode/1)
-      |> Enum.filter(fn {key, _value} -> key in ["sslmode", "sslrootcert"] end)
+      |> Enum.filter(fn {key, _value} -> key in @read end)
       |> Map.new()
 
-    {drop(parts, ["sslmode", "sslrootcert"]), params}
+    {drop(parts, @read), params}
   end
 
   defp raw_parts(nil), do: []

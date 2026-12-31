@@ -1954,6 +1954,44 @@ defmodule Apiary.Processes do
     Repo.all(from v in Version, where: v.workspace_id == ^id, order_by: [desc: v.number])
   end
 
+  @doc false
+  # by_id/3 is each process and each stage of `version`, the workspace's current one, by its
+  # id, with the processes and stages of `ids` that it has no more as the newest version that
+  # had them has them: its `process`, its `stage`, nil for a process, the `version` that has
+  # it, and `removed`, false for one of the current version and for one that a trial alone
+  # has. The other versions are read only where `version` lacks one of `ids`. None for a nil
+  # `version`.
+  @spec by_id(%Workspace{}, Version.t() | nil, [String.t()]) :: %{
+          String.t() => %{
+            process: map,
+            stage: map | nil,
+            version: Version.t(),
+            removed: boolean
+          }
+        }
+  def by_id(_workspace, nil, _ids), do: %{}
+
+  def by_id(%Workspace{} = workspace, %Version{} = version, ids) do
+    current = parts(version, false)
+
+    if Enum.all?(ids, &is_map_key(current, &1)) do
+      current
+    else
+      for past <- Enum.reverse(list_versions(workspace)), reduce: %{} do
+        parts -> Map.merge(parts, parts(past, past.status != :trial))
+      end
+      |> Map.merge(current)
+    end
+  end
+
+  defp parts(version, removed) do
+    for process <- processes(version),
+        stage <- [nil | List.wrap(process["stages"])],
+        id = (stage || process)["id"],
+        into: %{},
+        do: {id, %{process: process, stage: stage, version: version, removed: removed}}
+  end
+
   @doc """
   version_for/1 is the version the work item is in. In a member's act (`in_version/2`) it
   is the act's. Elsewhere it is the trial its newest run of its take in ran under, while

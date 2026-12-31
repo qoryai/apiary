@@ -745,6 +745,17 @@ defmodule Apiary.Stages.AcceptedGateTest do
       AcceptedGate.read(reload(ctx.work_item), version, Processes.stage(version, @ship))
     end
 
+    test "is asked of the owner only while no change request may still be accepted", ctx do
+      waiting = fn -> Apiary.WorkItems.Standing.waiting(ctx.scope).ids end
+      %{row: row} = change!(ctx, "shop")
+      at!(ctx.work_item, @ship)
+      assert waiting.() == []
+
+      # Its adapter is gone, so nothing says that it is accepted.
+      row |> Ecto.Changeset.change(adapter_id: nil) |> Repo.update!()
+      assert waiting.() == [ctx.work_item.id]
+    end
+
     test "from an old page is refused while the change requests pass the gate", ctx do
       change = change!(ctx, "shop")
       at!(ctx.work_item, @ship)

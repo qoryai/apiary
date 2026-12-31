@@ -106,8 +106,8 @@ defmodule ApiaryWeb.Contract.AdapterFeatureOffTest do
   end
 
   # The bodies an unsigned request is sent with, and the status a path the router does not
-  # know answers each: JSON, none, no JSON, no JSON over the routes' limit, and JSON over
-  # it, which the endpoint's parser still takes.
+  # know answers each: JSON, none, no JSON, and no JSON and JSON over the routes' limit,
+  # which is over that of the endpoint's parser too (`Plug.Parsers.JSON`, 1 MB).
   defp bodies do
     over = String.duplicate("x", RawBody.max_bytes(:adapter) + 1)
 
@@ -115,8 +115,8 @@ defmodule ApiaryWeb.Contract.AdapterFeatureOffTest do
       {"JSON", Jason.encode!(body()), 404},
       {"empty", "", 404},
       {"no JSON", "not json", 400},
-      {"no JSON over the limit", over, 400},
-      {"JSON over the limit", Jason.encode!(Map.put(body(), "padding", over)), 404}
+      {"no JSON over the limit", over, 413},
+      {"JSON over the limit", Jason.encode!(Map.put(body(), "padding", over)), 413}
     ]
   end
 

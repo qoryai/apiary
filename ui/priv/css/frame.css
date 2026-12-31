@@ -131,11 +131,6 @@
     min-width: 0;
     border-left: 1px solid var(--q-border-subtle);
   }
-  /* A phone's way back from the second panel to the first (below). */
-  .q-switcher-back {
-    display: none;
-    width: 100%;
-  }
   .q-switcher-search {
     display: flex;
     height: 2.75rem;
@@ -215,6 +210,11 @@
   .q-switcher-place[aria-current] {
     font-weight: 500;
   }
+  /* A phone's way back from the second panel to the first (below). */
+  .q-switcher-back {
+    display: none;
+    width: 100%;
+  }
   .q-switcher-none {
     color: var(--q-muted);
   }
@@ -285,6 +285,13 @@
   .q-brand-btn[aria-expanded="true"] {
     background-color: var(--color-base-300);
     color: var(--color-base-content);
+  }
+  /* The name alone, where the product has no menu. */
+  span.q-brand-btn,
+  span.q-brand-btn:hover {
+    background: none;
+    color: var(--q-muted);
+    cursor: default;
   }
   .q-brand-name {
     min-width: 0;
@@ -372,24 +379,15 @@
     .q-trail-up .q-trail-link {
       max-width: 8rem;
     }
-    /* After a kept organisation there is room for the page's name alone: the organisation
-       is its tile, the parent its back mark, the product's menu its mark, and each keeps
-       its name for a screen reader. */
-    .q-topbar:has(.q-trail-tile) .q-brand-name {
-      display: none;
-    }
+    /* A kept organisation is its tile, and keeps its name for a screen reader. */
     .q-trail-tile {
       flex-shrink: 0;
     }
-    .q-trail-tile .truncate,
-    .q-trail-tile ~ .q-trail-up .truncate {
+    .q-trail-tile .truncate {
       position: absolute;
       width: 1px;
       height: 1px;
       clip-path: inset(50%);
-    }
-    .q-trail-tile ~ .q-trail-up > .q-trail-sep {
-      display: none;
     }
   }
 }

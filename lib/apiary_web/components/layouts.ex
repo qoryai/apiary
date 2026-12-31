@@ -13,7 +13,7 @@ defmodule ApiaryWeb.Layouts do
   """
   use ApiaryWeb, :html
 
-  alias Apiary.Access
+  alias Apiary.{Access, ConnectedApplications}
   alias ApiaryWeb.Nav.Entry
 
   # Embed all files in layouts/* within this module.
@@ -398,7 +398,8 @@ defmodule ApiaryWeb.Layouts do
   core's Mail and Configuration last; the core's each for an instance admin who may take
   its page's action, asked in their instance scope (`Apiary.Access.instance_scope/1`):
   General `instance.rename` or `instance.support_save`, Features
-  `instance.features_save`, Workspace types `workspace_type.edit`,
+  `instance.features_save`, Applications `connected_application.create`, Workspace types
+  `workspace_type.edit`,
   Adapters, Pool and gateway, and Machine types `instance.read_factory`, Diagnostics keys
   `instance.read_observability`, Mail `instance.mail_save`, Configuration
   `instance.configure`. It
@@ -516,6 +517,19 @@ defmodule ApiaryWeb.Layouts do
           place: :instance
         }
 
+    # The applications people open with their account here. After the edition's, before
+    # Workspace types.
+    applications =
+      may?.(:"connected_application.create") &&
+        %Entry{
+          section: :instance,
+          key: :applications,
+          label: gettext("Applications"),
+          icon: "hero-window",
+          path: ~p"/instance/applications",
+          place: :instance
+        }
+
     configuration =
       may?.(:"instance.configure") &&
         %Entry{
@@ -530,8 +544,8 @@ defmodule ApiaryWeb.Layouts do
     for %Entry{} = entry <-
           [general, features] ++
             ApiaryWeb.Edition.instance_sections(scope) ++
-            [workspace_types, adapters, nodes, machine_types, diagnostics_keys, mail] ++
-            [configuration],
+            [applications, workspace_types, adapters, nodes, machine_types, diagnostics_keys] ++
+            [mail, configuration],
         do: %{entry | place: :instance, section: entry.section || :instance}
   end
 
@@ -780,94 +794,57 @@ defmodule ApiaryWeb.Layouts do
       )
 
     ~H"""
-    <a
-      id="skip-to-content"
-      href="#main"
-      phx-mounted={JS.ignore_attributes(["inert"])}
-      class="btn btn-sm sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70]"
-    >
-      {gettext("Skip to content")}
-    </a>
-
-    <div id="shell" class="min-h-dvh min-w-0 bg-base-100" phx-hook="NavDrawer">
-      <.top_bar
-        scope={@scope}
-        user={@user}
-        organisation={@organisation}
-        workspace={@workspace}
-        memberships={@memberships}
-        place={@place}
-        nav={@nav}
-        nav_entries={@nav_entries}
-        crumb={@crumb}
-        trail={@trail}
-        sidebar={@sidebar}
-        instance={@instance}
-        instance_path={@instance_path}
-        section={@section}
-        second={@second}
-        menus={@menus}
-      />
-
-      <div :if={@sidebar} class="drawer md:drawer-open">
-        <input
-          id="nav-drawer"
-          type="checkbox"
-          class="drawer-toggle"
-          phx-update="ignore"
-          tabindex="-1"
-          aria-hidden="true"
+    <QoryUI.Frame.shell width={@width}>
+      <:bar>
+        <.top_bar
+          scope={@scope}
+          user={@user}
+          organisation={@organisation}
+          workspace={@workspace}
+          memberships={@memberships}
+          place={@place}
+          nav={@nav}
+          nav_entries={@nav_entries}
+          crumb={@crumb}
+          trail={@trail}
+          sidebar={@sidebar}
+          instance={@instance}
+          instance_path={@instance_path}
+          section={@section}
+          second={@second}
+          menus={@menus}
         />
-
-        <div class="drawer-side z-50 md:top-12 md:z-20 md:h-[calc(100dvh-3rem)]">
-          <label for="nav-drawer" class="drawer-overlay" aria-hidden="true"></label>
-          <.sidebar
-            place={@level}
-            nav={@nav}
-            groups={@groups}
-            foot={@foot}
-            settings_page={@settings_page}
-            pins={@pins}
-            target={@target}
-            counts={@counts}
-            second={@second}
-            instance_path={@instance_path}
-            organisation={@organisation}
-            menus={@menus}
-            set_up={@set_up}
-            set_up_step={@set_up_step}
-          />
-        </div>
-
-        <div
-          id="shell-content"
-          class={[
-            "drawer-content flex min-h-[calc(100dvh-3rem)] min-w-0 flex-col",
-            @second && "q-has-second"
-          ]}
-          phx-mounted={JS.ignore_attributes(["inert"])}
-        >
-          <.second_column :if={@second} second={@second} counts={@counts} />
-          <.content width={@width}>
-            <%!-- The notices sit above the page's title, which takes the focus on a live
-               navigation: the script describes the title by them (`#shell-notices`), so
-               a screen reader reads them. No box of its own: the page's grid is theirs. --%>
-            <div :if={@show_notices} id="shell-notices" class="contents">
-              <.notices scope={@scope} organisation={@organisation} counts={@counts} />
-            </div>
-            {render_slot(@inner_block)}
-          </.content>
-        </div>
+      </:bar>
+      <:side :if={@sidebar}>
+        <.sidebar
+          place={@level}
+          nav={@nav}
+          groups={@groups}
+          foot={@foot}
+          settings_page={@settings_page}
+          pins={@pins}
+          target={@target}
+          counts={@counts}
+          second={@second}
+          instance_path={@instance_path}
+          organisation={@organisation}
+          menus={@menus}
+          set_up={@set_up}
+          set_up_step={@set_up_step}
+        />
+      </:side>
+      <:column :if={@second}><.second_column second={@second} counts={@counts} /></:column>
+      <%!-- The notices sit above the page's title, which takes the focus on a live
+           navigation: the script describes the title by them (`#shell-notices`), so
+           a screen reader reads them. No box of its own: the page's grid is theirs. --%>
+      <div :if={@sidebar && @show_notices} id="shell-notices" class="contents">
+        <.notices scope={@scope} organisation={@organisation} counts={@counts} />
       </div>
-
-      <div :if={!@sidebar} id="shell-content" class="flex min-w-0 flex-col">
-        <.content width={@width}>{render_slot(@inner_block)}</.content>
-      </div>
-
+      {render_slot(@inner_block)}
       <%!-- The palette asks the sidebar's level: on a person's own page or an Instance
            page shown with a workspace's sidebar, that workspace, as the frame shows. --%>
-      <.palette :if={@organisation} scope={@scope} place={@level} />
-    </div>
+      <:overlay :if={@organisation}><.palette scope={@scope} place={@level} /></:overlay>
+    </QoryUI.Frame.shell>
 
     <%!-- One announcer for the copies of a page's many rows, which have none of their own. --%>
     <p id="copy-announcer" class="sr-only" role="status" phx-update="ignore"></p>
@@ -1046,54 +1023,39 @@ defmodule ApiaryWeb.Layouts do
       assigns
       |> assign(:new_entries, new_entries(assigns.scope, new_place))
       |> assign(:account_entries, account_menu_entries(assigns.scope))
+      |> assign(:crumbs, assigns.user && crumbs(assigns))
 
     ~H"""
-    <header
-      id="top-bar"
-      aria-label={gettext("Top bar")}
-      class="q-topbar"
-      phx-mounted={JS.ignore_attributes(["inert"])}
+    <QoryUI.Frame.top_bar
+      drawer={@sidebar}
+      crumbs={@crumbs}
+      page_base={
+        @menus && @menus.workspace && (@menus.organisation_menu? || @menus.workspace_menu?) &&
+          ~p"/#{@organisation}/#{@menus.workspace}"
+      }
     >
-      <button
-        :if={@sidebar}
-        id="nav-drawer-open"
-        type="button"
-        data-drawer-open
-        class="btn btn-ghost btn-square btn-sm md:hidden"
-        aria-label={gettext("Open menu")}
-        aria-controls="sidebar"
-        aria-expanded="false"
-        phx-mounted={JS.ignore_attributes(["aria-expanded"])}
-      >
-        <.icon name="hero-bars-3" class="size-5" />
-      </button>
-      <.brand_menu
-        :if={!@sidebar}
-        version={version()}
-        direction="down"
-        instance_path={@instance_path}
-      />
-
-      <.breadcrumb
-        :if={@user}
-        scope={@scope}
-        organisation={@organisation}
-        workspace={@workspace}
-        memberships={@memberships}
-        place={@place}
-        nav={@nav}
-        nav_entries={@nav_entries}
-        crumb={@crumb}
-        trail={@trail}
-        instance={@instance}
-        here={@section || @nav}
-        second={@second}
-        menus={@menus}
-      />
-
-      <div class="flex-1"></div>
-
-      <div class="flex flex-none items-center gap-1.5 md:gap-2">
+      <:start :if={!@sidebar}>
+        <.brand_menu version={version()} direction="down" instance_path={@instance_path} />
+      </:start>
+      <:menu :if={@menus && @menus.organisation_menu?}>
+        <.organisation_menu
+          organisation={@organisation}
+          workspace={@menus.workspace}
+          places={@menus.places}
+          nav={@nav}
+          switcher_entries={@menus.switcher_entries}
+        />
+      </:menu>
+      <:menu :if={@menus && @menus.workspace_menu?}>
+        <.workspace_menu
+          organisation={@organisation}
+          workspace={@menus.workspace}
+          workspaces={@menus.workspaces}
+          nav={@nav}
+          entries={@menus.workspace_entries}
+        />
+      </:menu>
+      <:actions>
         <button
           :if={@organisation}
           id="palette-open"
@@ -1110,343 +1072,119 @@ defmodule ApiaryWeb.Layouts do
           <kbd class="q-jump-kbd" aria-hidden="true">⌘K</kbd>
         </button>
         <.new_menu :if={@new_entries != []} entries={@new_entries} />
+      </:actions>
+      <:account :if={@user}>
         <.account_menu
-          :if={@user}
           user={@user}
           organisation={@organisation}
           scope={@scope}
           entries={@account_entries}
         />
-      </div>
-    </header>
+      </:account>
+    </QoryUI.Frame.top_bar>
     """
   end
 
-  # Where the page is: the organisation and the workspace, each a link to its home, and
-  # the page's own segments. On a page of an organisation's or a workspace's settings the
-  # frame writes the level ("Workspace settings", leading to its General) and the section
-  # before them (`settings_trail/4`), and the page adds only what follows the section.
-  # The chevron beside the organisation opens the organisation menu, with more than one
-  # place to go or an edition's entry after the places; the one beside the workspace opens
-  # the workspace menu, with another workspace of the organisation to go to or an
-  # edition's entry for it (`menus/5`). A phone's bar names the page alone, so there the
-  # drawer's head opens the two menus (`drawer_place/1`). A person's own page names itself.
-  attr :scope, :any, required: true
-  attr :organisation, :any, required: true
-  attr :workspace, :any, required: true
-  attr :memberships, :list, required: true
-  attr :place, :atom, required: true
-  attr :nav, :atom, required: true
-  attr :nav_entries, :list, required: true
-  attr :crumb, :list, required: true
-  attr :trail, :map, default: nil
-  attr :instance, :list, default: []
-  attr :here, :atom, default: nil
-  attr :second, :map, default: nil
-  attr :menus, :map, default: nil
+  # Where the page is, the segments of `QoryUI.Frame.top_bar/1`: the organisation and the
+  # workspace, each a link to its home, and the page's own segments. On a page of an
+  # organisation's or a workspace's settings the frame writes the level ("Workspace
+  # settings", leading to its General) and the section before them (`settings_trail/4`),
+  # and the page adds only what follows the section. The chevron beside the organisation
+  # opens the organisation menu, with more than one place to go or an edition's entry after
+  # the places; the one beside the workspace opens the workspace menu, with another
+  # workspace of the organisation to go to or an edition's entry for it (`menus/5`). A
+  # phone's bar names the page alone, or the page and its parent (`phone: :back`), so there
+  # the drawer's head opens the two menus (`drawer_place/1`). A person's own page names
+  # itself.
+  defp crumbs(%{place: :person} = assigns) do
+    here = Enum.find(assigns.nav_entries, &(&1.place == :person and &1.key == assigns.nav))
 
-  defp breadcrumb(%{place: :person} = assigns) do
-    assigns =
-      assign(
-        assigns,
-        :here,
-        Enum.find(assigns.nav_entries, &(&1.place == :person and &1.key == assigns.nav))
-      )
-
-    ~H"""
-    <nav id="breadcrumb" aria-label={gettext("Where you are")} class="q-trail-nav">
-      <ol class="q-trail">
-        <li class={["q-trail-item", (@here || @crumb != []) && "q-trail-lead"]}>
-          <.link navigate={~p"/users/settings"} class="q-trail-link">
-            <span class="truncate">{gettext("Your settings")}</span>
-          </.link>
-        </li>
-        <li
-          :if={@here}
-          class={["q-trail-item", @crumb != [] && "q-trail-lead", up?(@crumb) && "q-trail-up"]}
-        >
-          <span class="q-trail-sep max-md:hidden" aria-hidden="true">/</span>
-          <.link
-            :if={@crumb != []}
-            navigate={Entry.path(@here, @organisation, @workspace)}
-            class="q-trail-link"
-          >
-            <.trail_back :if={up?(@crumb)} /><span class="truncate">{@here.label}</span>
-          </.link>
-          <span :if={@crumb == []} class="q-trail-link q-trail-page" aria-current="page">
-            <span class="truncate">{@here.label}</span>
-          </span>
-        </li>
-        <.crumbs crumb={@crumb} />
-      </ol>
-    </nav>
-    """
+    [%{label: gettext("Your settings"), navigate: ~p"/users/settings"}] ++
+      here_crumb(here, assigns) ++ page_crumbs(assigns.crumb)
   end
 
   # An Instance page: Instance settings, leading to its first section, then the section
   # and what the page adds. With one section, and so no second column whose disclosure
   # names the level on a phone, a phone's bar keeps Instance settings before the section.
-  defp breadcrumb(%{place: :instance} = assigns) do
-    assigns =
-      assigns
-      |> assign(:first, List.first(assigns.instance))
-      |> assign(:here, Enum.find(assigns.instance, &(&1.key == assigns.here)))
-      |> assign(:keep, is_nil(assigns.second) and assigns.crumb == [])
+  defp crumbs(%{place: :instance} = assigns) do
+    here = Enum.find(assigns.instance, &(&1.key == (assigns.section || assigns.nav)))
+    keep? = is_nil(assigns.second) and assigns.crumb == []
 
-    ~H"""
-    <nav id="breadcrumb" aria-label={gettext("Where you are")} class="q-trail-nav">
-      <ol class="q-trail">
-        <li class={["q-trail-item", (@here || @crumb != []) && !@keep && "q-trail-lead"]}>
-          <.link
-            :if={@first}
-            navigate={Entry.path(@first, @organisation, @workspace)}
-            class="q-trail-link"
-          >
-            <span class="truncate">{gettext("Instance settings")}</span>
-          </.link>
-          <span :if={!@first} class="q-trail-link q-trail-page">
-            <span class="truncate">{gettext("Instance settings")}</span>
-          </span>
-        </li>
-        <li
-          :if={@here}
-          class={["q-trail-item", @crumb != [] && "q-trail-lead", up?(@crumb) && "q-trail-up"]}
-        >
-          <span class={["q-trail-sep", !@keep && "max-md:hidden"]} aria-hidden="true">/</span>
-          <.link
-            :if={@crumb != []}
-            navigate={Entry.path(@here, @organisation, @workspace)}
-            class="q-trail-link"
-          >
-            <.trail_back :if={up?(@crumb)} /><span class="truncate">{@here.label}</span>
-          </.link>
-          <span :if={@crumb == []} class="q-trail-link q-trail-page" aria-current="page">
-            <span class="truncate">{@here.label}</span>
-          </span>
-        </li>
-        <.crumbs crumb={@crumb} />
-      </ol>
-    </nav>
-    """
+    [
+      %{
+        label: gettext("Instance settings"),
+        navigate: instance_path(assigns.instance, assigns.organisation, assigns.workspace),
+        phone: if(keep?, do: :keep)
+      }
+    ] ++ here_crumb(here, assigns) ++ page_crumbs(assigns.crumb)
   end
 
-  defp breadcrumb(%{organisation: nil} = assigns) do
-    ~H"""
-    <nav id="breadcrumb" aria-label={gettext("Where you are")} class="q-trail-nav"></nav>
-    """
+  defp crumbs(%{organisation: nil}), do: []
+
+  defp crumbs(%{organisation: organisation, menus: %{workspace: workspace} = menus} = assigns) do
+    [
+      %{
+        label: organisation.name,
+        avatar: true,
+        navigate: ~p"/#{organisation}",
+        menu: menus.organisation_menu? && "organisation-menu",
+        menu_label: gettext("Switch organisation, current: %{name}", name: organisation.name)
+      }
+    ] ++
+      if(workspace,
+        do: [
+          %{
+            label: workspace.name,
+            place: true,
+            navigate: ~p"/#{organisation}/#{workspace}",
+            menu: menus.workspace_menu? && "workspace-menu",
+            menu_label: gettext("Switch workspace, current: %{name}", name: workspace.name)
+          }
+        ],
+        else: []
+      ) ++ settings_crumbs(assigns.trail, assigns.crumb) ++ page_crumbs(assigns.crumb)
   end
 
-  defp breadcrumb(assigns) do
-    %{organisation_menu?: organisation_menu?, workspace_menu?: workspace_menu?} =
-      menus = assigns.menus
+  # The section of Your settings or of the Instance that the page is in.
+  defp here_crumb(nil, _assigns), do: []
 
-    assigns =
-      assigns
-      |> assign(menus)
-      |> assign(:menus?, organisation_menu? or workspace_menu?)
-      |> assign(:after_place, assigns.trail != nil or assigns.crumb != [])
-
-    ~H"""
-    <nav id="breadcrumb" aria-label={gettext("Where you are")} class="q-trail-nav">
-      <div
-        id={if @menus?, do: "breadcrumb-menus", else: "organisation-block"}
-        class="contents"
-        phx-hook={@menus? && "Switcher"}
-        data-page-base={@menus? && @workspace && ~p"/#{@organisation}/#{@workspace}"}
-      >
-        <ol class="q-trail">
-          <li class={[
-            "q-trail-item",
-            (@workspace || @after_place) && "q-trail-lead"
-          ]}>
-            <.link
-              navigate={~p"/#{@organisation}"}
-              class="q-trail-link"
-              title={@organisation.name}
-            >
-              <.avatar name={@organisation.name} kind="organisation" size="xs" />
-              <span class="truncate">{@organisation.name}</span>
-            </.link>
-            <.switcher_button
-              :if={@organisation_menu?}
-              id="organisation-menu-button"
-              controls="organisation-menu"
-              label={gettext("Switch organisation, current: %{name}", name: @organisation.name)}
-            />
-          </li>
-          <li
-            :if={@workspace}
-            class={["q-trail-item", @after_place && "q-trail-lead"]}
-          >
-            <span class="q-trail-sep max-md:hidden" aria-hidden="true">/</span>
-            <.link
-              navigate={~p"/#{@organisation}/#{@workspace}"}
-              class="q-trail-link"
-              title={@workspace.name}
-            >
-              <span class="truncate">{@workspace.name}</span>
-            </.link>
-            <.switcher_button
-              :if={@workspace_menu?}
-              id="workspace-menu-button"
-              controls="workspace-menu"
-              label={gettext("Switch workspace, current: %{name}", name: @workspace.name)}
-            />
-          </li>
-          <.settings_crumbs :if={@trail} trail={@trail} crumb={@crumb} />
-          <.crumbs crumb={@crumb} />
-        </ol>
-
-        <.organisation_menu
-          :if={@organisation_menu?}
-          organisation={@organisation}
-          workspace={@workspace}
-          places={@places}
-          nav={@nav}
-          switcher_entries={@switcher_entries}
-        />
-        <.workspace_menu
-          :if={@workspace_menu?}
-          organisation={@organisation}
-          workspace={@workspace}
-          workspaces={@workspaces}
-          nav={@nav}
-          entries={@workspace_entries}
-        />
-      </div>
-    </nav>
-    """
+  defp here_crumb(entry, %{crumb: crumb, organisation: organisation, workspace: workspace}) do
+    path = if(crumb != [], do: Entry.path(entry, organisation, workspace))
+    [%{label: entry.label, navigate: path, phone: :back}]
   end
 
   # The level's segments of a page of its settings (`settings_trail/4`): the level, a link
   # to its General, then the section, the page itself unless the page adds segments after
   # it.
-  attr :trail, :map, required: true
-  attr :crumb, :list, required: true
+  defp settings_crumbs(nil, _crumb), do: []
 
-  defp settings_crumbs(assigns) do
-    assigns = assign(assigns, :last, if(assigns.trail.section, do: :section, else: :level))
-
-    ~H"""
-    <li class={[
-      "q-trail-item",
-      (@last == :section || @crumb != []) && "q-trail-lead",
-      @last == :level && up?(@crumb) && "q-trail-up"
-    ]}>
-      <span class="q-trail-sep max-md:hidden" aria-hidden="true">/</span>
-      <.link
-        :if={@last == :section || @crumb != []}
-        id="breadcrumb-settings"
-        navigate={@trail.path}
-        class="q-trail-link"
-      >
-        <.trail_back :if={@last == :level && up?(@crumb)} /><span class="truncate">{@trail.label}</span>
-      </.link>
-      <span
-        :if={@last == :level && @crumb == []}
-        id="breadcrumb-settings"
-        class="q-trail-link q-trail-page"
-        aria-current="page"
-      >
-        <span class="truncate">{@trail.label}</span>
-      </span>
-    </li>
-    <li
-      :if={@trail.section}
-      class={["q-trail-item", @crumb != [] && "q-trail-lead", up?(@crumb) && "q-trail-up"]}
-    >
-      <span class="q-trail-sep max-md:hidden" aria-hidden="true">/</span>
-      <.link
-        :if={@crumb != []}
-        id="breadcrumb-section"
-        navigate={@trail.section.path}
-        class="q-trail-link"
-      >
-        <.trail_back :if={up?(@crumb)} /><span class="truncate">{@trail.section.label}</span>
-      </.link>
-      <span
-        :if={@crumb == []}
-        id="breadcrumb-section"
-        class="q-trail-link q-trail-page"
-        aria-current="page"
-      >
-        <span class="truncate">{@trail.section.label}</span>
-      </span>
-    </li>
-    """
+  defp settings_crumbs(%{section: nil} = trail, crumb) do
+    path = if(crumb != [], do: trail.path)
+    [%{id: "breadcrumb-settings", label: trail.label, navigate: path, phone: :back}]
   end
 
-  # The page's own segments of the breadcrumb, after where the page is: each a link but
-  # the page itself, the last, which is current. The one before the last, when it is a
-  # link, is the page's parent, which a phone's bar keeps (`up?/1`).
-  attr :crumb, :list, required: true
+  defp settings_crumbs(%{section: section} = trail, crumb) do
+    path = if(crumb != [], do: section.path)
 
-  defp crumbs(assigns) do
-    ~H"""
-    <li
-      :for={{crumb, i} <- Enum.with_index(@crumb)}
-      class={[
-        "q-trail-item",
-        i < length(@crumb) - 1 && "q-trail-lead",
-        i == length(@crumb) - 2 && link?(crumb) && "q-trail-up"
-      ]}
-    >
-      <span class="q-trail-sep max-md:hidden" aria-hidden="true">/</span>
-      <.link
-        :if={link?(crumb)}
-        navigate={crumb[:navigate]}
-        patch={crumb[:patch]}
-        class="q-trail-link"
-      >
-        <.trail_back :if={i == length(@crumb) - 2} /><span class="truncate" title={crumb[:title]}>{render_slot(
-          crumb
-        )}</span>
-      </.link>
-      <span
-        :if={!link?(crumb)}
-        class="q-trail-link q-trail-page"
-        aria-current={i == length(@crumb) - 1 && "page"}
-      >
-        <span class="truncate" title={crumb[:title]}>{render_slot(crumb)}</span>
-      </span>
-    </li>
-    """
+    [
+      %{id: "breadcrumb-settings", label: trail.label, navigate: trail.path},
+      %{id: "breadcrumb-section", label: section.label, navigate: path, phone: :back}
+    ]
   end
 
-  defp link?(crumb), do: is_binary(crumb[:navigate]) or is_binary(crumb[:patch])
+  # The page's own segments, after where the page is: each a link but the page itself.
+  defp page_crumbs(slots) do
+    for slot <- slots do
+      assigns = %{slot: slot}
 
-  # Whether the segment before the page's one segment, where the frame writes it (the
-  # section of a level's settings, of Your settings, of the Instance), is the page's
-  # parent: a phone's bar names the parent, a link back, before the page; on a section's
-  # own page, which adds no segment, the bar names the page alone.
-  defp up?(crumb), do: length(crumb) == 1
-
-  # The parent's mark on a phone, before its words; hidden from the wider bar.
-  defp trail_back(assigns) do
-    ~H"""
-    <.icon name="hero-chevron-left-micro" class="q-trail-back" />
-    """
-  end
-
-  attr :id, :string, required: true
-  attr :controls, :string, required: true
-  attr :label, :string, required: true
-
-  defp switcher_button(assigns) do
-    ~H"""
-    <button
-      id={@id}
-      type="button"
-      class="q-trail-chev"
-      data-switcher-open
-      aria-expanded="false"
-      aria-controls={@controls}
-      aria-label={@label}
-      phx-mounted={JS.ignore_attributes(["aria-expanded"])}
-    >
-      <.icon name="hero-chevron-up-down-micro" class="size-4" />
-    </button>
-    """
+      %{
+        label: ~H"{render_slot(@slot)}",
+        title: slot[:title],
+        navigate: slot[:navigate],
+        patch: slot[:patch],
+        phone: :back
+      }
+    end
   end
 
   # The organisation menu, two panels under a search. On the left the organisations the
@@ -1473,161 +1211,77 @@ defmodule ApiaryWeb.Layouts do
 
   defp organisation_menu(assigns) do
     listed = switcher_places(assigns.places)
+    open = open_place(listed, assigns.organisation, assigns.workspace)
 
-    assigns =
-      assigns
-      |> assign(:listed, listed)
-      |> assign(:open, open_place(listed, assigns.organisation, assigns.workspace))
+    items =
+      for {%{organisation: %{name: name, slug: slug} = organisation} = place, workspaces} <-
+            listed do
+        %{
+          key: slug,
+          id: "switch-#{slug}",
+          name: name,
+          words: [name, slug],
+          href: switch_organisation_path(assigns.nav, organisation),
+          current: place.organisation_id == open,
+          children:
+            for {in_organisation, w} when w != nil <- workspaces do
+              %{
+                id: switch_id(place, in_organisation, w),
+                name: switch_label(place, in_organisation, w),
+                words: switch_words(place, in_organisation, w),
+                href: switch_workspace_path(assigns.nav, in_organisation, w),
+                current: current_workspace?(w, assigns.workspace)
+              }
+            end
+        }
+      end
+
+    links = [
+      %{
+        key: :organisations,
+        label: gettext("Your organisations"),
+        icon: "hero-building-office-2",
+        href: ~p"/users/organisations"
+      }
+      | menu_links(assigns.switcher_entries, assigns.organisation, assigns.workspace)
+    ]
+
+    assigns = assign(assigns, items: items, links: links)
 
     ~H"""
-    <div
+    <QoryUI.Frame.switcher
       id="organisation-menu"
-      class="q-switcher q-switcher-two"
-      role="group"
-      aria-label={gettext("Switch organisation")}
-      hidden
-      phx-mounted={JS.ignore_attributes(["hidden", "data-view"])}
-    >
-      <div class="q-switcher-search">
-        <.icon name="hero-magnifying-glass" class="size-4 flex-none text-faint" />
-        <input
-          id="organisation-menu-search"
-          type="text"
-          autocomplete="off"
-          spellcheck="false"
-          aria-label={gettext("Find an organisation or workspace")}
-          aria-controls="organisation-menu-places"
-          placeholder={gettext("Find an organisation or workspace…")}
-        />
-      </div>
-      <div class="q-switcher-cols">
-        <div id="organisation-menu-places" class="q-switcher-list q-switcher-main" data-panel>
-          <section class="q-switcher-group" data-group>
-            <h3 id="organisation-menu-group" class="q-switcher-heading">
-              {gettext("Your organisations")}
-            </h3>
-            <ul aria-labelledby="organisation-menu-group">
-              <li
-                :for={{place, _workspaces} <- @listed}
-                class="q-switcher-org"
-                data-org={place.organisation.slug}
-                data-search={search_text([place.organisation.name, place.organisation.slug])}
-              >
-                <.link
-                  id={"switch-#{place.organisation.slug}"}
-                  href={switch_organisation_path(@nav, place.organisation)}
-                  class="q-switcher-place"
-                  aria-current={open?(place, @open) && "true"}
-                  data-switch
-                >
-                  <.avatar name={place.organisation.name} kind="organisation" size="xs" />
-                  <span class="truncate" title={place.organisation.name}>
-                    {place.organisation.name}
-                  </span>
-                  <.icon
-                    :if={open?(place, @open)}
-                    name="hero-check-micro"
-                    class="ml-auto size-4 flex-none text-accent"
-                  />
-                </.link>
-                <button
-                  type="button"
-                  class="q-switcher-more"
-                  aria-label={
-                    gettext("Show the workspaces of %{name}", name: place.organisation.name)
-                  }
-                  aria-controls="organisation-menu-workspaces"
-                  aria-expanded={to_string(open?(place, @open))}
-                  phx-mounted={JS.ignore_attributes(["aria-expanded"])}
-                  data-show
-                >
-                  <.icon name="hero-chevron-right-micro" class="size-4" />
-                </button>
-              </li>
-            </ul>
-          </section>
-          <p id="organisation-menu-empty" class="q-switcher-empty" hidden>
-            {gettext("No organisation or workspace matches.")}
-          </p>
-          <%!-- What the search left, said by the Switcher hook in these words. --%>
-          <p
-            id="organisation-menu-status"
-            role="status"
-            class="sr-only"
-            data-none={gettext("No organisation or workspace matches.")}
-            data-one={gettext("1 organisation matches.")}
-            data-other={gettext("%{count} organisations match.", count: "%{count}")}
-          >
-          </p>
-        </div>
-        <div id="organisation-menu-workspaces" class="q-switcher-list q-switcher-side" data-panel>
-          <%!-- A phone shows one panel at a time: this one leads back to the other. --%>
-          <button type="button" class="q-switcher-place q-switcher-back" data-back>
-            <.icon name="hero-chevron-left-micro" class="size-4 text-faint" />
-            {gettext("Organisations")}
-          </button>
-          <section
-            :for={{place, workspaces} <- @listed}
-            id={"organisation-menu-of-#{place.organisation.slug}"}
-            data-workspaces={place.organisation.slug}
-            hidden={!open?(place, @open)}
-            phx-mounted={JS.ignore_attributes(["hidden"])}
-          >
-            <h3
-              id={"organisation-menu-heading-#{place.organisation.slug}"}
-              class="q-switcher-heading"
-            >
-              {gettext("Workspaces of %{name}", name: place.organisation.name)}
-            </h3>
-            <ul aria-labelledby={"organisation-menu-heading-#{place.organisation.slug}"}>
-              <li :for={{in_organisation, w} <- workspaces}>
-                <.link
-                  :if={w}
-                  id={switch_id(place, in_organisation, w)}
-                  href={switch_workspace_path(@nav, in_organisation, w)}
-                  class="q-switcher-place"
-                  aria-current={current_workspace?(w, @workspace) && "true"}
-                  data-switch
-                  data-search={search_text(switch_words(place, in_organisation, w))}
-                >
-                  <span class="truncate" title={switch_label(place, in_organisation, w)}>
-                    {switch_label(place, in_organisation, w)}
-                  </span>
-                  <.icon
-                    :if={current_workspace?(w, @workspace)}
-                    name="hero-check-micro"
-                    class="ml-auto size-4 flex-none text-accent"
-                  />
-                </.link>
-                <span :if={!w} class="q-switcher-place q-switcher-none">
-                  {gettext("No workspace yet")}
-                </span>
-              </li>
-            </ul>
-          </section>
-        </div>
-      </div>
-      <div class="q-switcher-foot">
-        <.link
-          id="organisation-menu-organisations"
-          href={~p"/users/organisations"}
-          class="q-switcher-place"
-        >
-          <.icon name="hero-building-office-2" class="size-4 text-faint" />
-          {gettext("Your organisations")}
-        </.link>
-        <.link
-          :for={entry <- @switcher_entries}
-          id={"organisation-menu-#{entry.key}"}
-          navigate={Entry.path(entry, @organisation, @workspace)}
-          class="q-switcher-place"
-        >
-          <.icon name={entry.icon} class="size-4 text-faint" />
-          {entry.label}
-        </.link>
-      </div>
-    </div>
+      items={@items}
+      links={@links}
+      words={
+        %{
+          label: gettext("Switch organisation"),
+          search: gettext("Find an organisation or workspace"),
+          placeholder: gettext("Find an organisation or workspace…"),
+          heading: gettext("Your organisations"),
+          none: gettext("No organisation or workspace matches."),
+          one: gettext("1 organisation matches."),
+          other: gettext("%{count} organisations match.", count: "%{count}"),
+          show: gettext("Show the workspaces of %{name}", name: "%{name}"),
+          children: gettext("Workspaces of %{name}", name: "%{name}"),
+          back: gettext("Organisations"),
+          empty: gettext("No workspace yet")
+        }
+      }
+    />
     """
+  end
+
+  # An edition's entries as links at a menu's foot.
+  defp menu_links(entries, organisation, workspace) do
+    for entry <- entries do
+      %{
+        key: entry.key,
+        label: entry.label,
+        icon: entry.icon,
+        navigate: Entry.path(entry, organisation, workspace)
+      }
+    end
   end
 
   # The workspace menu: a search on top, then this organisation's workspaces the person
@@ -1641,76 +1295,37 @@ defmodule ApiaryWeb.Layouts do
   attr :entries, :list, required: true
 
   defp workspace_menu(assigns) do
+    items =
+      for w <- assigns.workspaces do
+        %{
+          key: w.slug,
+          name: w.name,
+          words: [w.name, w.slug],
+          href: switch_workspace_path(assigns.nav, assigns.organisation, w),
+          current: current_workspace?(w, assigns.workspace)
+        }
+      end
+
+    links = menu_links(assigns.entries, assigns.organisation, assigns.workspace)
+    assigns = assign(assigns, items: items, links: links)
+
     ~H"""
-    <div
+    <QoryUI.Frame.switcher
       id="workspace-menu"
-      class="q-switcher q-switcher-one"
-      role="group"
-      aria-label={gettext("Switch workspace")}
-      hidden
-      phx-mounted={JS.ignore_attributes(["hidden", "style"])}
-    >
-      <div class="q-switcher-search">
-        <.icon name="hero-magnifying-glass" class="size-4 flex-none text-faint" />
-        <input
-          id="workspace-menu-search"
-          type="text"
-          autocomplete="off"
-          spellcheck="false"
-          aria-label={gettext("Find a workspace")}
-          aria-controls="workspace-menu-places"
-          placeholder={gettext("Find a workspace…")}
-        />
-      </div>
-      <div id="workspace-menu-places" class="q-switcher-list" data-panel>
-        <h3 id="workspace-menu-heading" class="q-switcher-heading">
-          {gettext("Workspaces of %{name}", name: @organisation.name)}
-        </h3>
-        <ul aria-labelledby="workspace-menu-heading">
-          <li :for={w <- @workspaces}>
-            <.link
-              id={"workspace-menu-switch-#{w.slug}"}
-              href={switch_workspace_path(@nav, @organisation, w)}
-              class="q-switcher-place"
-              aria-current={current_workspace?(w, @workspace) && "true"}
-              data-switch
-              data-search={search_text([w.name, w.slug])}
-            >
-              <span class="truncate" title={w.name}>{w.name}</span>
-              <.icon
-                :if={current_workspace?(w, @workspace)}
-                name="hero-check-micro"
-                class="ml-auto size-4 flex-none text-accent"
-              />
-            </.link>
-          </li>
-        </ul>
-        <p id="workspace-menu-empty" class="q-switcher-empty" hidden>
-          {gettext("No workspace matches.")}
-        </p>
-        <%!-- What the search left, said by the Switcher hook in these words. --%>
-        <p
-          id="workspace-menu-status"
-          role="status"
-          class="sr-only"
-          data-none={gettext("No workspace matches.")}
-          data-one={gettext("1 workspace matches.")}
-          data-other={gettext("%{count} workspaces match.", count: "%{count}")}
-        >
-        </p>
-      </div>
-      <div :if={@entries != []} class="q-switcher-foot">
-        <.link
-          :for={entry <- @entries}
-          id={"workspace-menu-#{entry.key}"}
-          navigate={Entry.path(entry, @organisation, @workspace)}
-          class="q-switcher-place"
-        >
-          <.icon name={entry.icon} class="size-4 text-faint" />
-          {entry.label}
-        </.link>
-      </div>
-    </div>
+      items={@items}
+      links={@links}
+      words={
+        %{
+          label: gettext("Switch workspace"),
+          search: gettext("Find a workspace"),
+          placeholder: gettext("Find a workspace…"),
+          heading: gettext("Workspaces of %{name}", name: @organisation.name),
+          none: gettext("No workspace matches."),
+          one: gettext("1 workspace matches."),
+          other: gettext("%{count} workspaces match.", count: "%{count}")
+        }
+      }
+    />
     """
   end
 
@@ -1831,17 +1446,8 @@ defmodule ApiaryWeb.Layouts do
   defp by_name(list, named \\ & &1),
     do: Enum.sort_by(list, &{String.downcase(named.(&1).name), named.(&1).slug})
 
-  defp open?(place, open), do: place.organisation_id == open
-
   defp current_workspace?(_workspace, nil), do: false
   defp current_workspace?(workspace, current), do: workspace.id == current.id
-
-  defp search_text(words) do
-    words
-    |> Enum.reject(&is_nil/1)
-    |> Enum.join(" ")
-    |> String.downcase()
-  end
 
   # New: what the person may start from here (`new_entries/2`).
   attr :entries, :list, required: true
@@ -1894,106 +1500,26 @@ defmodule ApiaryWeb.Layouts do
   # any; log out. What is about Qory Apiary itself, the Instance settings among it, is the
   # brand menu's, at the sidebar's foot.
   defp account_menu(assigns) do
-    assigns =
-      assigns
-      |> assign(:account, Enum.filter(assigns.entries, &(&1.section == :account)))
-      |> assign(:instance, Enum.filter(assigns.entries, &(&1.section == :instance)))
+    links =
+      for entry <- assigns.entries do
+        %{
+          section: entry.section,
+          key: entry.key,
+          label: entry.label,
+          icon: entry.icon,
+          href: Entry.path(entry, assigns.organisation, assigns.scope.workspace)
+        }
+      end
+
+    assigns = assign(assigns, :links, links)
 
     ~H"""
-    <div
-      id="user-menu"
-      class="dropdown dropdown-end"
-      phx-hook="Menu"
-      phx-mounted={JS.ignore_attributes(["class"])}
-    >
-      <button
-        id="user-menu-button"
-        type="button"
-        class="btn btn-ghost btn-keep h-9 min-h-0 min-w-9 rounded-full p-0.5 aria-expanded:bg-base-300"
-        aria-haspopup="menu"
-        aria-expanded="false"
-        aria-label={gettext("Account menu, %{email}", email: @user.email)}
-        phx-mounted={JS.ignore_attributes(["aria-expanded"])}
-      >
-        <.avatar name={@user.email} kind="self" size="md" />
-      </button>
-      <ul
-        class="menu menu-sm dropdown-content right-0 top-full mt-1.5 w-64"
-        role="menu"
-        aria-label={gettext("Account")}
-      >
-        <li role="presentation">
-          <div class="grid cursor-default grid-flow-row gap-0 px-2 pb-2 pt-1.5 hover:bg-transparent">
-            <span class="truncate font-medium" title={@user.email}>{@user.email}</span>
-            <span id="user-menu-account" class="truncate text-xs/4 text-faint">
-              {gettext("Your personal account")}
-            </span>
-          </div>
-        </li>
-        <li class="menu-divider" role="separator"></li>
-        <li :for={entry <- @account} role="none">
-          <.link
-            href={Entry.path(entry, @organisation, @scope.workspace)}
-            role="menuitem"
-            tabindex="-1"
-            id={"user-menu-#{entry.key}"}
-          >
-            <.icon name={entry.icon} class="size-4" /> {entry.label}
-          </.link>
-        </li>
-        <li class="menu-divider" role="separator"></li>
-        <li role="none" class="q-theme-row">
-          <div role="group" aria-labelledby="user-menu-theme" class="hover:bg-transparent">
-            <span id="user-menu-theme" class="flex items-center gap-2">
-              <.icon name="hero-swatch" class="size-4" /> {gettext("Theme")}
-            </span>
-            <span class="q-theme-seg">
-              <button
-                :for={
-                  {theme, label} <- [
-                    {"system", gettext("Auto")},
-                    {"light", gettext("Light")},
-                    {"dark", gettext("Dark")}
-                  ]
-                }
-                id={"theme-menu-#{theme}"}
-                type="button"
-                role="menuitemradio"
-                tabindex="-1"
-                phx-click={JS.dispatch("phx:set-theme")}
-                phx-mounted={JS.ignore_attributes(["aria-checked"])}
-                data-phx-theme={theme}
-                aria-checked="false"
-              >
-                {label}
-              </button>
-            </span>
-          </div>
-        </li>
-        <li :for={entry <- @instance} role="none">
-          <.link
-            href={Entry.path(entry, @organisation, @scope.workspace)}
-            role="menuitem"
-            tabindex="-1"
-            id={"user-menu-#{entry.key}"}
-          >
-            <.icon name={entry.icon} class="size-4" /> {entry.label}
-          </.link>
-        </li>
-        <li class="menu-divider" role="separator"></li>
-        <li role="none">
-          <.link
-            href={~p"/users/log-out"}
-            method="delete"
-            role="menuitem"
-            tabindex="-1"
-            id="user-menu-log-out"
-          >
-            <.icon name="hero-arrow-right-start-on-rectangle" class="size-4" /> {gettext("Log out")}
-          </.link>
-        </li>
-      </ul>
-    </div>
+    <QoryUI.Frame.account_menu
+      email={@user.email}
+      links={Enum.filter(@links, &(&1.section == :account))}
+      more_links={Enum.filter(@links, &(&1.section == :instance))}
+      log_out={~p"/users/log-out"}
+    />
     """
   end
 
@@ -2142,29 +1668,13 @@ defmodule ApiaryWeb.Layouts do
     """
   end
 
-  # The main column. Every width starts at the same left edge, 32 px from the sidebar (24
-  # below 1024 px, 16 below 768); nothing is centred in the space beside it.
-  attr :width, :string, required: true
-  slot :inner_block, required: true
-
-  defp content(assigns) do
-    ~H"""
-    <main id="main" tabindex="-1" class="min-w-0 flex-1 outline-none">
-      <div class={["q-page", "q-page-#{@width}"]}>
-        <div class="grid grid-cols-[minmax(0,1fr)] gap-6">
-          {render_slot(@inner_block)}
-        </div>
-      </div>
-    </main>
-    """
-  end
-
   # The sidebar: the pages of the page's scope, in their groups, each a `<nav>` with its
-  # own name; the targets the person pinned, on a workspace's pages. At the foot the
-  # scope's settings, Workspace settings or Organisation settings, the current entry on
-  # every page of them, then the Qory Apiary menu and the control that folds the sidebar to
-  # icons. Its head, in the drawer below 768 px, holds the breadcrumb's menus' places
-  # where there are any menus (`drawer_place/1`), and the close button.
+  # own name; the targets the person pinned, on a workspace's pages. At the foot a link to
+  # each connected application, the scope's settings, Workspace settings or Organisation
+  # settings, the current entry on every page of them, then the Qory Apiary menu and the
+  # control that folds the sidebar to icons. Its head, in the drawer below 768 px, holds the
+  # breadcrumb's menus' places where there are any menus (`drawer_place/1`), and the close
+  # button.
   attr :place, :atom, required: true
   attr :nav, :atom, required: true
   attr :groups, :list, required: true
@@ -2181,32 +1691,59 @@ defmodule ApiaryWeb.Layouts do
   attr :set_up_step, :atom, default: nil
 
   defp sidebar(assigns) do
-    assigns = assign(assigns, :version, version())
+    %{nav: nav, counts: counts, settings_page: settings_page, second: second} = assigns
+    # On a pinned target's page its pin is the current entry.
+    pinned? = Enum.any?(assigns.pins, &(&1.id == assigns.target))
+
+    menu =
+      for {section, heading, items} <- assigns.groups do
+        %{
+          key: section,
+          heading: heading,
+          # The first group has no heading.
+          label: if(section == :home and is_nil(heading), do: gettext("Main")),
+          items:
+            for {entry, path, carried} <- items do
+              menu_entry(entry, path, counts, nav == entry.key and not pinned?, carried)
+            end
+        }
+      end
+
+    # The level's settings are current on every page of them; where their sections are the
+    # second column, the page is the column's entry and this its parent.
+    settings_current =
+      settings_page and if(second != nil and second.kind == :settings, do: :parent, else: true)
+
+    settings =
+      for {entry, path} <- List.wrap(assigns.foot),
+          do: menu_entry(entry, path, counts, settings_current)
+
+    # The connected applications, each opened in the page's organisation.
+    applications =
+      for application <- applications(assigns.place, counts) do
+        %{
+          key: "application-#{application.id}",
+          label: application.name,
+          icon: "hero-window",
+          href: ConnectedApplications.link(application, assigns.organisation),
+          title: application.name,
+          external: true
+        }
+      end
+
+    assigns = assign(assigns, version: version(), menu: menu, foot: applications ++ settings)
 
     ~H"""
-    <aside
-      id="sidebar"
-      aria-label={sidebar_label(@place)}
-      class="q-sidebar"
-      phx-mounted={JS.ignore_attributes(["role", "aria-modal"])}
+    <QoryUI.Frame.side_menu
+      label={sidebar_label(@place)}
+      groups={@menu}
+      foot={@foot}
+      shortcut="["
     >
-      <div class="q-drawer-head">
-        <.drawer_place
-          :if={@menus && (@menus.organisation_menu? or @menus.workspace_menu?)}
-          organisation={@organisation}
-          menus={@menus}
-        />
-        <button
-          type="button"
-          data-drawer-close
-          class="btn btn-ghost btn-square"
-          aria-label={gettext("Close menu")}
-        >
-          <.icon name="hero-x-mark" class="size-5" />
-        </button>
-      </div>
-
-      <div class="q-sidebar-body">
+      <:head :if={@menus && (@menus.organisation_menu? or @menus.workspace_menu?)}>
+        <.drawer_place organisation={@organisation} menus={@menus} />
+      </:head>
+      <:above>
         <%!-- On a workspace's page, the way up to its organisation's overview. --%>
         <.link
           :if={@place == :workspace and @organisation != nil}
@@ -2221,24 +1758,8 @@ defmodule ApiaryWeb.Layouts do
         </.link>
 
         <.set_up_group :if={@set_up} set_up={@set_up} current={@set_up_step} />
-
-        <nav
-          :for={{section, heading, items} <- @groups}
-          class="q-nav-group"
-          aria-label={group_name(section, heading, items)}
-          id={"nav-group-#{section}"}
-        >
-          <p :if={heading} class="q-nav-heading" aria-hidden="true">{heading}</p>
-          <.nav_item
-            :for={{entry, path, carried} <- items}
-            entry={entry}
-            path={path}
-            carried={carried}
-            current={@nav == entry.key and not Enum.any?(@pins, &(&1.id == @target))}
-            counts={@counts}
-          />
-        </nav>
-
+      </:above>
+      <:below>
         <nav
           :if={@pins != []}
           id="nav-group-pinned"
@@ -2252,7 +1773,8 @@ defmodule ApiaryWeb.Layouts do
             navigate={pin.href}
             aria-current={pin.id == @target && "page"}
             class="q-nav-item"
-            title={ApiaryWeb.TargetComponents.target_label(pin.system, pin.path, true)}
+            title={pin.title}
+            data-title={pin.title}
             phx-mounted={JS.ignore_attributes(["title"])}
           >
             <.icon name="hero-folder" class="q-nav-icon size-[18px]" />
@@ -2263,42 +1785,15 @@ defmodule ApiaryWeb.Layouts do
             </span>
           </.link>
         </nav>
-      </div>
-
-      <div class="q-sidebar-foot">
-        <%!-- The level's settings are current on every page of them; where their sections
-             are the second column, the page is the column's entry and this its parent. --%>
-        <.nav_item
-          :if={@foot}
-          entry={elem(@foot, 0)}
-          path={elem(@foot, 1)}
-          current={@settings_page}
-          parent={@second != nil and @second.kind == :settings}
-          counts={@counts}
-        />
-        <div id="brand-foot" class="q-brand-row">
-          <.brand_menu version={@version} direction="up" instance_path={@instance_path} />
-          <button
-            id="sidebar-collapse"
-            type="button"
-            class="q-collapse tooltip tooltip-right"
-            data-sidebar-collapse
-            data-tip={gettext("Collapse sidebar")}
-            data-label={gettext("Collapse sidebar")}
-            data-label-folded={gettext("Expand sidebar")}
-            aria-label={gettext("Collapse sidebar")}
-            aria-keyshortcuts="["
-            phx-mounted={JS.ignore_attributes(["aria-label", "data-tip"])}
-          >
-            <.icon name="hero-chevron-double-left-micro" class="q-collapse-icon size-4" />
-          </button>
-        </div>
-        <%!-- Beside a name an instance admin set; folded, the menu says it instead. --%>
-        <p :if={Apiary.ProductName.powered_by?()} id="powered-by" class="q-brand-powered">
-          {gettext("Powered by Qory Apiary")}
-        </p>
-      </div>
-    </aside>
+      </:below>
+      <:brand>
+        <.brand_menu version={@version} direction="up" instance_path={@instance_path} />
+      </:brand>
+      <%!-- Beside a name an instance admin set; folded, the menu says it instead. --%>
+      <:under :if={Apiary.ProductName.powered_by?()}>
+        <p id="powered-by" class="q-brand-powered">{gettext("Powered by Qory Apiary")}</p>
+      </:under>
+    </QoryUI.Frame.side_menu>
     """
   end
 
@@ -2331,6 +1826,11 @@ defmodule ApiaryWeb.Layouts do
     </nav>
     """
   end
+
+  # The connected applications among the counts, for a workspace's and an organisation's
+  # sidebar: a person's has no organisation to open one in.
+  defp applications(level, %{applications: applications}) when level != :person, do: applications
+  defp applications(_level, _counts), do: []
 
   # The set-up of the sidebar's workspace among the counts, nil once it is finished.
   defp counts_set_up(%{set_up: %{} = set_up}), do: set_up
@@ -2413,61 +1913,32 @@ defmodule ApiaryWeb.Layouts do
 
   defp second_count(_counts, _entry), do: nil
 
-  attr :entry, :any, required: true
-  attr :path, :string, required: true
-  attr :current, :boolean, required: true
+  # An entry as the package's menu takes it. `carried` is its name where it carries a
+  # narrowing, its tooltip and accessible name.
+  defp menu_entry(entry, path, counts, current, carried \\ nil) do
+    %{
+      key: entry.key,
+      label: entry.label,
+      icon: entry.icon,
+      navigate: path,
+      current: current,
+      title: carried,
+      end: entry_end(entry, counts)
+    }
+  end
 
-  attr :parent, :boolean,
-    default: false,
-    doc:
-      "current as the page's parent, not the page itself: `aria-current=\"true\"`, drawn lighter in the drawer"
+  # What stands at an entry's end: the runs alive now, the policy's mode, or its count.
+  defp entry_end(%Entry{key: :runs}, %{alive: n}) when is_integer(n) and n > 0,
+    do: %{text: Format.number(n), title: alive_title(n), dot: true, id: "nav-runs-alive"}
 
-  attr :counts, :any, required: true
+  defp entry_end(%Entry{key: :policy}, counts) do
+    if mode = policy_mode(counts),
+      do: %{text: mode, title: policy_mode_title(counts), id: "nav-policy-mode"}
+  end
 
-  attr :carried, :string,
-    default: nil,
-    doc: "the entry's name where it carries a narrowing, its tooltip and accessible name"
-
-  defp nav_item(assigns) do
-    ~H"""
-    <.link
-      id={"nav-#{@entry.key}"}
-      navigate={@path}
-      aria-current={@current && if(@parent, do: "true", else: "page")}
-      aria-label={@carried}
-      title={@carried}
-      data-title={@carried}
-      class={["q-nav-item", @current && @parent && "q-nav-parent"]}
-      phx-mounted={JS.ignore_attributes(["title"])}
-    >
-      <.icon name={@entry.icon} class="q-nav-icon size-[18px]" />
-      <span class="q-nav-text">{@entry.label}</span>
-      <span
-        :if={@entry.key == :runs && alive_count(@counts) > 0}
-        id="nav-runs-alive"
-        class="q-nav-count text-info-soft-content"
-        title={alive_title(alive_count(@counts))}
-      >
-        <span class="q-dot q-ripple !size-1.5" aria-hidden="true"></span>
-        {Format.number(alive_count(@counts))}
-      </span>
-      <span
-        :if={@entry.key == :policy && policy_mode(@counts)}
-        id="nav-policy-mode"
-        class="q-nav-count"
-        title={policy_mode_title(@counts)}
-      >
-        {policy_mode(@counts)}
-      </span>
-      <span
-        :if={count = nav_count(@counts, @entry)}
-        class="q-nav-count"
-        title={nav_count_title(@entry, count)}
-      >
-        {Format.number(count)}
-      </span>
-    </.link>
-    """
+  defp entry_end(entry, counts) do
+    if count = nav_count(counts, entry),
+      do: %{text: Format.number(count), title: nav_count_title(entry, count)}
   end
 
   @doc """
@@ -2498,86 +1969,43 @@ defmodule ApiaryWeb.Layouts do
       |> assign(:powered_by, Apiary.ProductName.powered_by?())
 
     ~H"""
-    <div
-      id="brand-menu"
-      class={["q-brand dropdown", @direction == "up" && "dropdown-top"]}
-      phx-hook="Menu"
-      phx-mounted={JS.ignore_attributes(["class"])}
-    >
-      <button
-        id="brand-menu-button"
-        type="button"
-        class="q-brand-btn"
-        aria-haspopup="menu"
-        aria-expanded="false"
-        aria-label={gettext("%{product} menu", product: @product)}
-        phx-mounted={JS.ignore_attributes(["aria-expanded"])}
+    <QoryUI.Frame.brand_menu name={@product} direction={@direction}>
+      <:item
+        :if={@instance_path}
+        id="brand-menu-instance"
+        href={@instance_path}
+        icon="hero-server-stack"
       >
-        <.logo_mark class="size-[18px]" />
-        <span class="q-brand-name" title={@product}>{@product}</span>
-        <.icon
-          name={if @direction == "up", do: "hero-chevron-up-micro", else: "hero-chevron-down-micro"}
-          class="q-brand-chev size-4"
-        />
-      </button>
-      <ul
-        class={[
-          "menu menu-sm dropdown-content w-56",
-          if(@direction == "up", do: "left-0 bottom-full mb-1.5", else: "left-0 top-full mt-1.5")
-        ]}
-        role="menu"
-        aria-label={@product}
+        {gettext("Instance settings")}
+      </:item>
+      <:item :if={@instance_path} separator />
+      <:item id="brand-menu-docs" href={~p"/docs"} icon="hero-book-open">{gettext("Docs")}</:item>
+      <%!-- Every tree of the documentation has the release notes. --%>
+      <:item id="brand-menu-changelog" href={~p"/docs/changelog.html"} icon="hero-list-bullet">
+        {gettext("Changelog")}
+        <span
+          :if={@version}
+          id="brand-version"
+          class="q-brand-version"
+          title={gettext("Version %{version}", version: @version)}
+        >
+          {@version}
+        </span>
+      </:item>
+      <:item separator />
+      <:item
+        id="brand-menu-source"
+        href="https://github.com/qoryai/apiary"
+        icon="hero-code-bracket-micro"
+        external
       >
-        <li :if={@instance_path} role="none">
-          <.link href={@instance_path} role="menuitem" tabindex="-1" id="brand-menu-instance">
-            <.icon name="hero-server-stack" class="size-4" /> {gettext("Instance settings")}
-          </.link>
-        </li>
-        <li :if={@instance_path} class="menu-divider" role="separator"></li>
-        <li role="none">
-          <.link href={~p"/docs"} role="menuitem" tabindex="-1" id="brand-menu-docs">
-            <.icon name="hero-book-open" class="size-4" /> {gettext("Docs")}
-          </.link>
-        </li>
-        <%!-- Every tree of the documentation has the release notes. --%>
-        <li role="none">
-          <.link
-            href={~p"/docs/changelog.html"}
-            role="menuitem"
-            tabindex="-1"
-            id="brand-menu-changelog"
-          >
-            <.icon name="hero-list-bullet" class="size-4" /> {gettext("Changelog")}
-            <span
-              :if={@version}
-              id="brand-version"
-              class="q-brand-version"
-              title={gettext("Version %{version}", version: @version)}
-            >
-              {@version}
-            </span>
-          </.link>
-        </li>
-        <li class="menu-divider" role="separator"></li>
-        <li role="none">
-          <.link
-            href="https://github.com/qoryai/apiary"
-            target="_blank"
-            rel="noopener"
-            role="menuitem"
-            tabindex="-1"
-            id="brand-menu-source"
-          >
-            <.icon name="hero-code-bracket-micro" class="size-4" /> {gettext("Source on GitHub")}
-            <.icon name="hero-arrow-top-right-on-square-micro" class="ml-auto size-3.5 text-faint" />
-          </.link>
-        </li>
-        <li :if={@powered_by} class="menu-divider q-brand-powered-item" role="separator"></li>
-        <li :if={@powered_by} id="brand-menu-powered" class="q-brand-powered-item" role="none">
-          <span class="q-brand-powered-text">{gettext("Powered by Qory Apiary")}</span>
-        </li>
-      </ul>
-    </div>
+        {gettext("Source on GitHub")}
+      </:item>
+      <:item :if={@powered_by} separator class="q-brand-powered-item" />
+      <:item :if={@powered_by} id="brand-menu-powered" class="q-brand-powered-item">
+        <span class="q-brand-powered-text">{gettext("Powered by Qory Apiary")}</span>
+      </:item>
+    </QoryUI.Frame.brand_menu>
     """
   end
 
@@ -2585,14 +2013,13 @@ defmodule ApiaryWeb.Layouts do
   defp sidebar_label(:organisation), do: gettext("Organisation")
   defp sidebar_label(_person), do: gettext("Your account")
 
-  # The pinned targets, each with the path of its page.
+  # The pinned targets, each with the path of its page and its whole name.
   defp pins(%{pins: pins}, organisation, workspace) when is_list(pins) do
     for pin <- Enum.take(pins, @pins) do
-      Map.put(
-        pin,
-        :href,
-        ApiaryWeb.TargetComponents.target_path(organisation, workspace, pin, [])
-      )
+      Map.merge(pin, %{
+        href: ApiaryWeb.TargetComponents.target_path(organisation, workspace, pin, []),
+        title: ApiaryWeb.TargetComponents.target_label(pin.system, pin.path, true)
+      })
     end
   end
 
@@ -2650,13 +2077,6 @@ defmodule ApiaryWeb.Layouts do
     do: {entry, carried_path(path, carry), carried_label(key, narrowed_name(carry))}
 
   defp carried(entry, path, _carry), do: {entry, path, nil}
-
-  # A group's navigation is named by its heading; the first group, which has none, is
-  # Main, and any other group without a heading takes its first entry's name, so no two
-  # navigations of the sidebar share a name.
-  defp group_name(_section, heading, _items) when is_binary(heading), do: heading
-  defp group_name(:home, nil, _items), do: gettext("Main")
-  defp group_name(_section, nil, [{entry, _path, _label} | _]), do: entry.label
 
   # Settings at the sidebar's foot: the scope's.
   defp foot(scope, place, entries) do
@@ -2821,9 +2241,6 @@ defmodule ApiaryWeb.Layouts do
         length(modes),
         number: Format.number(length(modes))
       )
-
-  defp alive_count(%{alive: n}) when is_integer(n), do: n
-  defp alive_count(_counts), do: 0
 
   defp alive_title(n),
     do:
@@ -3018,123 +2435,6 @@ defmodule ApiaryWeb.Layouts do
         {render_slot(@inner_block)}
       </h1>
       <p :if={@subtitle != []} class="text-sm/5 text-muted">{render_slot(@subtitle)}</p>
-    </div>
-    """
-  end
-
-  @doc """
-  Shows the flash group as toasts, bottom-right.
-
-  ## Examples
-
-      <.flash_group flash={@flash} />
-  """
-  attr :flash, :map, required: true, doc: "the map of flash messages"
-  attr :id, :string, default: "flash-group", doc: "the optional id of flash container"
-
-  def flash_group(assigns) do
-    ~H"""
-    <div
-      id={@id}
-      aria-live="polite"
-      class="toast toast-end toast-bottom pointer-events-none z-[60] p-4 max-sm:inset-x-0 sm:p-6"
-    >
-      <.flash kind={:info} flash={@flash} />
-      <.flash kind={:error} flash={@flash} />
-
-      <.flash
-        id="client-error"
-        kind={:error}
-        title={gettext("Connection lost.")}
-        spinner
-        phx-disconnected={
-          show(".phx-client-error #client-error")
-          |> JS.remove_attribute("hidden", to: ".phx-client-error #client-error")
-        }
-        phx-connected={hide("#client-error") |> JS.set_attribute({"hidden", ""})}
-        hidden
-      >
-        {gettext("Reconnecting. Your changes are safe.")}
-      </.flash>
-
-      <.flash
-        id="server-error"
-        kind={:error}
-        title={gettext("Something went wrong on our side.")}
-        spinner
-        phx-disconnected={
-          show(".phx-server-error #server-error")
-          |> JS.remove_attribute("hidden", to: ".phx-server-error #server-error")
-        }
-        phx-connected={hide("#server-error") |> JS.set_attribute({"hidden", ""})}
-        hidden
-      >
-        {gettext("Reconnecting.")}
-      </.flash>
-    </div>
-    """
-  end
-
-  @doc """
-  The theme toggle: an icon-only button showing the theme on screen, opening
-  the three-way menu (Auto, Light, Dark). In the auth header its tooltip opens
-  to the left; in the top bar, below.
-  """
-  attr :tooltip, :string, default: "tooltip-left", values: ~w(tooltip-left tooltip-bottom)
-
-  def theme_menu(assigns) do
-    ~H"""
-    <div
-      id="theme-menu"
-      class="theme-menu dropdown dropdown-end"
-      phx-hook="Menu"
-      phx-mounted={JS.ignore_attributes(["class"])}
-    >
-      <button
-        id="theme-menu-button"
-        type="button"
-        class={["tooltip btn btn-ghost btn-square inline-flex", @tooltip]}
-        data-tip={gettext("Theme")}
-        aria-label={gettext("Theme")}
-        aria-haspopup="menu"
-        aria-expanded="false"
-        phx-mounted={JS.ignore_attributes(["aria-expanded"])}
-      >
-        <.icon name="hero-sun" class="size-4 dark:hidden" />
-        <.icon name="hero-moon" class="hidden size-4 dark:inline-block" />
-      </button>
-      <ul
-        class="menu menu-sm dropdown-content mt-1.5 w-40 min-w-0"
-        role="menu"
-        aria-label={gettext("Theme")}
-      >
-        <li
-          :for={
-            {theme, icon, label} <- [
-              {"system", "hero-computer-desktop", gettext("Auto")},
-              {"light", "hero-sun", gettext("Light")},
-              {"dark", "hero-moon", gettext("Dark")}
-            ]
-          }
-          role="none"
-        >
-          <button
-            id={"theme-menu-#{theme}"}
-            type="button"
-            role="menuitemradio"
-            tabindex="-1"
-            phx-click={JS.dispatch("phx:set-theme")}
-            phx-mounted={JS.ignore_attributes(["aria-checked"])}
-            data-phx-theme={theme}
-            aria-checked="false"
-            data-menu-close
-          >
-            <.icon name={icon} class="size-4" />
-            <span class="flex-1">{label}</span>
-            <.icon name="hero-check-micro" class="theme-check size-4 !text-base-content" />
-          </button>
-        </li>
-      </ul>
     </div>
     """
   end

@@ -1,36 +1,55 @@
 defmodule QoryUI.Frame do
   @moduledoc """
   The frame of a signed-in page: the top bar with the breadcrumb, the switchers that open
-  from it, the account menu and the product's menu.
+  from it, the account menu, the side menu and the product's menu.
 
-  The application gives data: which places the reader may see, their order, their names and
-  their links. The package draws them, and knows no scope, route or right. A menu shows
-  where the application gives one.
+  The application gives data: which places and pages the reader may see, their order, their
+  names and their links. The package draws them, and knows no scope, route or right. A menu
+  shows where the application gives one.
 
-      <QoryUI.Frame.skip_link />
-      <QoryUI.Frame.top_bar crumbs={[
-        %{label: "Acme", avatar: true, navigate: "/acme", menu: "organisation-menu", phone: :keep},
-        %{label: "Members"}
-      ]}>
-        <:start>…</:start>
-        <:menu>
-          <QoryUI.Frame.switcher
-            id="organisation-menu"
-            items={[
-              %{key: "acme", name: "Acme", href: "/acme", current: true},
-              %{key: "example", name: "Example", href: "/example"}
+      <QoryUI.Frame.shell width="list">
+        <:bar>
+          <QoryUI.Frame.top_bar drawer crumbs={[
+            %{label: "Acme", avatar: true, navigate: "/acme", menu: "organisation-menu", phone: :keep},
+            %{label: "Members"}
+          ]}>
+            <:menu>
+              <QoryUI.Frame.switcher
+                id="organisation-menu"
+                items={[
+                  %{key: "acme", name: "Acme", href: "/acme", current: true},
+                  %{key: "example", name: "Example", href: "/example"}
+                ]}
+              />
+            </:menu>
+            <:account>
+              <QoryUI.Frame.account_menu email="dana@example.com" log_out="/log-out" />
+            </:account>
+          </QoryUI.Frame.top_bar>
+        </:bar>
+        <:side>
+          <QoryUI.Frame.side_menu
+            label="Main menu"
+            groups={[
+              %{key: "main", label: "Main", items: [
+                %{key: "home", label: "Home", icon: "hero-squares-2x2", navigate: "/acme"},
+                %{key: "people", label: "People", icon: "hero-users", navigate: "/acme/members", current: :parent,
+                  pages: [
+                    %{key: "members", label: "Members", navigate: "/acme/members", current: true},
+                    %{key: "invitations", label: "Invitations", navigate: "/acme/invitations"}
+                  ]}
+              ]}
             ]}
-            links={[
-              %{key: "organisations", label: "Your organisations", icon: "hero-building-office-2", href: "/organisations"}
-            ]}
-          />
-        </:menu>
-        <:account>
-          <QoryUI.Frame.account_menu email="dana@example.com" log_out="/log-out" links={[]} />
-        </:account>
-      </QoryUI.Frame.top_bar>
+            foot={[%{key: "settings", label: "Settings", icon: "hero-cog-6-tooth", navigate: "/acme/settings"}]}
+          >
+            <:brand><QoryUI.Frame.brand_menu name="Example" direction="up" /></:brand>
+          </QoryUI.Frame.side_menu>
+        </:side>
+        The page
+      </QoryUI.Frame.shell>
 
-  The menus need the hooks `Menu` and `Switcher` (`priv/js/hooks.js`).
+  It needs the hooks `Menu`, `Switcher` and `NavDrawer` (`priv/js/hooks.js`), and
+  `QoryUI.Page.theme_script/1` in the page's head, which keeps a narrow menu narrow.
   """
   use Phoenix.Component
   use Gettext, backend: QoryUI.Gettext
@@ -38,6 +57,66 @@ defmodule QoryUI.Frame do
   import QoryUI.Core
 
   alias Phoenix.LiveView.JS
+
+  @doc """
+  The frame around a page: the link past the bar, the bar, the side menu and the main column
+  (`QoryUI.Page.content/1`), which holds the page. Below 768 px the side menu is a drawer,
+  which the bar's button opens (`drawer` of `top_bar/1`). Without `side` the page stands
+  under the bar alone.
+  """
+  attr :width, :string,
+    required: true,
+    doc: "the main column's, as `QoryUI.Page.content/1` has it"
+
+  slot :bar, required: true, doc: "`top_bar/1`"
+  slot :side, doc: "`side_menu/1`"
+  slot :column, doc: "a second column, between the side menu and the page"
+  slot :overlay, doc: "last in the frame: a dialog over all of it, such as a search"
+  slot :inner_block, required: true, doc: "the page"
+
+  def shell(assigns) do
+    ~H"""
+    <.skip_link />
+
+    <div id="shell" class="min-h-dvh min-w-0 bg-base-100" phx-hook="NavDrawer">
+      {render_slot(@bar)}
+
+      <div :if={@side != []} class="drawer md:drawer-open">
+        <input
+          id="nav-drawer"
+          type="checkbox"
+          class="drawer-toggle"
+          phx-update="ignore"
+          tabindex="-1"
+          aria-hidden="true"
+        />
+
+        <div class="drawer-side z-50 md:top-12 md:z-20 md:h-[calc(100dvh-3rem)]">
+          <label for="nav-drawer" class="drawer-overlay" aria-hidden="true"></label>
+          {render_slot(@side)}
+        </div>
+
+        <div
+          id="shell-content"
+          class={[
+            "drawer-content flex min-h-[calc(100dvh-3rem)] min-w-0 flex-col",
+            @column != [] && "q-has-second"
+          ]}
+          phx-mounted={JS.ignore_attributes(["inert"])}
+        >
+          {render_slot(@column)}
+          <QoryUI.Page.content width={@width}>{render_slot(@inner_block)}</QoryUI.Page.content>
+        </div>
+      </div>
+
+      <div :if={@side == []} id="shell-content" class="flex min-w-0 flex-col">
+        <QoryUI.Page.content width={@width}>{render_slot(@inner_block)}</QoryUI.Page.content>
+      </div>
+
+      {render_slot(@overlay)}
+    </div>
+    """
+  end
 
   @doc """
   The page's first link, shown on focus: it leads past the bar to the main column
@@ -77,7 +156,7 @@ defmodule QoryUI.Frame do
       with its chevron: give it to the segment whose menu a phone reaches nowhere else. An
       organisation before the page is then its first letter and the chevron.
       `:back` keeps a link that stands just before the last, as the way back to the page's
-      parent.
+      parent. Not both in one breadcrumb: there is no room.
 
   Without `crumbs` the bar has no breadcrumb, for a page without a person.
   """
@@ -88,7 +167,11 @@ defmodule QoryUI.Frame do
     doc:
       "the path the page is under, such as `/acme/production`: the switchers' links then carry the rest of the page's path as `?page=`, in place of any query. Without it a link stays as it is given"
 
-  slot :start, doc: "before the breadcrumb: a drawer's button, or `brand_menu/1`"
+  attr :drawer, :boolean,
+    default: false,
+    doc: "the page has a `side_menu/1`: below 768 px a button before the breadcrumb opens it"
+
+  slot :start, doc: "before the breadcrumb, such as `brand_menu/1` on a page without a side menu"
   slot :menu, doc: "each `switcher/1` that a segment's chevron opens"
   slot :actions, doc: "at the right end, before the account menu"
   slot :account, doc: "`account_menu/1`"
@@ -101,6 +184,19 @@ defmodule QoryUI.Frame do
       class="q-topbar"
       phx-mounted={JS.ignore_attributes(["inert"])}
     >
+      <button
+        :if={@drawer}
+        id="nav-drawer-open"
+        type="button"
+        data-drawer-open
+        class="btn btn-ghost btn-square btn-sm md:hidden"
+        aria-label={gettext("Open menu")}
+        aria-controls="sidebar"
+        aria-expanded="false"
+        phx-mounted={JS.ignore_attributes(["aria-expanded"])}
+      >
+        <.icon name="hero-bars-3" class="size-5" />
+      </button>
       {render_slot(@start)}
       <.breadcrumb :if={@crumbs} crumbs={@crumbs} page_base={@page_base} menu={@menu} />
 
@@ -460,6 +556,151 @@ defmodule QoryUI.Frame do
   end
 
   @doc """
+  The side menu: the application's pages in groups, then, at its foot, further entries, the
+  product's menu and the button that makes it narrow. It stands in `side` of `shell/1`.
+
+  `groups` are `%{key:, items:}`, each a navigation, with `heading` over its items or none, and
+  `label`, its name for a screen reader: by default the heading, else the first entry's
+  label. `foot` is a list of entries. An entry is a map:
+
+    * `key`, `label` and `icon`. The link's id is `nav-` and the key;
+    * `navigate` or `href`, where it leads. `external: true` marks a link to another
+      application, which opens in the same tab;
+    * `current`: `true` for the page itself, `:parent` for an entry that the page is under;
+    * `pages`: the pages of the entry, `%{key:, label:, navigate:}` with `current: true` on the
+      page itself. They show while the entry is `:parent`, so its link leads to the first of them;
+    * `title`: a longer name, for the tooltip and a screen reader;
+    * `end`: what stands at its end, `%{text:}`, with `title`, its tooltip, `id`, and
+      `dot: true` for a live dot before it.
+
+  Narrow, from 768 px, it shows the icons alone: no heading, page or `end`. The choice is kept
+  in the browser. Below 768 px it is a drawer, never narrow.
+  """
+  attr :label, :string, required: true, doc: "its name"
+  attr :groups, :list, required: true
+  attr :foot, :list, default: []
+
+  attr :shortcut, :string,
+    default: nil,
+    doc:
+      "a key that makes it narrow and wide, such as `[`. Give one only where the reader can turn single-key shortcuts off (`phx:set-shortcuts`)"
+
+  slot :head, doc: "the drawer's head, beside its close button"
+  slot :above, doc: "above the groups"
+  slot :below, doc: "below the groups"
+  slot :brand, required: true, doc: "`brand_menu/1`, with `direction=\"up\"`"
+  slot :under, doc: "a line under the product's menu"
+
+  def side_menu(assigns) do
+    ~H"""
+    <aside
+      id="sidebar"
+      aria-label={@label}
+      class="q-sidebar"
+      phx-mounted={JS.ignore_attributes(["role", "aria-modal"])}
+    >
+      <div class="q-drawer-head">
+        {render_slot(@head)}
+        <button
+          type="button"
+          data-drawer-close
+          class="btn btn-ghost btn-square"
+          aria-label={gettext("Close menu")}
+        >
+          <.icon name="hero-x-mark" class="size-5" />
+        </button>
+      </div>
+
+      <div class="q-sidebar-body">
+        {render_slot(@above)}
+        <nav
+          :for={group <- @groups}
+          class="q-nav-group"
+          aria-label={group[:label] || group[:heading] || hd(group.items).label}
+          id={"nav-group-#{group.key}"}
+        >
+          <p :if={group[:heading]} class="q-nav-heading" aria-hidden="true">{group.heading}</p>
+          <.side_entry :for={entry <- group.items} entry={entry} />
+        </nav>
+        {render_slot(@below)}
+      </div>
+
+      <div class="q-sidebar-foot">
+        <.side_entry :for={entry <- @foot} entry={entry} />
+        <div id="brand-foot" class="q-brand-row">
+          {render_slot(@brand)}
+          <button
+            id="sidebar-collapse"
+            type="button"
+            class="q-collapse tooltip tooltip-right"
+            data-sidebar-collapse
+            data-tip={gettext("Collapse sidebar")}
+            data-label={gettext("Collapse sidebar")}
+            data-label-folded={gettext("Expand sidebar")}
+            aria-label={gettext("Collapse sidebar")}
+            aria-keyshortcuts={@shortcut}
+            phx-mounted={JS.ignore_attributes(["aria-label", "data-tip"])}
+          >
+            <.icon name="hero-chevron-double-left-micro" class="q-collapse-icon size-4" />
+          </button>
+        </div>
+        {render_slot(@under)}
+      </div>
+    </aside>
+    """
+  end
+
+  attr :entry, :map, required: true
+
+  defp side_entry(assigns) do
+    parent = assigns.entry[:current] == :parent
+    pages = if(parent, do: assigns.entry[:pages]) || []
+    assigns = assign(assigns, parent: parent, pages: pages)
+
+    ~H"""
+    <.link
+      id={"nav-#{@entry.key}"}
+      navigate={@entry[:navigate]}
+      href={@entry[:href]}
+      aria-current={@entry[:current] && if(@parent, do: "true", else: "page")}
+      aria-label={@entry[:title]}
+      title={@entry[:title]}
+      data-title={@entry[:title]}
+      class={["q-nav-item", @parent && "q-nav-parent", @pages != [] && "q-nav-area"]}
+      phx-mounted={JS.ignore_attributes(["title"])}
+    >
+      <.icon name={@entry.icon} class="q-nav-icon size-[18px]" />
+      <span class="q-nav-text">{@entry.label}</span>
+      <span
+        :if={at_end = @entry[:end]}
+        id={at_end[:id]}
+        class={["q-nav-count", at_end[:dot] && "text-info-soft-content"]}
+        title={at_end[:title]}
+      >
+        <span :if={at_end[:dot]} class="q-dot q-ripple !size-1.5" aria-hidden="true"></span>
+        {at_end.text}
+      </span>
+      <.icon
+        :if={@entry[:external]}
+        name="hero-arrow-top-right-on-square-micro"
+        class="q-nav-out ml-auto size-3.5 flex-none text-faint"
+      />
+    </.link>
+    <div :if={@pages != []} id={"nav-#{@entry.key}-pages"} class="q-nav-pages">
+      <.link
+        :for={page <- @pages}
+        id={"nav-#{@entry.key}-#{page.key}"}
+        navigate={page.navigate}
+        aria-current={page[:current] && "page"}
+        class="q-nav-item q-nav-page"
+      >
+        <span class="q-nav-text">{page.label}</span>
+      </.link>
+    </div>
+    """
+  end
+
+  @doc """
   The account menu at the right end of the top bar: the person's address over `note`, the
   links of the account, the theme, further links, and Log out.
 
@@ -469,14 +710,15 @@ defmodule QoryUI.Frame do
   attr :email, :string, required: true
 
   attr :note, :string,
-    default: nil,
-    doc: "the line under the address, by default \"Your personal account\""
+    doc: "the line under the address, by default \"Your personal account\"; `nil` for none"
 
   attr :links, :list, default: [], doc: "after the address"
   attr :more_links, :list, default: [], doc: "after the theme"
   attr :log_out, :string, required: true, doc: "the path that `DELETE` logs the person out at"
 
   def account_menu(assigns) do
+    assigns = assign_new(assigns, :note, fn -> gettext("Your personal account") end)
+
     ~H"""
     <div
       id="user-menu"
@@ -503,8 +745,8 @@ defmodule QoryUI.Frame do
         <li role="presentation">
           <div class="grid cursor-default grid-flow-row gap-0 px-2 pb-2 pt-1.5 hover:bg-transparent">
             <span class="truncate font-medium" title={@email}>{@email}</span>
-            <span id="user-menu-account" class="truncate text-xs/4 text-faint">
-              {@note || gettext("Your personal account")}
+            <span :if={@note} id="user-menu-account" class="truncate text-xs/4 text-faint">
+              {@note}
             </span>
           </div>
         </li>
@@ -572,8 +814,8 @@ defmodule QoryUI.Frame do
   @doc """
   The product's menu, on the brand: the mark and the product's name (`name`), cut with an
   ellipsis where it is too long and whole on hover. It opens downward from the bar, or
-  upward from the foot of a column. It holds what is about the product, not about the
-  person.
+  upward from the foot of the side menu. It holds what is about the product, not about the
+  person. Without entries it is the mark and the name, and nothing opens.
 
       <QoryUI.Frame.brand_menu name="Example">
         <:item id="brand-menu-docs" href="/docs" icon="hero-book-open">Docs</:item>
@@ -593,6 +835,18 @@ defmodule QoryUI.Frame do
     attr :external, :boolean, doc: "a link that opens in a new tab, and is marked so"
     attr :separator, :boolean
     attr :class, :string, doc: "of the entry's `li`"
+  end
+
+  def brand_menu(%{item: []} = assigns) do
+    ~H"""
+    <div id="brand-menu" class="q-brand">
+      <span class="q-brand-btn" title={@name}>
+        <.logo_mark class="size-[18px]" />
+        <span class="q-brand-name" aria-hidden="true">{@name}</span>
+        <span class="sr-only">{@name}</span>
+      </span>
+    </div>
+    """
   end
 
   def brand_menu(assigns) do

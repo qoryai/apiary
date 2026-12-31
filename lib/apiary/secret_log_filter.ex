@@ -2,7 +2,7 @@ defmodule Apiary.SecretLogFilter do
   @moduledoc """
   SecretLogFilter keeps an access key's secret, and an enrolment code, out of what a log
   handler writes: a primary filter of Erlang's `:logger`, installed at boot (`install/0`),
-  which replaces each run of `qak_`, of `qrk_` or of an enrolment code's prefix (in any
+  which replaces each run of `qak_`, of `qas_`, of `qrk_` or of an enrolment code's prefix (in any
   case) and the base64url characters after it with `[FILTERED]`, in a log event's message
   and in its metadata, before any handler sees the event. `filter_text/1` replaces them in
   any text the same way.
@@ -18,6 +18,10 @@ defmodule Apiary.SecretLogFilter do
 
   A run key (`Apiary.Runs.RunKey`), `qrk_`, its payload, `.` and its signature, is a
   credential of one run, and is taken whole, the `.` and the signature with it.
+
+  A code or a refresh token of a sign-in to a connected application
+  (`Apiary.ConnectedApplications.SignIn`), `qas_` and its base64url characters, is taken the
+  same way.
 
   An enrolment code (the prefix of its node's kind,
   `#{Apiary.AccessKeys.EnrolmentCode.prefix(:node)}` for a node,
@@ -191,7 +195,7 @@ defmodule Apiary.SecretLogFilter do
 
   @id :apiary_access_key_secrets
 
-  # The prefixes taken: a secret's, `qak_`, a run key's, `qrk_`, and an enrolment code's,
+  # The prefixes taken: a secret's, `qak_`, a sign-in's, `qas_`, a run key's, `qrk_`, and an enrolment code's,
   # every kind's (`EnrolmentCode.prefixes/0`, an adapter's among them) and, more broadly,
   # `qec`, a letter or none, and `_`. A code's `_` may be URL-encoded, `%5F`. A run key is
   # its payload, `.` and its signature (`Apiary.Runs.RunKey`): the `.` and the base64url
@@ -199,13 +203,13 @@ defmodule Apiary.SecretLogFilter do
   @code_stems EnrolmentCode.prefixes()
               |> Map.values()
               |> Enum.map(&String.trim_trailing(&1, "_"))
-  @prefix_source "(?i)(?:qrk_[A-Za-z0-9_-]*(?:\\.[A-Za-z0-9_-]+)?|(?:qak_|(?:qec[a-z]?|" <>
+  @prefix_source "(?i)(?:qrk_[A-Za-z0-9_-]*(?:\\.[A-Za-z0-9_-]+)?|(?:qak_|qas_|(?:qec[a-z]?|" <>
                    Enum.map_join(@code_stems, "|", &Regex.escape/1) <>
                    ")(?:_|%5F))[A-Za-z0-9_-]*)"
 
   # Each prefix's letters in any case, without what may follow: what `:binary.match/2`
   # looks for before the regex is run, which then says whether a prefix is there.
-  @prefix_marks ["qak", "qrk", "qec" | @code_stems]
+  @prefix_marks ["qak", "qas", "qrk", "qec" | @code_stems]
                 |> Enum.flat_map(fn stem ->
                   stem
                   |> String.graphemes()
@@ -309,7 +313,7 @@ defmodule Apiary.SecretLogFilter do
 
   @doc """
   filter_text/1 is `text` with each secret in it replaced, as the filter replaces it in a
-  log event's message: `qak_`, `qrk_` and an enrolment code's prefix, in any case, with
+  log event's message: `qak_`, `qas_`, `qrk_` and an enrolment code's prefix, in any case, with
   the characters after them, by `[FILTERED]`, and a link's token in a path or a query by
   its name. Any other text is returned as it is. For text Qory Apiary shows that is not a
   log line: the pool's release reason on the run page, in its header

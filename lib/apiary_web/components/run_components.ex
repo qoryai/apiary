@@ -32,16 +32,8 @@ defmodule ApiaryWeb.RunComponents do
   import ApiaryWeb.RichText
   import ApiaryWeb.ExternalText, only: [external_text: 1]
 
-  import ApiaryWeb.CoreComponents,
-    only: [
-      avatar: 1,
-      badge: 1,
-      button: 1,
-      icon: 1,
-      mono: 1,
-      notice: 1,
-      term: 1
-    ]
+  import ApiaryWeb.CoreComponents, only: [avatar: 1, badge: 1, mono: 1, term: 1]
+  import QoryUI.Core, only: [button: 1, icon: 1, notice: 1]
 
   alias ApiaryWeb.Format
   # Called by its full name below: `PolicyComponents` imports this module.
@@ -4603,8 +4595,7 @@ defmodule ApiaryWeb.RunComponents do
 
   @doc """
   Why no rule here changes the row: a faint lock, its hint (`data-tip`) reachable by the
-  keyboard. The Overview's To review list draws the same lock for a host that every run
-  is allowed.
+  keyboard.
   """
   def act_lock(assigns) do
     ~H"""
@@ -4746,7 +4737,7 @@ defmodule ApiaryWeb.RunComponents do
 
   @doc """
   What a row's Allow or Deny opens: a panel in place, in the page's flow under the row it
-  is of (`connection_row/1`'s `panel`, a To review item), never an overlay. `panel`
+  is of (`connection_row/1`'s `panel`), never an overlay. `panel`
   is the page's state of it:
 
       %{anchor:, action: :allow | :deny, host:, path:, pattern:, page: :run | :workspace, level:,

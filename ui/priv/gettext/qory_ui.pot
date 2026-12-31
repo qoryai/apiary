@@ -84,6 +84,16 @@ msgstr ""
 msgid "Clear"
 msgstr ""
 
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Close menu"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Collapse sidebar"
+msgstr ""
+
 #: lib/qory_ui/core.ex
 #, elixir-autogen, elixir-format
 msgid "Connection lost."
@@ -123,6 +133,11 @@ msgstr ""
 #: lib/qory_ui/core.ex
 #, elixir-autogen, elixir-format
 msgid "Done:"
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Expand sidebar"
 msgstr ""
 
 #: lib/qory_ui/lists.ex
@@ -169,6 +184,11 @@ msgstr ""
 #: lib/qory_ui/frame.ex
 #, elixir-autogen, elixir-format
 msgid "No organisation matches."
+msgstr ""
+
+#: lib/qory_ui/frame.ex
+#, elixir-autogen, elixir-format
+msgid "Open menu"
 msgstr ""
 
 #: lib/qory_ui/core.ex

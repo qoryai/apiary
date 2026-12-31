@@ -1127,7 +1127,7 @@ defmodule ApiaryWeb.LayoutsTest do
 
     test "every menu of the frame and of a list's filters has a trigger the Menu hook finds",
          %{conn: conn, scope: scope} do
-      js = File.read!(Path.expand("../../../assets/js/hooks/menu.js", __DIR__))
+      js = File.read!(Path.expand("../../../ui/priv/js/hooks/menu.js", __DIR__))
       [_, trigger] = Regex.run(~r/export const TRIGGER = "([^"]+)"/, js)
 
       for path <- [
@@ -1280,6 +1280,43 @@ defmodule ApiaryWeb.LayoutsTest do
       </ApiaryWeb.Layouts.app>
       """
       |> rendered_to_string()
+    end
+  end
+
+  describe "the connected applications" do
+    setup :register_and_log_in_user
+
+    test "are links at the sidebar's foot, above the settings, on a workspace's and an organisation's pages",
+         %{conn: conn, scope: %{organisation: organisation, workspace: workspace}} do
+      application =
+        Apiary.ConnectedApplicationsFixtures.stored_application_fixture(%{name: "Reports"})
+
+      link = "#sidebar .q-sidebar-foot > a#nav-application-#{application.id}"
+      href = Apiary.ConnectedApplications.link(application, organisation)
+
+      for path <- [~p"/#{organisation}/#{workspace}", ~p"/#{organisation}"] do
+        {:ok, view, html} = live(conn, path)
+
+        assert text(html, link) == "Reports"
+        assert attribute(html, link, "href") == href
+        # Whole on hover where a long name is cut.
+        assert attribute(html, link, "data-title") == "Reports"
+        # In the same tab.
+        refute has_element?(view, link <> "[target]")
+        assert has_element?(view, link <> " + a#nav-settings, " <> link <> " ~ a.q-nav-item")
+      end
+    end
+
+    test "are not there without one, nor in a person's sidebar", %{conn: conn, scope: scope} do
+      Apiary.ConnectedApplicationsFixtures.delete_applications()
+      {:ok, view, _html} = live(conn, ~p"/#{scope.organisation}/#{scope.workspace}")
+      refute has_element?(view, "[id^='nav-application-']")
+
+      application = Apiary.ConnectedApplicationsFixtures.stored_application_fixture()
+      counts = %{applications: [application]}
+      person = %{scope | organisation: nil, workspace: nil}
+      assert shell(scope, :runs, counts) =~ "nav-application-"
+      refute shell(person, :user_organisations, counts) =~ "nav-application-"
     end
   end
 
@@ -1707,7 +1744,7 @@ defmodule ApiaryWeb.LayoutsTest do
 
       # The stylesheet: the button below 1024 px, the column's heading from 1024 px; the
       # list shown while the button is expanded.
-      css = File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
+      css = ApiaryWeb.Stylesheet.read()
 
       assert css =~
                ~r/\.q-second-toggle\[aria-expanded="true"\] \+ \.q-second-list \{\s*display: grid;/
@@ -1866,7 +1903,7 @@ defmodule ApiaryWeb.LayoutsTest do
     end
 
     test "folded, the sidebar's foot shows the mark alone, and the open menu its version" do
-      css = File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
+      css = ApiaryWeb.Stylesheet.read()
 
       assert css =~
                ~r/\[data-sidebar="collapsed"\] :is\(\.q-brand-name, \.q-brand-chev\) \{\s*display: none;/
@@ -1883,7 +1920,7 @@ defmodule ApiaryWeb.LayoutsTest do
     # file's indent and spacing do not matter. It covers these two boxes only.
     test "keeps its hidden labels inside it" do
       css =
-        File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
+        ApiaryWeb.Stylesheet.read()
         |> String.replace(~r{/\*.*?\*/}s, "")
 
       for class <- ~w(q-canvas-side q-term-tr) do

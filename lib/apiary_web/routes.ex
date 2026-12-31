@@ -218,7 +218,8 @@ defmodule ApiaryWeb.Routes do
 
   @doc """
   public_routes/0 defines the routes that answer without sign-in: the home page, the
-  documentation, health, the server contract and the development routes.
+  documentation, health, the server contract, signing in to a connected application and the
+  development routes.
   """
   defmacro public_routes do
     quote do
@@ -247,6 +248,22 @@ defmodule ApiaryWeb.Routes do
         pipe_through :api
 
         get "/health", HealthController, :show
+      end
+
+      # Signing in to a connected application (`ApiaryWeb.OauthController`,
+      # docs/contract/sign-in.md): the page a person comes to with their session, and the
+      # four addresses that the application itself asks.
+      scope "/oauth", ApiaryWeb do
+        pipe_through :browser
+
+        get "/authorize", OauthController, :authorize
+      end
+
+      scope "/", ApiaryWeb do
+        get "/.well-known/openid-configuration", OauthController, :configuration
+        get "/oauth/keys", OauthController, :keys
+        post "/oauth/token", OauthController, :token
+        post "/oauth/revoke", OauthController, :revoke
       end
 
       # The private image registry's token route, with the feature `registry`: a
@@ -682,6 +699,18 @@ defmodule ApiaryWeb.Routes do
                  :revoke
 
             live "/instance/qory-pool-and-gateway/:node_id/settings", InstanceLive.Node, :settings
+
+            # Instance settings › Applications, for the instance's admins: the applications
+            # people open with their account here, Add application (`…/new`), and an
+            # application's page with its removal, confirmed in place, by its id. The fixed
+            # path goes first, so that `:application_id` never takes it.
+            live "/instance/applications", InstanceLive.Applications, :index
+            live "/instance/applications/new", InstanceLive.Applications, :new
+            live "/instance/applications/:application_id", InstanceLive.Applications, :show
+
+            live "/instance/applications/:application_id/remove",
+                 InstanceLive.Applications,
+                 :remove
 
             # Instance settings › Machine types, with the `factory` feature, for the
             # instance's admins: the machine types runs start on, Add machine type

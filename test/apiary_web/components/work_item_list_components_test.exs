@@ -261,7 +261,7 @@ defmodule ApiaryWeb.WorkItemListComponentsTest do
 
     test "the views' notes" do
       assert render_component(&L.view_note/1, view: :you) =~
-               "Work items that wait for you to approve the proposal. Oldest first."
+               "Oldest first."
 
       for view <- [:open, :closed],
           do: assert(render_component(&L.view_note/1, view: view) |> String.trim() == "")
@@ -347,7 +347,7 @@ defmodule ApiaryWeb.WorkItemListComponentsTest do
     end
 
     test "the row's narrow layouts have a query container: the groups and the flat list" do
-      css = File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
+      css = ApiaryWeb.Stylesheet.read()
 
       assert css =~ ~r/\.q-wl-grp,\s*#work-items-rows \{\s*container-type: inline-size;/
       assert css =~ ~r/@container \(max-width: 900px\) \{\s*\.q-wl-row \{/

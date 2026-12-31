@@ -61,6 +61,7 @@ jobs:
             _build/dev
             _build/prod
             _build/tailwind-*
+            ui/_build
           key: mix-checks-${{ runner.os }}-${{ hashFiles('mise.toml', 'mix.lock') }}-${{ github.sha }}
           restore-keys: |
             mix-checks-${{ runner.os }}-${{ hashFiles('mise.toml', 'mix.lock') }}-
@@ -81,10 +82,21 @@ jobs:
       - name: Check the Gettext catalogues are extracted
         run: mix gettext.extract --check-up-to-date
 
+      # The shared look alone, as another application uses it. `mix compile` above compiles
+      # it as a dependency, whose warnings are no errors.
+      - name: Compile the shared look without warnings, and test it
+        working-directory: ui
+        env:
+          MIX_ENV: test
+        run: |
+          mix compile --warnings-as-errors
+          mix gettext.extract --check-up-to-date
+          mix test
+
       # The hooks' own tests, under Node's test runner and its WebCrypto, with no npm: the
       # key a browser makes against the contract's known answer, and what it sends Qory.
       - name: Test the browser scripts
-        run: node --test 'assets/js/test/*.test.mjs'
+        run: node --test 'assets/js/test/*.test.mjs' 'ui/test/js/*.test.mjs'
 
       - name: Build the documentation without warnings
         run: mix docs --warnings-as-errors
@@ -104,6 +116,7 @@ jobs:
             _build/dev
             _build/prod
             _build/tailwind-*
+            ui/_build
           key: ${{ steps.restore.outputs.cache-primary-key }}
 
   # Elixir tests, in legs side by side, each on a separate runner with a separate Postgres.

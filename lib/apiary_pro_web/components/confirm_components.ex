@@ -12,7 +12,8 @@ defmodule ApiaryProWeb.ConfirmComponents do
   use Phoenix.Component
   use Gettext, backend: ApiaryProWeb.Gettext
 
-  import ApiaryWeb.CoreComponents, only: [button: 1, inline_confirm: 1]
+  import ApiaryWeb.CoreComponents, only: [inline_confirm: 1]
+  import QoryUI.Core, only: [button: 1]
 
   alias Phoenix.LiveView.JS
 

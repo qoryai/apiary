@@ -16,7 +16,8 @@ defmodule Apiary.EditionBoundaryTest do
 
   @patterns [
     "lib/**/*.{ex,exs,heex}",
-    "storybook/**/*.{ex,exs}"
+    "storybook/**/*.{ex,exs}",
+    "ui/{lib,test}/**/*.{ex,exs}"
   ]
 
   # The edition's code, its files' names built as the modules' are.
@@ -39,7 +40,7 @@ defmodule Apiary.EditionBoundaryTest do
     files = core_files()
 
     for file <- ~w(lib/apiary/edition.ex lib/apiary_web/router.ex lib/mix/tasks/docs.all.ex
-                   storybook/storybook.ex),
+                   storybook/storybook.ex ui/lib/qory_ui/core.ex),
         do: assert(file in files, "#{file} is not found")
 
     refute Enum.any?(files, &String.starts_with?(&1, @edition_code))

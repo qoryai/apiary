@@ -1,0 +1,248 @@
+/* The side menu (`QoryUI.Frame.side_menu/1`): a column of 240 px beside the page, narrow at
+   56 px, and below 768 px a drawer. */
+@layer qory {
+  .q-sidebar {
+    display: flex;
+    height: 100dvh;
+    width: 18rem;
+    flex-direction: column;
+    border-right: 1px solid var(--q-border-subtle);
+    background-color: var(--color-base-200);
+    box-shadow: var(--q-shadow-modal);
+  }
+  .q-sidebar-body {
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 8px 8px;
+  }
+  .q-sidebar-foot {
+    display: grid;
+    flex: none;
+    gap: 1px;
+    padding: 0 8px 8px;
+  }
+  /* The drawer's head, below 768 px: what the application puts there, then its close button. */
+  .q-drawer-head {
+    display: flex;
+    height: 3rem;
+    flex: none;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    padding-inline: 12px;
+  }
+  /* The foot's last row: the product's menu and, at its right, the fold. */
+  .q-brand-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 4px -8px 0;
+    padding: 8px 8px 0;
+    border-top: 1px solid var(--q-border-subtle);
+  }
+  /* The fold: an icon, faint until it is pointed at; its name is its tooltip. */
+  .q-collapse {
+    display: grid;
+    width: 1.75rem;
+    height: 1.75rem;
+    flex: none;
+    place-items: center;
+    border-radius: var(--radius-field);
+    color: var(--q-faint);
+    cursor: pointer;
+    transition: color 120ms var(--q-ease-out), background-color 120ms var(--q-ease-out);
+  }
+  .q-collapse:hover {
+    background-color: var(--color-base-300);
+    color: var(--color-base-content);
+  }
+  .q-nav-group {
+    display: grid;
+    gap: 1px;
+    margin-bottom: 14px;
+  }
+  .q-nav-heading {
+    overflow: hidden;
+    padding: 0 8px 4px;
+    color: var(--q-faint);
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .q-nav-item {
+    display: flex;
+    height: 2.5rem;
+    min-width: 0;
+    align-items: center;
+    gap: 10px;
+    padding-inline: 8px;
+    border-radius: var(--radius-field);
+    color: var(--q-muted);
+    font-size: 0.875rem;
+    font-weight: 400;
+    white-space: nowrap;
+    outline-offset: -2px;
+    cursor: pointer;
+    transition: color 120ms var(--q-ease-out), background-color 120ms var(--q-ease-out);
+  }
+  .q-nav-item:hover {
+    background-color: var(--color-base-300);
+    color: var(--color-base-content);
+  }
+  /* The current entry: the page's ("page"), or an entry the page is
+     under ("true"). */
+  .q-nav-item[aria-current] {
+    background-color: var(--color-base-100);
+    color: var(--color-base-content);
+    font-weight: 500;
+    box-shadow: var(--q-shadow-xs), inset 0 0 0 1px var(--q-border-subtle);
+  }
+  .q-nav-icon {
+    flex: none;
+    color: var(--q-faint);
+  }
+  .q-nav-item[aria-current] .q-nav-icon {
+    color: var(--color-accent);
+  }
+  .q-nav-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .q-nav-count {
+    display: inline-flex;
+    flex: none;
+    margin-left: auto;
+    align-items: center;
+    gap: 6px;
+    color: var(--q-faint);
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+  /* The pages of the area the page is in, under its entry, their words under its words. The
+     entry itself is bold, and the page filled. */
+  .q-nav-pages {
+    display: grid;
+    gap: 1px;
+  }
+  .q-nav-page {
+    padding-left: 36px;
+  }
+  .q-nav-item.q-nav-area {
+    background-color: transparent;
+    box-shadow: none;
+  }
+  .q-nav-item.q-nav-area:hover {
+    background-color: var(--color-base-300);
+  }
+  .q-nav-item.q-nav-area .q-nav-icon {
+    color: var(--q-faint);
+  }
+  /* The drawer, below 768 px: one piece that scrolls, its close button kept at the top,
+     so on a short screen the foot never squeezes the pages; the foot still sits at the
+     bottom of a tall one. An entry the page is under is drawn lighter. */
+  @media (max-width: 767px) {
+    .q-sidebar {
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .q-sidebar-body {
+      flex: 1 0 auto;
+      overflow-y: visible;
+    }
+    .q-drawer-head {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      background-color: var(--color-base-200);
+    }
+    .q-nav-item.q-nav-parent {
+      background-color: transparent;
+      box-shadow: none;
+    }
+  }
+  /* The drawer has no fold. */
+  @media (max-width: 767.98px) {
+    .q-collapse {
+      display: none;
+    }
+  }
+  @media (min-width: 768px) {
+    /* A menu or a tooltip of the sidebar may reach past its edge, over the page. */
+    #shell .drawer-side {
+      overflow: visible;
+    }
+    .q-drawer-head {
+      display: none;
+    }
+    .q-sidebar {
+      height: 100%;
+      width: 15rem;
+      box-shadow: none;
+    }
+    .q-nav-item {
+      height: 2rem;
+    }
+    /* Folded to icons: the words stay for a screen reader, and the NavDrawer hook makes
+       each item's name its title. */
+    [data-sidebar="collapsed"] .q-sidebar {
+      width: 3.5rem;
+    }
+    [data-sidebar="collapsed"] .q-nav-item {
+      justify-content: center;
+      padding: 0;
+    }
+    [data-sidebar="collapsed"] .q-nav-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    [data-sidebar="collapsed"] .q-nav-count,
+    [data-sidebar="collapsed"] .q-nav-out,
+    [data-sidebar="collapsed"] .q-nav-heading,
+    [data-sidebar="collapsed"] .q-nav-pages {
+      display: none;
+    }
+    /* Without its pages, the area's icon marks where the page is. */
+    [data-sidebar="collapsed"] .q-nav-item.q-nav-area {
+      background-color: var(--color-base-100);
+      box-shadow: var(--q-shadow-xs), inset 0 0 0 1px var(--q-border-subtle);
+    }
+    [data-sidebar="collapsed"] .q-nav-item.q-nav-area .q-nav-icon {
+      color: var(--color-accent);
+    }
+    [data-sidebar="collapsed"] .q-nav-group {
+      margin-bottom: 8px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--q-border-subtle);
+    }
+    [data-sidebar="collapsed"] .q-collapse-icon {
+      rotate: 180deg;
+    }
+    /* Folded, the foot is the fold, full width, over the mark alone, which still opens
+       the menu, upward and to the right. */
+    [data-sidebar="collapsed"] .q-brand-row {
+      flex-direction: column-reverse;
+      align-items: stretch;
+    }
+    [data-sidebar="collapsed"] .q-collapse {
+      width: 100%;
+      height: 2rem;
+    }
+    [data-sidebar="collapsed"] .q-brand-btn {
+      justify-content: center;
+      padding: 0;
+    }
+    [data-sidebar="collapsed"] :is(.q-brand-name, .q-brand-chev) {
+      display: none;
+    }
+  }
+}

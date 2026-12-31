@@ -207,11 +207,9 @@ may:
   (`Apiary.Policy`); for the policy pages' refusals of a click on the mode or a lock; and,
   with `:"security_policy.lock"`, for each sentence that says who may change a locked rule:
   a locked rule's lock on the policy pages, the rule form's refusal, a target's
-  Destinations, the lock hint of a connection's Allow or Deny panel and the workspace
-  overview's hint on a locked rule. Where the core's sentence first says what is locked,
+  Destinations, and the lock hint of a connection's Allow or Deny panel. Where the core's sentence first says what is locked,
   that part stays and the edition's sentence follows it
-  (`ApiaryWeb.Access.who_may_after/4`). The policy pages' mode row, the workspace
-  overview's hint on the mode and the Lock confirm's "Only an owner can unlock." keep the
+  (`ApiaryWeb.Access.who_may_after/4`). The policy pages' mode row and the Lock confirm's "Only an owner can unlock." keep the
   core's words.
 
 ### Callbacks beside `Apiary.Access`
@@ -255,6 +253,9 @@ release command. The last column shows which actions also need a recent sign-in.
 | `instance.rename` | `Apiary.ProductName.rename/2` | none | no |
 | `instance.configure` | `Apiary.InstanceConfig.save/3`, and `Apiary.MachineTypes.create/2`, `update/3`, `make_default/2` and `delete/2` | none | yes |
 | `instance.support_save` | `Apiary.SupportAddress.save/2` | none | no |
+| `connected_application.create` | `Apiary.ConnectedApplications.create/2` | none | yes |
+| `connected_application.edit` | `Apiary.ConnectedApplications.update/3` | none | yes |
+| `connected_application.delete` | `Apiary.ConnectedApplications.delete/2` | none | yes |
 | `instance.features_save` | `Apiary.Features.Saved.save/3` | none | no |
 | `account.password_link` | `Apiary.Accounts.build_password_link/3` | none | yes, for a person |
 | `member_key.revoke` | `Apiary.AccessKeys.revoke_member_key/2`, for another person's key, and `Apiary.AccessKeys.revoke_account_member_keys/2` | none | no |
@@ -522,7 +523,8 @@ and of the key it verified under.
 
 - `ApiaryWeb.Contract.DiagnosticsController` calls `Apiary.Access.check/3` with
   `run.read_diagnostics` and the run. The key is at the instance and reads the
-  diagnostics of a run of any organisation and workspace. Feature `observability`.
+  diagnostics of a run of any organisation and workspace, and with `events_before` its
+  earlier events. Feature `observability`.
 - `ApiaryWeb.Contract.RunListController` calls it with `run.list_instance` and `%Run{}`, a
   run with no organisation and no workspace, which stands for every run of the instance,
   for `GET /v1/runs`. A key that fails gets `401`. Feature `observability`.

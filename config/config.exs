@@ -86,7 +86,7 @@ config :esbuild,
   version: "0.25.4",
   apiary: [
     args:
-      ~w(js/app.js js/terminal.js js/mermaid.js js/canvas.js --bundle --target=es2022 --outdir=../priv/static/assets/js --external:/fonts/* --external:/images/* --alias:@=. --alias:react/jsx-runtime=./vendor/flow/react/cjs/react-jsx-runtime.production.js --alias:react=./vendor/flow/react/cjs/react.production.js --alias:react-dom/client=./vendor/flow/react-dom/cjs/react-dom-client.production.js --alias:react-dom=./vendor/flow/react-dom/cjs/react-dom.production.js --alias:scheduler=./vendor/flow/scheduler/cjs/scheduler.production.js),
+      ~w(js/app.js js/terminal.js js/mermaid.js js/canvas.js --bundle --target=es2022 --outdir=../priv/static/assets/js --external:/images/* --alias:@=. --alias:react/jsx-runtime=./vendor/flow/react/cjs/react-jsx-runtime.production.js --alias:react=./vendor/flow/react/cjs/react.production.js --alias:react-dom/client=./vendor/flow/react-dom/cjs/react-dom-client.production.js --alias:react-dom=./vendor/flow/react-dom/cjs/react-dom.production.js --alias:scheduler=./vendor/flow/scheduler/cjs/scheduler.production.js),
     cd: Path.expand("../assets", __DIR__),
     env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
   ]
@@ -126,7 +126,8 @@ config :logger, :default_formatter,
 # Mail's test link carry; `invitation` an invitation's token, which the sign-up page's
 # query carries (`/users/register?invitation=…`); `return` what an integration hands back
 # on the link it sends a person to after an install (`/integrations/…?return=…`); `key`
-# a model provider's key, which New model provider sends.
+# a model provider's key, which New model provider sends; `assertion` what a connected
+# application proves itself with (`POST /oauth/token` and `/oauth/revoke`).
 config :phoenix, :filter_parameters, [
   "password",
   "secret",
@@ -135,7 +136,8 @@ config :phoenix, :filter_parameters, [
   "token",
   "invitation",
   "return",
-  "key"
+  "key",
+  "assertion"
 ]
 
 # Use Jason for JSON parsing in Phoenix

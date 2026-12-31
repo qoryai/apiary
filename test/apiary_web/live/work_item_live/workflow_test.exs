@@ -4205,10 +4205,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       work_item
     end
 
-    test "the Work items list: a proposal that waits after its work item left Explore waits for no one",
+    test "the Work items list: a work item that left Explore waits at its stage's gate alone",
          %{conn: conn, scope: scope} do
       # Shape lists no one (the owner rule), or lists the owner.
-      for shape_gate <- [nil, listing([scope.user.id])] do
+      for {shape_gate, n} <- Enum.with_index([nil, listing([scope.user.id])], 1) do
         work_item = left_explore!(scope, shape_gate)
         row = "#work-item-#{work_item.public_id}"
 
@@ -4217,12 +4217,12 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         assert texts(view, "#{row} .q-wl-nx") == ["At the gate"]
         assert has_element?(view, "#{row} .q-wi-mk-wait")
         refute has_element?(view, "#{row} .q-wl-row-hot")
-        refute has_element?(view, "#nav-work_items .q-nav-count")
-        assert has_element?(view, "#work-items-views", "Waiting on you 0")
+        assert has_element?(view, "#nav-work_items .q-nav-count", "#{n}")
+        assert has_element?(view, "#work-items-views", "Waiting on you #{n}")
 
         {:ok, view, _html} = live(conn, list(scope) <> "?view=you")
-        refute has_element?(view, row)
-        assert WorkList.waiting_on(scope) == 0
+        assert has_element?(view, row)
+        assert WorkList.waiting_on(scope) == n
       end
     end
 
@@ -8608,7 +8608,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert found(view, "#{row} > :not(.q-xp-parts)") == 0
 
       css =
-        File.read!(Path.expand("../../../../assets/css/app.css", __DIR__))
+        ApiaryWeb.Stylesheet.read()
         |> String.replace(~r{/\*.*?\*/}s, "")
 
       # The strip starts one separator left of the row, and the clip hides the separator of
@@ -9414,7 +9414,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       for {query, note} <- [
             {"", "Work items at a stage of the process. A finished one moves to Closed."},
-            {"?view=you", "Work items that wait for you to approve the proposal. Oldest first."},
+            {"?view=you", "Oldest first."},
             {"?view=closed",
              "Finished work items, and work items that stopped: a member closed one or undid its take in, its ticket closed, or its integration was removed. Where the ticket of a stopped one is still in the Backlog, Take in again brings it back."}
           ] do

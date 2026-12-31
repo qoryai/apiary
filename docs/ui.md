@@ -12,7 +12,9 @@ of its column (`width`), on a page of a level's settings the level's sections an
 page's section (`sections`, `section`), on a list narrowed to one target that target
 (`narrowed`) and, in `crumb` slots, the page's segments of the breadcrumb. The shell shows
 one scope's sidebar at a time, the one the page belongs to, or, on a person's
-page and an Instance page, the one the person came from (Two levels, below).
+page and an Instance page, the one the person came from (Two levels, below). It fills
+`QoryUI.Frame.shell/1`, the frame of the shared look, with the entries of that scope: the bar
+(`top_bar/1`), the sidebar (`side_menu/1`), the second column and the page.
 
 - **A page belongs to one scope**: a workspace, an organisation, the person or the
   Instance. The navigation is data, `ApiaryWeb.Nav.Entry` values, and the entry a page
@@ -21,7 +23,7 @@ page and an Instance page, the one the person came from (Two levels, below).
   `ApiaryWeb.Edition.nav_entries/1`, and never in a page. A page that no entry names
   passes its scope as `place` instead: its sidebar is that scope's, with no entry current.
   An Instance page passes `:instance`, and keeps the sidebar the person came from.
-- **The top bar** is one `<header aria-label="Top bar">`, 48 px, across the window and
+- **The top bar** (`QoryUI.Frame.top_bar/1`) is one `<header aria-label="Top bar">`, 48 px, across the window and
   above the sidebar, first in the tab order after Skip to content. From the left: the
   **breadcrumb** (`<nav id="breadcrumb">`: the organisation first, its tile and its name,
   then the workspace, each a link to its home, and the page's segments, a target or a
@@ -42,7 +44,7 @@ page and an Instance page, the one the person came from (Two levels, below).
   **New** and the **account menu**. The bar has no mark: Qory Apiary is the sidebar's
   foot. A page's title stays its `<h1>`; the breadcrumb is navigation. A page without a
   person has no sidebar, and the Qory Apiary menu opens downward from the bar's left.
-- **The organisation menu and the workspace menu.** The chevron beside the organisation
+- **The organisation menu and the workspace menu** (`QoryUI.Frame.switcher/1`). The chevron beside the organisation
   opens the organisation menu, and the one beside the workspace the workspace menu, each a
   separate dropdown under its segment (a disclosure: the chevron's `aria-expanded` and
   `aria-controls`, the panel a named `role="group"`; the `Switcher` hook). A menu shows only
@@ -110,8 +112,9 @@ page and an Instance page, the one the person came from (Two levels, below).
   the core's of their group (`ApiaryWeb.Edition.account_menu_entries/1`), its group
   `:instance` after the theme. Nothing in it is about Qory Apiary itself, and so not the
   Instance level: Instance settings is the Qory Apiary menu's (below).
-- **The sidebar** holds the scope's pages and nothing else, in groups, each a named
-  `<nav>`: a workspace's Overview, then Record (Runs, Targets, Machines) and Guard
+- **The sidebar** (`QoryUI.Frame.side_menu/1`) holds the scope's pages, in groups, and at
+  its foot the way out of them: the connected applications, the scope's settings and the
+  Qory Apiary menu. Each group is a named `<nav>`: a workspace's Overview, then Record (Runs, Targets, Machines) and Guard
   (Network access, then Policy, which carries the policy's mode word alone, how many
   targets override the mode in its title; without `security` Network access alone, the record
   of it), then the targets the person pinned (`counts.pins`, the first seven in the
@@ -128,8 +131,17 @@ page and an Instance page, the one the person came from (Two levels, below).
   page, and a second column's section on a page under it, one that passes `crumb` segments
   (Invite people). A section's tabs are one page, the section's: the column
   marks it as the page on each.
-- **The sidebar's foot** holds the scope's settings, named after the level: **Workspace
-  settings** (`#nav-settings`) or **Organisation settings** (`#nav-organisation`), never a
+- **The sidebar's foot** holds a link to each connected application
+  (`#nav-application-<id>`, `counts.applications`,
+  `Apiary.ConnectedApplications.list_for/2`), by its name with the arrow of a link that
+  leaves Qory Apiary, a long name cut with an ellipsis and whole on hover. It opens the
+  application in the page's organisation, in the same tab. It shows only where the
+  application reads that the person is in that organisation (the ID token's
+  `organisations`, by the same query, `Apiary.Organisations.list_active_memberships/1`):
+  not in a suspended organisation, not in one the person opened as its operator, and not in
+  a person's sidebar, which has no organisation. Then the scope's settings, named after the
+  level: **Workspace settings**
+  (`#nav-settings`) or **Organisation settings** (`#nav-organisation`), never a
   bare Settings, and so its tooltip while folded; the current entry on every page of them
   (General, or an entry of the section `:settings`, such as People), marked as their
   parent (The current entry, above),
@@ -203,7 +215,7 @@ page and an Instance page, the one the person came from (Two levels, below).
   `Instance settings / Configuration`.
 - **Landmarks.** A Skip to content link is the first thing in the tab order and targets
   the one `<main id="main">`. A page has one `<h1>`, the title of its header
-  (`PageComponents.page_header/1`, or `<.header>`), which also holds a one-line
+  (`QoryUI.Page.page_header/1`, or `<.header>`), which also holds a one-line
   description and at most one primary and one default action, or, where the page makes
   two peer kinds (Machines: New machine and New pool), two default actions and no
   primary. Card titles are `<h2>`.
@@ -452,7 +464,8 @@ replaces the navigation it is in.
   name breaking an organisation's name's rules shows its error under the field. Then the
   core's Features (`/instance/features`, `ApiaryWeb.InstanceLive.Features`, its `<h1>`
   Features): the instance's features, turned on and off by its admins. Then the
-  edition's sections (`ApiaryWeb.Edition.instance_sections/1`), then the
+  edition's sections (`ApiaryWeb.Edition.instance_sections/1`), then the core's
+  Applications (below), those of the features the instance has, and the
   core's Mail (`/instance/mail`, `ApiaryWeb.InstanceLive.Mail`), the mail server, after a
   recent sign-in, and Configuration (`/instance/configuration`,
   `ApiaryWeb.InstanceLive.Configuration`, its `<h1>` Configuration): the instance's
@@ -469,6 +482,19 @@ replaces the navigation it is in.
   Anyone else is answered not found. The sidebar stays the one
   the person came from, and the sections are the second column (`#instance-tabs`,
   `instance-tab-<key>`).
+- **Instance settings › Applications** (`/instance/applications`,
+  `ApiaryWeb.InstanceLive.Applications`, after the edition's sections) lists the
+  applications people sign in to with their account (`Apiary.ConnectedApplications`) for the
+  instance's admins: Name, which opens the application, and Address; "No application yet"
+  for none. **Add application** (`…/new`) and an application's page (`…/:application_id`)
+  are the same form: Name, Address, Return address after sign-in, and Public key, a JWK;
+  then Add or Save beside Cancel. A field's refusal is under it: "Correct the address: write
+  it as https://, a host, an optional port and an optional path.", "Choose another address:
+  https://reports.example.com exists.", "Paste a P-256 public key as a JWK." or, for a key
+  with its private half, which leaves the form, "This is the private key. Paste the public
+  key." The danger zone has Remove application…, confirmed in place (`…/remove`): "Remove
+  Reports?". A change needs a recent sign-in, and leads back to the list with a toast;
+  anyone else gets a page not found.
 - **Instance settings › Machine types** (`/instance/machine-types`,
   `ApiaryWeb.InstanceLive.MachineTypes`, with the feature `factory`, after Nodes) lists
   the instance's machine types (`Apiary.MachineTypes`) for its admins: Name, with the key
@@ -965,6 +991,15 @@ target served the workspace's policy shows the workspace's version: in its list 
 version in force leads to the target's Document view and the older ones to the
 workspace's version pages, and Download saves the workspace's document.
 
+Over the rules, the workspace's Rules tab lists the running runs that still follow an older
+policy than the one in force (`#policy-behind`, `ApiaryWeb.PolicyLive.Behind`), while there
+are any: "Behind the policy in force" with how many, and a row for each with the run, its
+target, "On v2; v3 in force", since when, and What changed, which compares the two
+versions. A run is listed once the policy has been in force for more than two of its
+heartbeat intervals, and not while its heartbeats have stopped. The list is read with the
+page and after a change to the policy, not as the runs change. One who may not read the
+runs does not see it.
+
 The policy pages confirm in place, never over the page:
 
 - **A mode** is chosen, then confirmed, never switched at once. Change mode opens the
@@ -1007,7 +1042,7 @@ version in force is exported; another version's path sends on to it.
   writes Stopped `state=paused`. Cancelling is a run whose row reads "Cancelling"
   (`Apiary.Runs.Cancel.cancelling?/1`): a member cancelled it and it has not ended, a lost
   run until it is lost for good. It is found under Cancelling and counted there, and not
-  under Running or Lost; Alive, the overview's alive now and the sidebar's count of runs
+  under Running or Lost; Alive and the sidebar's count of runs
   alive count it and Ended badly does not, and the address writes it `state=cancelling`.
   The section's box (Find a state) keeps the states whose word contains what the reader
   types, in any case, under their families, and a chosen state stays. Queued is a pending
@@ -1036,7 +1071,8 @@ version in force is exported; another version's path sends on to it.
 - **The search is a query** (`<.list_search live={false}>`, sent on Enter): qualifiers
   (`repo:` or `repository:`, the software domain's words, or `target:`, which every domain
   reads, `state:`, `runtime:`, `host:`, `machine:` (or `node:`), `machine-type:large`
-  (the runs queued on that machine type), `item:3` (a work item's number, `item:#3` too), `started:>2026-09-01`, `denied:yes`;
+  (the runs queued on that machine type), `workflow:analyze-ticket` (the runs of that
+  workflow, by its id), `item:3` (a work item's number, `item:#3` too), `started:>2026-09-01`, `denied:yes`;
   `decision:`, `tools:`, `seen:` on Network access) become the URL's parameters and show
   as tokens, and the other words are the free text, `q`, matched as text without regard to
   case (a run's id, title or target; a destination's host or path). A run's id is the start
@@ -1048,7 +1084,9 @@ version in force is exported; another version's path sends on to it.
 - **The Filter menu has sections** (`<.filter_menu>` with `section`s): too many values for
   a menu, each section searches its values on the server over every value there is,
   fifty shown and more on asking, each counted under the other filters
-  (`RunComponents.filter_options/1`). The runs list's Work item section lists the work
+  (`RunComponents.filter_options/1`). The runs list's Workflow section lists the workflows
+  that the runs ran, by their names in the harness, else their ids, and sets `workflow:`; a
+  run of several workflows counts in each. Its Work item section lists the work
   items of the runs ("#3 Say hello") and sets `item:`.
 - **The rail** (`<.target_rail>`, from 1280 px) holds the targets with their counts under
   every filter but the target, in the list's unit: runs on the runs list ("Most runs"),
@@ -1188,12 +1226,8 @@ words say so. The workspace's window is **fourteen days**:
   The default window is no filter: the Filter menu does not count it. Its views count
   hosts, and a host with attempts of both kinds counts in each, which a line under the
   views says when it happens.
-- **The overview's summary** counts the chart's fourteen days, in the reader's time zone,
-  and each number leads to its list over the same days (`?from=` the first of them; the
-  denied attempts to Network access, whose Denied view counts the hosts the summary
-  names, per host as it counts them). **To
-  review** weighs the same fourteen days but lists only what is still denied, no rule
-  having allowed it since, and its "and n more" says so.
+- **The overview's graphs** count today and the thirteen days before it, in the reader's
+  time zone, and a day's column of Cost or Runs leads to the runs of that day.
 - **The Policy page's** fact on the mode card and the enforce preview read fourteen days,
   so "See them" lands on the same numbers; a rule's use is its last fourteen days.
 - **The targets index** counts runs, the share that ended well of those that ended well or
@@ -1202,93 +1236,87 @@ words say so. The workspace's window is **fourteen days**:
   counts its denied hosts as Network access does, so its card and its Network access tab
   agree: a row is a host, the run API's requests one row named Qory Apiary.
 
-Elsewhere a window is said where it is used: the runs list has none unless set, a lost
-run is listed for seven days, a key is idle after thirty.
+Elsewhere a window is said where it is used: the runs list has none unless set, a key
+is idle after thirty days.
 
 ## The overviews
 
-The workspace overview (`ApiaryWeb.WorkspaceLive.Overview`, `OverviewComponents`) answers
-what needs the reader, then what their agents did, and never grows with the data:
+The workspace overview (`ApiaryWeb.WorkspaceLive.Overview`, `OverviewComponents`) shows
+what waits on the reader and how the workspace's work goes. `Apiary.Overview` reads it. The
+names of the stages, the workflows and the results come from the workspace's process; the
+page has none of its words.
 
-- **The summary**: alive now, runs, runs that ended badly (failed or lost) and denied
-  attempts over fourteen days, each a link to the list it counts over the same days.
-- **To review**: one line an item, on columns the list holds (each row a subgrid,
-  so they line up whatever an act says), its mark, its subject, where it is, the reason
-  in a few words (the longer sentence on hover), when, and the one text act that settles
-  it; five shown and "and n more". Its Allow is Network access's: the same panel, in
-  place inside the item under its subject (`#<item>-panel`), never an overlay, the target
-  chosen when only one reached the host, and the focus on the next item's act once the
-  rule is written. Where the level above the workspace denies the host, or allows only the
-  hosts on its list, no allow here would be in force: the item offers the way to that
-  level's rule, or, for a host only that level can allow, its New rule page with the host,
-  where the edition gives one, to one who may change it there; and a lock with the reason
-  to the rest. A denial no rule can change, the wall's refusal or a host no rule can name,
-  has a lock where Allow would be, its hover the hint of its row's lock on Network access.
-  A host that every run of the item's targets is allowed, such as a runtime's, has a lock
-  with the hint "Allowed for every run".
-  A resolved
-  item stays, struck, until the next
-  navigation; one that arrives is announced (`#overview-announcer`), never inserted above
-  what is read. A lost run says how it was lost: "Lost, machine stopped responding" when
-  the lost-run check marked it for three heartbeat intervals of silence, with the tip
-  "The run's machine stopped responding. If it responds again, the run goes on.", or when
-  it ended it after 10 minutes of silence, with the tip "The run's machine sent nothing
-  for 10 minutes, so the run was marked lost. Nothing in acme/shop needs to change.";
-  "Lost, end unknown" when the check marked it past its backstop, with the tip "It passed
-  its time limit, and its end is unknown. It may still be running.", or never picked up,
-  with the tip "It never started, and now it can't."; "Lost, machine stopped responding" when its exit said
-  `session_lost`, with the tip "The run's machine stopped responding during the run.
-  Nothing in acme/shop needs to change."; and "Lost, end unknown" when its exit said
-  `gateway_lost`, with the tip "The run's end was not recorded; how it went is not
-  known." A tip names the run's target only where the run has one. It offers Open, its
-  page. A run the
-  check marked leaves when its start arrives, an exit that does not say it was lost, or a
-  heartbeat that counts within three intervals of its arrival (a backlog's old heartbeats
-  do not), and then says what became of it ("Completed.", "Failed.", "Cancelled.",
-  "Heartbeats resumed."); a run whose exit said it was lost stays. Either leaves when its
-  seven days pass.
-- **Activity**: runs and denied attempts per day on one day axis, drawn for the width the
-  `DaysChart` hook measured, with its table twin a text action away: Day, Runs, Ended
-  well, Cancelled, Stopped and Denied attempts. A day's stopped runs are its paused runs
-  and its runs that stopped on a fault in Qory, which its ended badly count leaves out
-  (`Apiary.Stages.StopCause.paused_condition/0`). A day's column counts every run of the
-  day, stopped runs included. Its Stopped part (`q-col-paused`), at the column's base in
-  the hue of a paused run's ring, is the day's share of stopped runs of the column's
-  height, at least 2 px, but at most 1 px less than the column; only with every run of
-  the day stopped is it the whole column, its rounded top included. The rest of the
-  column sits on it, so the two parts keep the column's outline, and the top pixel of the
-  Stopped part is a 1 px gap between them that shows the background behind the column,
-  except in a 2 px column. While a day of the 14 has a stopped run, a legend follows the
-  title "Runs per day" in the same line: a square in that hue and "stopped". A day's
-  tooltip reads "6 runs, 1 stopped" for a day with a stopped run, else "6 runs". Each day
-  is said as its runs, of them how many ended well, were cancelled, stopped and ended
-  badly (today: alive or ended badly), and its denied attempts.
-- **Active targets**: the eight with the most runs, each with its last run (a dot, and a
-  word unless it completed or is pending), a sparkline of its days and its denials.
-- **Guard**: a few lines of key and value, each with a muted detail and one link that
-  says what it does: the policy's mode and version, the targets with target rules
-  (Review), retention (Change, to Workspace settings › Runs).
-- A workspace no run has reached is one box: the steps from a machine to the first run, and a
-  panel beside them. At step 1 an owner or admin has New machine, and New pool for one who
-  may set a pool's limit too (`node.set_limit`). Step 2 is "Connect it" ("Run one command
-  on the machine, or generate a key for a CI or another system."). While it is current, it
-  names the newest machine or pool with no active key, its name linking to that one's
-  Access key tab. At step 1 the panel explains "Two ways to connect a machine", Generate a
-  key in the browser's line ending "… this page shows the key's secret once, and you copy
-  it into that system."; at step 2 it asks
-  an owner or admin "How do you want to connect build-01?", with the two ways as rows,
-  Connect with a command and Generate a key in the browser, a pool's Generate a key in
-  the browser first, the buttons Get the command and Generate a key. Get the
-  command there makes the command in place, as on the tab: the panel shows the real
-  command with Copy, "It works once, until 14:32. This is the only time it is shown." and
-  "Waiting for build-01 to run it.", with the notice when the server's address is a
-  loopback one. For a machine or pool whose choice leads to a gateway, the tab's notice "Runs of
-  build-01 go through the gateway edge-01, at https://edge.example.com." (with "edge-01
-  has no active access key, so it isn't connected." while it holds none) shows above the
-  command, which carries `--via` and the gateway's URL, and the line on a private
-  certificate authority under it, as on the command's page. Generate a key opens the machine's Generate a key page. A member reads who
-  connects it, and Go to Machines. At step 3 the panel reads "Listening for the first run.
-  build-01 verified 2 min ago." alone. No placeholder command shows anywhere.
+- **The lists.** Left, **Waiting on you** and **In progress**; right, **Stopped** and
+  **Done**. On a narrow screen the order is Waiting on you, Stopped, In progress, Done. Every
+  open work item stands in one list, the test ones with the mark "Test", as on Work items.
+  A test work item whose latest run passed stands in none, and Work items counts it as
+  waiting for no one; its view of open ones still lists it. A row's title leads to the work
+  item:
+
+  | List | A row | How many |
+  |---|---|---|
+  | Waiting on you | the one act, a link: "Approve Plan", "Answer 2 questions", "Decide on Make", "Add what Make needs"; how long it waits | the oldest five, then "Show all 12" |
+  | In progress | the stage; the workflow that runs, "Queued" or "with sam"; at a gate that waits for another system, the link to what it waits for, "Change request #31"; for one that waits for another person, the stage alone; since when | the newest five, then "Show all 9" |
+  | Stopped | "Paused: a problem in Qory", "No machine can start Make", a machine with "1 work item waits" and "Last seen 1 h ago", a model provider that "Needs a new sign-in" or "Needs a new key" | all; no block while nothing stopped |
+  | Done | the link to the result, by the name the process gives it; when | the newest five, up to eight beside longer lists, then "Show all" |
+
+  Two columns end on one line: the rows on the left grow, up to 60 px each. The number
+  beside Work items in the sidebar is the count of Waiting on you.
+- **Last 14 days**: four graphs, a column a day, on the same days. Test work items and their
+  runs are in none, nor in Where the work was. **Cost** has the
+  average a day and the cost per work item done, and names the programs that report no
+  cost: "At API prices, without 18 Codex runs." Where none is reported the figure is "–";
+  a reported zero is "$0".
+  **Runs** has the failed ones at the foot of each column. **Done** counts the work items
+  finished. **Time to done** is their average, the agents' time and the waiting; the
+  parts as shown add up to the figure as shown. The highest column carries its value.
+- **Where the work was**: a bar for each stage in the process's order, then for each
+  process that starts by itself, then for each stage that was taken out, marked "removed".
+  One that only a trial version has, and that ran, comes after the others of its kind.
+  Its segments are its workflows, the longest first. **Time**, **Runs** and **Cost** choose
+  what the length means. By runs, a stage's figure counts each run once, and its workflows
+  can add up to more. A workflow's name and figure stand in its segment where they fit,
+  else behind the bar, as many as fit; the tooltip has the rest. With no work there is no
+  block.
+- **Colours**: `--q-agents`, amber, is the agents' work; `--q-waiting`, blue, is waiting;
+  `--q-failed`, red, is failed. Names and figures are in the text's colours.
+- **What a mark opens**: a day of Cost or Runs, the runs of that day; a day of Done or Time
+  to done, the closed work items; a segment, the runs of its workflow in these days. The Runs
+  list has the runs of test work items too, which the graphs leave out.
+- **The tooltip** shows for the mouse and for focus. On a touch screen the first tap shows
+  it and the second follows the link. A graph is one stop for Tab, and the arrow keys, Home
+  and End move between its days. The mark's `aria-label` has the same words.
+- **As a table** shows the figures of all the graphs as two tables, and **As graphs** goes
+  back. The browser keeps the choice.
+- **Live.** The page hears the workspace's runs and work items and reads again at most once
+  a second, and once a minute for what only time changes. The lists, the days and the work
+  are three reads: one that fails says so in its place.
+- **With no work item and no run yet**, test work items that passed or ended and their runs
+  aside, the page has "No work items yet" and **Open the Backlog**. A workspace in set-up
+  shows its steps instead (Set-up, below).
+- A reader who is not shown work items (the `factory` feature off, or no right to read
+  them) has Cost and Runs alone, with no lists.
+- Without the `factory` feature, a workspace no run has reached is one box: the steps from
+  a machine to the first run, and a panel beside them. At step 1 an owner or admin has New
+  machine, and New pool for one who may set a pool's limit too (`node.set_limit`). Step 2
+  is "Connect it" ("Run one command on the machine, or generate a key for a CI or another
+  system."). While it is current, it names the newest machine or pool with no active key,
+  its name linking to that one's Access key tab. At step 1 the panel explains "Two ways to
+  connect a machine", Generate a key in the browser's line ending "… this page shows the
+  key's secret once, and you copy it into that system."; at step 2 it asks an owner or
+  admin "How do you want to connect build-01?", with the two ways as rows, Connect with a
+  command and Generate a key in the browser, a pool's Generate a key in the browser first,
+  the buttons Get the command and Generate a key. Get the command there makes the command
+  in place, as on the tab: the panel shows the real command with Copy, "It works once,
+  until 14:32. This is the only time it is shown." and "Waiting for build-01 to run it.",
+  with the notice when the server's address is a loopback one. For a machine or pool whose
+  choice leads to a gateway, the tab's notice "Runs of build-01 go through the gateway
+  edge-01, at https://edge.example.com." (with "edge-01 has no active access key, so it
+  isn't connected." while it holds none) shows above the command, which carries `--via`
+  and the gateway's URL, and the line on a private certificate authority under it, as on
+  the command's page. Generate a key opens the machine's Generate a key page. A member
+  reads who connects it, and Go to Machines. At step 3 the panel reads "Listening for the
+  first run. build-01 verified 2 min ago." alone. No placeholder command shows anywhere.
 
 An organisation's overview lists its workspaces one line each, six at most and a link to
 all, with its people and details as lines beside them; Details has no link to the
@@ -1580,8 +1608,9 @@ address under `/machines`, with what followed `/nodes` and the query.
   a command by D, …" or "Generated in a browser by …", D being the person's letter),
   Secret (where the key's secret is), Last used ("Not yet" while unused) and Fingerprint,
   and an active key's **Forager file**, for everyone who reads the machine or pool, and Revoke…,
-  confirmed in place. A key whose record doesn't match its integrity code says so on its
-  card: "… It can't be used." Under the keys, Add a key says how to move to a new key, add
+  confirmed in place. A workspace's key unused for 30 days or more says so beside Active,
+  "Never used in 34 days" or "Not seen for 45 days", to one who may revoke it. A key
+  whose record doesn't match its integrity code says so on its card: "… It can't be used." Under the keys, Add a key says how to move to a new key, add
   it either way and then revoke the old one, and offers the two ways as compact rows, in
   the same order, each its title and its "Choose it when …" line, with its button. At two keys, the most a machine or a pool has, it has no
   buttons, only "build-01 has two keys, the most a machine can have. Revoke the one it no
@@ -1749,7 +1778,7 @@ a tab 14 px and regular, the current one medium (and a tab's underline honey, th
 step); a count 12 px in the sans face, a tab's in a filled pill and a tab's denials red
 words without one; a pinned target 12.5 px mono; an entry of the second column 14 px, in the column and in
 its disclosure alike.
-The classes of the shell are in `app.css`'s shell block, and they are
+The classes of the shell are in `ui/priv/css/frame.css`, in `ui/priv/css/sidebar.css` and in `app.css`'s shell block, and they are
 `@layer qory`: a Tailwind display utility on the same element loses to them, so the shell
 hides its parts on phones in that block.
 
@@ -1904,7 +1933,10 @@ mark and the theme menu.
 ## Components
 
 A page composes components; it never writes a custom button, input, table, modal or
-badge. The general ones are in `ApiaryWeb.CoreComponents` (`core_components.ex`); the
+badge. Those of the shared look are in `ui/` ([its README](../ui/README.md)): `QoryUI.Core` has the
+mark, messages, buttons, tooltips, the theme choice and icons, `QoryUI.Page` the main column and
+a page's header, `QoryUI.Frame` the frame, the top bar and its menus, and the side menu. The console's general ones are in
+`ApiaryWeb.CoreComponents` (`core_components.ex`); the
 ones a group of pages shares are beside them: `RunComponents` for the runs list (its
 Filter menu's sections, the rail, the pager, the runs table and the preview), the run page
 and Network access, `RunPageComponents` for the run page,
@@ -1913,8 +1945,9 @@ every page is built from inside the frame, `SettingsComponents` for the settings
 `ApiaryWeb.RichText` for a translated sentence with markup in it. A look a second page
 needs becomes a component, or an attribute of one, not a copy.
 
-- **`ApiaryWeb.PageComponents`**: `page_header/1`, a page's title (its one `<h1>`,
-  `tabindex="-1"`), one line of what it is for and its actions; `page_tabs/1`, a thing's
+- **`QoryUI.Page.page_header/1`**: a page's title (its one `<h1>`, `tabindex="-1"`), one line
+  of what it is for and its actions.
+- **`ApiaryWeb.PageComponents`**: `page_tabs/1`, a thing's
   tabs (a target's, a machine's, a run's), links, Settings, where the thing has it, last and
   set apart at the bar's right end, and a settings section's
   (`place="section"`, in the flow, wrapping); `settings_page/1`, a page of a level's
@@ -2048,7 +2081,7 @@ needs becomes a component, or an attribute of one, not a copy.
   is the one landmark with the section's name.
 - **Tooltips** (`.tooltip` with `data-tip`) take no box while hidden, so a right-hand one
   never widens a phone's page; shown, they wrap at 36ch or the window. Escape hides the
-  one under the pointer or focus until the pointer leaves or focus moves (`app.js`).
+  one under the pointer or focus until the pointer leaves or focus moves (`ui/priv/js/page.js`).
 - **`<.avatar>`** draws a first letter on a circle. In a list of people it sits beside the
   person's address, decorative and hidden from screen readers. In a line of text it stands
   for the person (`email`): the first character of the address, upper case, as an `<abbr>`
@@ -2082,7 +2115,8 @@ needs becomes a component, or an attribute of one, not a copy.
   at 16 px; `Apiary.Lingo.Domain.change_icon/2` gives a state's icon and colour, and
   every other domain gets the general Heroicons.
 
-The styles are in `assets/css/app.css`. Overrides of daisyUI are in `@layer utilities`,
+The styles of the shared look are in `ui/priv/css`, and those of this application alone in
+`assets/css/app.css`, which imports them. Overrides of daisyUI are in `@layer utilities`,
 wrapped in `:where()` so a Tailwind utility on the element still wins; the classes a group
 of pages owns are in `@layer qory` and start with `q-`, clear of daisyUI's names.
 
@@ -2144,8 +2178,8 @@ reloads the page when one changes.
 
 ## Colour and themes
 
-`app.css` defines two daisyUI themes, `qory` (light, the default) and `qory-dark`. The
-script in `root.html.heex` sets `data-theme` from the theme menu (Auto, Light or Dark,
+`ui/priv/css/theme.css` defines two daisyUI themes, `qory` (light, the default) and `qory-dark`. The
+script in the page's head (`QoryUI.Page.theme_script/1`) sets `data-theme` from the theme menu (Auto, Light or Dark,
 kept in `localStorage`); Auto follows the system, and without JavaScript the
 `prefers-color-scheme` block does the same. The dark theme is designed separately, not
 inverted.
@@ -2221,8 +2255,8 @@ in), else the body's, so the server never re-renders for a clock. The full time 
 `title`. Everything else a person reads as a date, time or number goes through
 `ApiaryWeb.Format`.
 
-**Scripts.** A hook lives under `assets/js/hooks/` and is registered in `hooks.js`, the
-collection `app.js` and an edition's bundle import. It holds no words (see
+**Scripts.** A hook lives under `assets/js/hooks/`, or, as `Menu`, `NavDrawer`, `Switcher` and `Toast`, under
+`ui/priv/js/hooks/`, and is registered in `assets/js/hooks.js`, the collection `app.js` and an edition's bundle import. It holds no words (see
 [lingo.md](lingo.md)), and keeps in `localStorage` only a reading preference, such as
 the theme, the sidebar's fold or the keyboard shortcuts; filters, the order, the page and
 a chosen row are query parameters.
@@ -2309,8 +2343,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   reads "Cancelling" too. Every place that shows the run's state uses the word: the run
   page's header, Details and the heading of its list of steps, the runs list's row and
   preview, a
-  machine's runs, a target's last runs, the last run on Repositories and on the
-  overview's Active targets, Search or jump to, and on its work item's page the run's line, its row in the take in's
+  machine's runs, a target's last runs, the last run on Repositories, Search or jump to,
+  and on its work item's page the run's line, its row in the take in's
   runs and its row in the Runs list over the tabs. The dot keeps the colour of the stored
   state, and the runs list's State filter finds the run under Cancelling, not under
   Running or Lost. While the machine sends no heartbeat, the run page adds under the meta
@@ -2457,10 +2491,10 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   host its url parses to ("Login redirects to a blank page · tracker.example.com"), or
   the host alone.
 - **A run's title and kind** are each isolated in a `<bdi>` wherever they show as markup
-  (the run page's `<h1>` and About, the runs list's row and preview, a target's runs, the
-  Overview's rows, Network access's hits and ⌘K's results), in a
-  sentence too (`{:bdi, title}` of `ApiaryWeb.RichText`); a tooltip, the page's `<title>`,
-  an `aria-label` and an announcement hold them as plain text.
+  (the run page's `<h1>` and About, the runs list's row and preview, a target's runs,
+  Network access's hits and ⌘K's results), in a sentence too (`{:bdi, title}` of
+  `ApiaryWeb.RichText`); a tooltip, the page's `<title>`, an `aria-label` and an
+  announcement hold them as plain text.
 - **The events are an overview of the run** (`Apiary.Runs.Record.Overview`). They are
   the run's and the sessions' events, one row per agent, the agents' texts, the artifact
   versions the run pushed, failures and denials, and each tool call that was the only
@@ -3444,8 +3478,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   stored `failed` and reads Stopped wherever its state shows: on its page "Stopped ·
   harness stopped the run", with no "Continues in run", and in every list. It keeps the
   mark and colours of a failed run, and its page keeps its cause line. The runs list's Stopped filter finds it and Failed does not,
-  Ended badly does not count it, the overview's days count it as stopped, not as ended
-  badly, and a target's counts leave it out of ended badly. These lists use
+  Ended badly does not count it, the overview does not count it as failed, and a target's
+  counts leave it out of ended badly. These lists use
   `Apiary.Stages.StopCause.paused_condition/0`, the rule of `paused?/1` as a query
   condition. The diagnostics API keeps the stored state `failed`.
 
@@ -4687,7 +4721,7 @@ the Activity page's.
   field, and only while Preferences' **Keyboard shortcuts** is on, as it is unless the
   reader turned it off (WCAG 2.1.4): a reading preference of the browser
   (`qory:shortcuts` in `localStorage`), written on `<html>` as `data-shortcuts="off"`
-  before the first paint, which every hook asks through `singleKeys()`
+  before the first paint, which every hook asks, the application's through `singleKeys()`
   (`assets/js/hooks/shortcuts.js`). A shortcut with ⌘ or Ctrl, such as ⌘K, asks nothing.
   In an output's text the arrow keys move the button **Comment** from sentence to sentence
   while it has the focus: one stop for Tab, whatever the length of the text.
@@ -4702,15 +4736,15 @@ the Activity page's.
   No control sits inside another: a timeline item's number inside its
   `<summary>` is text that carries its path, which `c` copies.
 - **Live regions.** A page that changes while it is read has one polite announcer
-  (`#run-announcer`, `#overview-announcer`, `#policy-announce`) for the few things worth
-  saying. Ticking text, a filling timeline and the terminal are `aria-live="off"`. Toasts
-  are `role="status"` or `role="alert"`; an info toast leaves after 5 s, and hovering or
-  focusing it holds it. A copy is announced politely: a button by a live span inside it, a
-  row's copy by the shell's one `#copy-announcer`, never a live region a row.
+  (`#run-announcer`, `#policy-announce`) for the few things worth saying. Ticking text, a
+  filling timeline and the terminal are `aria-live="off"`. Toasts are `role="status"` or
+  `role="alert"`; an info toast leaves after 5 s, and hovering or focusing it holds it. A
+  copy is announced politely: a button by a live span inside it, a row's copy by the
+  shell's one `#copy-announcer`, never a live region a row.
 - **Motion.** Motion shows cause and effect for what floats; layout, rows and streamed
   inserts never animate. The only loops mean "still being written": the spinner, the
   skeleton and the alive ripple. Under `prefers-reduced-motion: reduce` the global block
-  in `app.css` zeroes every duration, the loops stand still, and a hook that scrolls uses
+  in `ui/priv/css/base.css` zeroes every duration, the loops stand still, and a hook that scrolls uses
   `behavior: "auto"`.
 
 ## Phones and touch

@@ -4,7 +4,8 @@ Qory's look as a package for Phoenix LiveView: colours, fonts, light and dark, a
 components. It has no scope, route, right or product name: the application gives them as
 attributes and slots. `QoryUI.Core` has the mark, messages, buttons, badges and icons;
 `QoryUI.Form` the fields; `QoryUI.Lists` a table, its menus and its search; `QoryUI.Page` a
-header, tabs and form page; `QoryUI.Frame` the top bar; `QoryUI.RichText` marked-up sentences.
+header, tabs and form page; `QoryUI.Frame` the frame of a page: the top bar with its menus, and
+the side menu; `QoryUI.RichText` marked-up sentences.
 
 ## Use it in an application
 
@@ -33,6 +34,7 @@ header, tabs and form page; `QoryUI.Frame` the top bar; `QoryUI.RichText` marked
 4. Add the hooks and start the page's scripts in `app.js`:
 
    ```js
+   import "phoenix_html"
    import {hooks} from "lib/qory_ui/priv/js/hooks.js"
    import * as page from "lib/qory_ui/priv/js/page.js"
 
@@ -50,6 +52,23 @@ header, tabs and form page; `QoryUI.Frame` the top bar; `QoryUI.RichText` marked
    Browsers keep a font for a year, so a changed font gets a new file name.
 6. Put `<QoryUI.Page.theme_script nonce={@csp_nonce} />` in the root layout's `<head>`, and
    import `QoryUI.Core`, `QoryUI.Form`, `QoryUI.Lists` and `QoryUI.Page` in the pages' helpers.
+7. Start with the frame. `QoryUI.Frame.shell` takes the bar (`top_bar`, with `drawer`) and the
+   side menu (`side_menu`), whose groups and entries are lists of maps; the page goes inside:
+
+   ```heex
+   <QoryUI.Frame.shell width="list">
+     <:bar><QoryUI.Frame.top_bar drawer crumbs={@crumbs}>…</QoryUI.Frame.top_bar></:bar>
+     <:side>
+       <QoryUI.Frame.side_menu label="Main menu" groups={@groups} foot={@foot}>
+         <:brand><QoryUI.Frame.brand_menu name="My app" direction="up" /></:brand>
+       </QoryUI.Frame.side_menu>
+     </:side>
+     {render_slot(@inner_block)}
+   </QoryUI.Frame.shell>
+   ```
+
+   An entry with `external: true` leads to another application: it has an arrow and opens in the
+   same tab. The documentation of `QoryUI.Frame` has the whole, with a page under an entry.
 
 ## Change it
 
@@ -57,4 +76,5 @@ In `ui/`: `mix format`, `mix compile --warnings-as-errors`, `mix test`, `mix get
 `node --test 'test/js/*.test.mjs'`. It runs on `../mix.lock`: never `mix deps.unlock --unused` here.
 
 The fonts are Geist, under [OFL.txt](priv/static/fonts/OFL.txt). The rest is under
-[LICENSE](LICENSE); the mark is a trademark ([NOTICE](NOTICE)).
+[LICENSE](LICENSE); the mark is a trademark
+([NOTICE](NOTICE), [its rules](https://github.com/qoryai/apiary/blob/main/TRADEMARKS.md)).

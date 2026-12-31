@@ -3,7 +3,7 @@ defmodule ApiaryWeb.Storybook.Core.Choice do
   use PhoenixStorybook.Story, :component
 
   def function, do: &ApiaryWeb.CoreComponents.input/1
-  def imports, do: [{ApiaryWeb.CoreComponents, icon: 1}]
+  def imports, do: [{QoryUI.Core, icon: 1}]
   def container, do: {:div, class: "w-full max-w-[480px] p-3"}
 
   @types [

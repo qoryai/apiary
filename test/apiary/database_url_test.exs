@@ -143,6 +143,46 @@ defmodule Apiary.DatabaseUrlTest do
     end
   end
 
+  describe "channel_binding" do
+    test "require, prefer and disable are Postgrex's option, and leave the URL" do
+      for {value, mode} <- [{"require", :require}, {"prefer", :prefer}, {"disable", :disable}] do
+        url = "postgres://apiary:pw@db.example.com/apiary?channel_binding=" <> value
+
+        assert options(url) == [
+                 url: "postgres://apiary:pw@db.example.com/apiary",
+                 channel_binding: mode
+               ]
+
+        assert ecto(options(url))[:channel_binding] == mode
+      end
+    end
+
+    test "with sslmode, each is the option it names" do
+      for query <- [
+            "sslmode=require&channel_binding=require",
+            "channel_binding=require&sslmode=require"
+          ] do
+        assert options("postgres://apiary:pw@db.example.com/apiary?" <> query) == [
+                 url: "postgres://apiary:pw@db.example.com/apiary",
+                 ssl: [verify: :verify_none],
+                 channel_binding: :require
+               ]
+      end
+    end
+
+    test "anything else stops the boot, saying which to use" do
+      for value <- ["allow", "REQUIRE", "true", ""] do
+        url = "postgres://apiary:pw@db.example.com/apiary?channel_binding=#{value}"
+        error = assert_raise RuntimeError, fn -> options(url) end
+
+        assert error.message == """
+               environment variable DATABASE_URL asks channel_binding=#{value}, which Qory does not take.
+               Use channel_binding=require, channel_binding=prefer or channel_binding=disable.
+               """
+      end
+    end
+  end
+
   describe "the URL Ecto is given" do
     test "is left without sslmode and sslrootcert, every other key as it was written" do
       url =

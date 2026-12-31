@@ -843,13 +843,10 @@ defmodule Apiary.Stages.StoppedByTest do
       assert {"paused", "paused", 1} in facets.state.options
       assert {"failed", "failed", 1} in facets.state.options
 
-      assert [day] = Apiary.Runs.day_facts(scope, DateTime.add(now, -3600, :second))
-      assert %{paused: 1, ended_badly: 1} = day
-
       [hit] = Apiary.Runs.search_runs(scope, paused.public_id)
       assert hit.qory_paused
 
-      # The counts of a target leave it out of ended badly, as the overview does.
+      # The counts of a target leave it out of ended badly.
       target =
         Apiary.NodesFixtures.target_fixture(%{
           organisation_id: scope.organisation.id,

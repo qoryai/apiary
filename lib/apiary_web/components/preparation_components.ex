@@ -99,7 +99,7 @@ defmodule ApiaryWeb.PreparationComponents do
   use Gettext, backend: ApiaryWeb.Gettext
   use ApiaryWeb, :verified_routes
 
-  import ApiaryWeb.CoreComponents, only: [icon: 1]
+  import QoryUI.Core, only: [icon: 1]
   import ApiaryWeb.ExternalText, only: [external_text: 1]
   import ApiaryWeb.RichText, only: [rich: 1, rich_gettext: 2]
   import ApiaryWeb.RunComponents, only: [duration: 1, time_legend: 1]

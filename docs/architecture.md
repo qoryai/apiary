@@ -13,6 +13,9 @@ beside it:
   caller: the user, the organisation, the membership, how they reach it (`reach`), the
   workspace, what the edition says of their place there (`edition`), what the person is
   not shown (`hidden`) and the origin.
+- `Apiary.ConnectedApplications`: the applications people sign in to with their account, by
+  OpenID Connect: the applications an instance admin connects, the sign-ins and the key that
+  signs what an application reads of a person ([contract/sign-in.md](contract/sign-in.md)).
 - `Apiary.Access`: who may do what, the one way every context function and page checks
   it. [access.md](access.md) lists what stays outside it: authentication, data rules and
   the last-owner rule among them.
@@ -181,7 +184,8 @@ The web side is under `lib/apiary_web/`:
   says the person reaches none yet.
 - `controllers/`: health, the home page, the guides, a run's log, an invitation's link,
   and the session controllers.
-- `components/`: `core_components.ex` and the layouts. A page composes these; it does not
+- `components/`: `core_components.ex` and the layouts, beside the components of the shared
+  look, the package in `ui/`. A page composes these; it does not
   write a button itself. `extension.ex` is the named places of the core's pages where an
   edition renders what it adds, and `settings_components.ex` the tabs of the
   organisation's settings, the core's and the edition's.
@@ -240,7 +244,9 @@ Each organisation's data is kept apart by the schema, not by the pages:
 
 - Every table except the account tables (`users`, `users_tokens`) and the instance's tables
   (`purged_organisations`, `instance_settings`, the ledger of access keys' public keys
-  `access_key_public_keys`, the model lists `model_lists`, Oban's) carries
+  `access_key_public_keys`, the model lists `model_lists`, the connected applications
+  `connected_applications` with their `application_assertions`, `application_sign_ins` and
+  `application_signing_keys`, Oban's) carries
   `organisation_id`, and
   every table that belongs to a workspace carries `workspace_id` beside it with the
   composite foreign key `(organisation_id, workspace_id)` against `workspaces`, so no row
@@ -558,10 +564,12 @@ gateways, which the `node.*` and `access_key.*` actions belong to.
 with, and nothing is encrypted or keyed under the secret's bytes: every key is derived from it
 with HKDF-SHA256 (`Apiary.KeyDerivation`), salt `apiary/kdf/v1`, one info string per
 purpose: `apiary integrity v1` for integrity
-codes, `apiary check v1` for the check value the boot compares (`Apiary.KeyCheck`) and
+codes, `apiary check v1` for the check value the boot compares (`Apiary.KeyCheck`),
 `apiary mail v1` for the SMTP password saved in Instance settings › Mail
 (`Apiary.Mail.Password`, AES-256-GCM with associated data binding it to its row, its
-field, the relay, the port, TLS and the username). Each derived key
+field, the relay, the port, TLS and the username) and `apiary application signing v1` for
+the key that signs what a connected application reads of a person
+(`Apiary.ConnectedApplications.SigningKey`, AES-256-GCM bound to its row). Each derived key
 has a key id, a truncated SHA-256 of a label and the key, stored beside what it made, so a
 rotation of the secret can keep the previous one to read with and tell the two apart.
 

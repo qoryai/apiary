@@ -100,9 +100,12 @@ mix compile --warnings-as-errors
 mix docs --warnings-as-errors      # the guides and the module reference, into priv/static/docs
 mix gettext.extract --merge        # after changing a visible string; see docs/lingo.md
 mix precommit                      # the above plus deps.unlock --unused and the Gettext check; run it before a pull request
-node --test 'assets/js/test/*.test.mjs'  # the browser scripts' tests, under Node's WebCrypto
+node --test 'assets/js/test/*.test.mjs' 'ui/test/js/*.test.mjs'  # the browser scripts' tests, under Node's WebCrypto
+(cd ui && mix test)                # the tests of the shared look (ui/README.md)
 mix phx.server                     # http://localhost:4100
 ```
+
+Restart `mix phx.server` after a change in `ui/lib`; it does not reload that folder.
 
 The tests tagged `:contract` replay Forager's contract fixtures at the commit in
 `.forager-contract-ref`. They take them from `FORAGER_CONTRACT_DIR`, set to

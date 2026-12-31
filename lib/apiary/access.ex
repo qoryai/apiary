@@ -194,6 +194,28 @@ defmodule Apiary.Access do
       asked_of: :organisation,
       instance: true
     ),
+    # The applications people open with their account (`Apiary.ConnectedApplications`).
+    Action.new(
+      :"connected_application.create",
+      "connect an application, which people then open with their account, after a recent sign-in (Apiary.ConnectedApplications.create/2)",
+      roles: @owners,
+      asked_of: :organisation,
+      instance: true
+    ),
+    Action.new(
+      :"connected_application.edit",
+      "change a connected application's name, addresses or public key, after a recent sign-in (Apiary.ConnectedApplications.update/3)",
+      roles: @owners,
+      asked_of: :organisation,
+      instance: true
+    ),
+    Action.new(
+      :"connected_application.delete",
+      "remove a connected application, which signs everyone out of it, after a recent sign-in (Apiary.ConnectedApplications.delete/2)",
+      roles: @owners,
+      asked_of: :organisation,
+      instance: true
+    ),
     # The instance's features, in Instance settings › Features.
     Action.new(
       :"instance.features_save",

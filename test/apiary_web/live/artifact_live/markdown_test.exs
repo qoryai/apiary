@@ -30,6 +30,14 @@ defmodule ApiaryWeb.ArtifactLive.MarkdownTest do
     assert out =~ "Text"
   end
 
+  test "keeps braces that touch inline code" do
+    text = "`http_requests_total`{job=\"api\"} rises, `a`{:elixir} and `b`{#id .c}"
+    shown = "http_requests_total{job=\"api\"} rises, a{:elixir} and b{#id .c}"
+
+    assert text |> html() |> LazyHTML.from_fragment() |> LazyHTML.text() |> String.trim() == shown
+    assert text |> Markdown.inline() |> plain_text() == shown
+  end
+
   test "keeps http, https and mailto links, and unlinks every other" do
     out =
       html("""

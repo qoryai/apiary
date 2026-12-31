@@ -7,7 +7,9 @@ defmodule ApiaryWeb.PolicyLive.Show do
   back before it is saved, `ApiaryWeb.PolicyComponents.rule_form/1`), the targets
   and their policy, the history with diffs, the document in force (the Document tab, which
   shows the new version in place after a change), one version with its document, and the
-  export. The Network access page's rule links (`?rule=`) lead to the rule in that
+  export. Over the rules, while there are any, the running runs that still follow an older
+  policy than the one in force (`ApiaryWeb.PolicyLive.Behind`), read with the page, not as
+  the runs change. The Network access page's rule links (`?rule=`) lead to the rule in that
   section.
 
   One LiveView, eight live actions, so a tab and the rule form are a patch: the form goes
@@ -33,7 +35,12 @@ defmodule ApiaryWeb.PolicyLive.Show do
 
   alias Apiary.Policy
   alias Apiary.Policy.Grammar
-  alias ApiaryWeb.PolicyLive.{Common, RuleList}
+  alias Apiary.Runs
+  alias ApiaryWeb.PolicyLive.{Behind, Common, RuleList}
+
+  # shortcut: the runs behind the policy are looked for among the 50 alive runs started
+  # last; compare in one query when a workspace runs more at once.
+  @alive_read 50
 
   # The live actions of the rule form, a page of its own.
   @forms [:new_rule, :edit_rule]
@@ -141,12 +148,22 @@ defmodule ApiaryWeb.PolicyLive.Show do
       end)
       |> assign_async(:fact, fn -> {:ok, %{fact: fact(scope, mode)}} end)
       |> assign_async(:required_hosts, fn -> {:ok, %{required_hosts: required_hosts(scope)}} end)
+      |> assign_async(:behind, fn -> {:ok, %{behind: behind(scope)}} end)
     else
       socket
       |> assign(:activity, Phoenix.LiveView.AsyncResult.loading())
       |> assign(:fact, Phoenix.LiveView.AsyncResult.loading())
       |> assign(:required_hosts, Phoenix.LiveView.AsyncResult.loading())
+      |> assign(:behind, Phoenix.LiveView.AsyncResult.loading())
     end
+  end
+
+  # The runs behind the policy in force, and which of their targets' paths are on more than
+  # one system.
+  defp behind(scope) do
+    rows = Behind.list(scope, Runs.list_alive(scope, @alive_read), DateTime.utc_now())
+    paths = for %{run: %{target_path: path}} when is_binary(path) <- rows, do: path
+    %{rows: rows, shared: Runs.shared_paths(scope, paths)}
   end
 
   # The hosts Qory Apiary allows for every run, for the list under the rules
@@ -484,7 +501,7 @@ defmodule ApiaryWeb.PolicyLive.Show do
 
   ## Events
 
-  # `?confirm=enforce` (the overview's one-click nudge) lands with the mode's choices
+  # `?confirm=enforce` lands with the mode's choices
   # open and Enforce picked, its question asked, and only for an owner of a workspace that
   # observes; nothing is saved until its button is pressed. The parameter is dropped from
   # the address at once, so a reload or a shared link does not ask again. Any other value
@@ -1352,6 +1369,12 @@ defmodule ApiaryWeb.PolicyLive.Show do
       |> assign(:listing, Common.listing(assigns))
 
     ~H"""
+    <.behind_section
+      :if={@behind.ok? and @behind.result.rows != [] and Common.may?(@current_scope, :"run.read")}
+      scope={@current_scope}
+      rows={@behind.result.rows}
+      shared={@behind.result.shared}
+    />
     <div :if={@empty?} id="policy-empty" class="grid gap-4">
       <.empty_state
         icon="hero-shield-check"
@@ -1476,7 +1499,101 @@ defmodule ApiaryWeb.PolicyLive.Show do
     """
   end
 
-  # The mode as a word of the sentence, translated as the Overview shows it.
+  attr :scope, :map, required: true
+  attr :rows, :list, required: true, doc: "as `Behind.list/3` has them"
+  attr :shared, :any, required: true
+
+  defp behind_section(assigns) do
+    ~H"""
+    <section id="policy-behind" class="q-psec" aria-labelledby="policy-behind-h">
+      <div class="q-psec-h">
+        <h2 id="policy-behind-h">{gettext("Behind the policy in force")}</h2>
+        <span id="policy-behind-n" class="q-psec-n">{Format.number(length(@rows))}</span>
+      </div>
+      <div
+        class="q-tbl overflow-x-auto rounded-box border border-line bg-base-100 shadow-xs"
+        tabindex="0"
+        role="region"
+        aria-labelledby="policy-behind-h"
+      >
+        <table class="table q-cxt">
+          <thead>
+            <tr>
+              <th scope="col">{gettext("Run")}</th>
+              <th scope="col">{gettext("Target")}</th>
+              <th scope="col">{gettext("Version")}</th>
+              <th scope="col">{gettext("In force")}</th>
+              <th scope="col" class="q-cx-acts">
+                <span class="sr-only">{gettext("What changed")}</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={row <- @rows} id={"behind-#{row.run.public_id}"}>
+              <td class="q-cx-nw">
+                <.link
+                  navigate={~p"/#{@scope.organisation}/#{@scope.workspace}/runs/#{row.run.number}"}
+                  class="q-link"
+                  title={shown_run_title(row.run)}
+                >
+                  {run_title(row.run)}
+                </.link>
+              </td>
+              <td>
+                <.target_name
+                  :if={row.run.target_system && row.run.target_path not in [nil, ""]}
+                  system={row.run.target_system}
+                  path={row.run.target_path}
+                  shared={@shared}
+                />
+                <span
+                  :if={!(row.run.target_system && row.run.target_path not in [nil, ""])}
+                  class="text-faint"
+                >
+                  {gettext("no target")}
+                </span>
+              </td>
+              <td>
+                <.rich text={
+                  rich_gettext("On %{reported}; %{in_force} in force",
+                    reported: behind_version(%{__changed__: nil, version: row.reported}),
+                    in_force: behind_version(%{__changed__: nil, version: row.in_force})
+                  )
+                } />
+              </td>
+              <td class="q-cx-nw"><.relative_time at={row.at} /></td>
+              <td class="q-cx-acts">
+                <.link
+                  :if={row.compare}
+                  id={"behind-#{row.run.public_id}-act"}
+                  navigate={row.compare}
+                  class="q-link"
+                  aria-label={gettext("What changed for %{run}", run: run_title(row.run))}
+                >
+                  {gettext("What changed")}
+                </.link>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    """
+  end
+
+  defp behind_version(%{version: nil} = assigns) do
+    ~H"""
+    <span class="text-faint">{gettext("another configuration")}</span>
+    """
+  end
+
+  defp behind_version(assigns) do
+    ~H"""
+    <.version_link version={@version.n} navigate={@version.path} />
+    """
+  end
+
+  # The mode as a word of the sentence.
   defp mode_word("enforce"), do: gettext("enforce")
   defp mode_word(_observe), do: gettext("observe")
 

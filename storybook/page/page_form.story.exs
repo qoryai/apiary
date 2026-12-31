@@ -6,7 +6,8 @@ defmodule ApiaryWeb.Storybook.Page.PageForm do
 
   def imports,
     do: [
-      {ApiaryWeb.CoreComponents, icon: 1, button: 1, input: 1},
+      {ApiaryWeb.CoreComponents, input: 1},
+      {QoryUI.Core, icon: 1, button: 1},
       {ApiaryWeb.PageComponents, page_form_foot: 1}
     ]
 
