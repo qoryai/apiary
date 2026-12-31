@@ -1638,10 +1638,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
                select: r.state
            )}
 
-    for {id, process_id, newest} when newest not in [nil, :ended] <- Repo.all(query),
+    # A subquery in a select gives the state as the database has it, a string.
+    for {id, process_id, newest} when newest not in [nil, "ended"] <- Repo.all(query),
         Map.has_key?(names, process_id) do
       status =
-        StageComponents.start_status(if newest == :handed_over, do: :running, else: :queued)
+        StageComponents.start_status(if newest == "handed_over", do: :running, else: :queued)
 
       {id, Map.put(status, :name, names[process_id])}
     end
