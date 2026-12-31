@@ -51,6 +51,24 @@ To add one:
 4. **Start the gateway.** On the machine, set `gateway.listen` and `gateway.tls`, its
    certificate and key, in `forager.yaml`, then run `qory gateway`.
 
+   <!-- feature: security -->
+   If the instance sets `QORY_REGISTRY`, and the gateway runs on Qory Apiary's machine or
+   reaches it at a private address, list the hosts of `PUBLIC_URL` and `QORY_REGISTRY` in
+   `gateway.egress.allow`, by name and without a port. Otherwise no run can install its
+   agent, such as Claude Code:
+
+   ```yaml
+   gateway:
+     egress:
+       mode: observe
+       allow: [qory.example, registry.qory.example]
+   ```
+
+   With `mode: observe`, the list closes no other host. With `mode: enforce`, runs reach
+   only the hosts on the list. See [The gateway's machine and private
+   addresses](https://github.com/qoryai/qory/blob/main/docs/gateway.md#the-gateways-machine-and-private-addresses).
+   <!-- /feature -->
+
 You can change the URL later in the gateway's **Settings**. A machine connected through
 the gateway with `--via` keeps reaching it at the address in its Forager file,
 `gateway.server.via.url`, until you change it there.

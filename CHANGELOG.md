@@ -4815,6 +4815,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 - The organisation menu no longer shows the button **Organisations**, a phone's way back, on
   wide screens.
+<!-- feature: security -->
+- The guide Machines, pools and their keys says which hosts to allow on a gateway that runs
+  on Qory Apiary's machine, so that runs can install their agent.
+<!-- /feature -->
 <!-- feature: factory, workflow_model -->
 - The page of a run of several workflows shows the workflow that runs now, or ran last, in
   its header and as **Kind** in Details. Before, it showed the first one.
