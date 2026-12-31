@@ -59,6 +59,10 @@ defmodule Apiary.Runs.ListFactsTest do
                  Apiary.Stages.workflow_names(scope.workspace),
                  "implement-changes"
                )
+
+      assert Runs.workflow(scope, run) == "implement-changes"
+      assert Runs.workflow(sign_up_fixture().scope, run) == nil
+      assert Runs.workflow(scope, started_run(scope)) == nil
     end
 
     test "a pending or failed walk, the origin none, and no walk at all are none", %{

@@ -12,9 +12,9 @@ defmodule Apiary.Runs.RunListTest do
   import Apiary.RunEventsFixtures
 
   alias Apiary.{DiagnosticsSchema, Repo, Runs}
-  alias Apiary.Dispatches.Dispatch
+  alias Apiary.Dispatches.{Dispatch, DispatchRun}
   alias Apiary.Harnesses.RunHarness
-  alias Apiary.Runs.{Run, RunList}
+  alias Apiary.Runs.{Run, RunList, SessionRecord}
   alias Apiary.WorkItems.WorkItem
 
   @now ~U[2026-11-01 12:00:00.000000Z]
@@ -405,7 +405,12 @@ defmodule Apiary.Runs.RunListTest do
 
       {1, _} =
         Repo.update_all(from(h in RunHarness, where: h.dispatch_run_id == ^queued.id),
-          set: [state: :resolved, workflow: "hello"]
+          set: [state: :resolved, origin: :file, workflow: "hello"]
+        )
+
+      {1, _} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^queued.id),
+          set: [workflow: "hello"]
         )
 
       work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, queued.work_item_id))
@@ -417,7 +422,9 @@ defmodule Apiary.Runs.RunListTest do
       other = run!(scope, DateTime.add(run.inserted_at, 1, :second))
       workspace = "workspace=#{scope.organisation.slug}%2F#{scope.workspace.slug}"
 
-      assert [_other, row] = page!(schema, workspace)["runs"]
+      assert [no_queue, row] = page!(schema, workspace)["runs"]
+      assert no_queue["id"] == other.public_id
+      refute Map.has_key?(no_queue, "workflow")
       assert row["id"] == run.public_id
       assert row["workflow"] == "hello"
       assert row["work_item_number"] == work_item.number
@@ -433,12 +440,74 @@ defmodule Apiary.Runs.RunListTest do
       assert other.public_id in ids(page!(schema, workspace))
     end
 
+    test "of several workflows has the one that runs now or ran last, and is found by each it ran",
+         %{runs: schema, scope: scope, run: run, work_item: work_item} do
+      workspace = "workspace=#{scope.organisation.slug}%2F#{scope.workspace.slug}"
+      session!(run, 1, "hello", DateTime.utc_now())
+      second = session!(run, 2, "review-changes", nil)
+
+      for ended_at <- [nil, DateTime.utc_now()] do
+        second |> Ecto.Changeset.change(ended_at: ended_at) |> Repo.update!()
+
+        assert [%{"workflow" => "review-changes"}] = page!(schema, "")["runs"]
+
+        for workflow <- ~w(hello review-changes),
+            narrowed <- ["", "&" <> workspace <> "&work_item=#{work_item.number}"] do
+          page = page!(schema, "limit=1&workflow=#{workflow}" <> narrowed)
+          assert [%{"id" => id, "workflow" => "review-changes"}] = page["runs"]
+          assert id == run.public_id
+          assert page["next"] == nil
+        end
+
+        # A workflow that the run has not started.
+        assert page!(schema, "workflow=other")["runs"] == []
+      end
+
+      # Two sessions of one workflow are one row.
+      session!(run, 3, "hello", nil)
+      assert [%{"workflow" => "hello"}] = page!(schema, "workflow=hello")["runs"]
+    end
+
+    test "of a test work item is found by the built-in workflow, not its stage's",
+         %{runs: schema, run: run} do
+      Repo.update_all(from(h in RunHarness, where: h.dispatch_run_id == ^run.dispatch_run_id),
+        set: [origin: :builtin, document: %{"modules" => []}]
+      )
+
+      Repo.update_all(from(d in DispatchRun, where: d.id == ^run.dispatch_run_id),
+        set: [workflow: "explore-a-ticket"]
+      )
+
+      check = fn ->
+        page = page!(schema, "workflow=hello")
+        assert [%{"id" => id, "workflow" => "hello"}] = page["runs"]
+        assert id == run.public_id
+        assert page!(schema, "workflow=explore-a-ticket")["runs"] == []
+      end
+
+      check.()
+      session!(run, 1, "explore-a-ticket", DateTime.utc_now())
+      check.()
+    end
+
+    defp session!(run, number, workflow, ended_at) do
+      Repo.insert!(%SessionRecord{
+        organisation_id: run.organisation_id,
+        workspace_id: run.workspace_id,
+        run_id: run.id,
+        dispatch_run_id: run.dispatch_run_id,
+        session_number: number,
+        workflow: workflow,
+        ended_at: ended_at
+      })
+    end
+
     test "leaves out a workflow longer than the contract's, and one not resolved",
          %{runs: schema, run: run} do
       for {changes, shown} <- [
             {[workflow: "a" <> String.duplicate("b", 55)], nil},
             {[state: :pending, origin: nil, workflow: "hello"], nil},
-            {[state: :resolved, origin: :none, workflow: "a" <> String.duplicate("b", 54)],
+            {[state: :resolved, origin: :file, workflow: "a" <> String.duplicate("b", 54)],
              "a" <> String.duplicate("b", 54)}
           ] do
         {1, _} =
