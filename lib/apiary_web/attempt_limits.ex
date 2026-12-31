@@ -11,8 +11,9 @@ defmodule ApiaryWeb.AttemptLimits do
       network, then 1 every 5 minutes, and 30 per address from all of them, then 10 every
       5 minutes; and it counts as one of the client's emails, the next bucket.
     * **An email to an address the client names** (`email_request/1`): a log-in link or a
-      code for the terminal, a sign-up without an invitation and a change of address, 20
-      per client address, then 1 every 3 seconds, together.
+      code for the terminal, a sign-up (`sign_up/3`), but one with the address its
+      invitation was sent to, and a change of address, 20 per client address, then 1 every
+      3 seconds, together.
     * **A page a link opens** (`link_page/1`), an invitation's, a password link's or the
       set-up page (`ApiaryWeb.SetupLive`): 20 per client address, then 1 every 3 seconds,
       the pages together. Each load of the page counts, and so does its live connection.
@@ -108,12 +109,26 @@ defmodule ApiaryWeb.AttemptLimits do
   end
 
   @doc """
-  email_request/1 is a sign-up without an invitation, or a change of address, from `client`
+  email_request/1 is a sign-up (`sign_up/3`) or a change of address from `client`
   (`ApiaryWeb.Origin`'s `remote_ip`): `:ok`, or `:limited`. It spends the client's bucket
   that a log-in link spends too, and no address's.
   """
   @spec email_request(String.t() | nil) :: :ok | :limited
   def email_request(client), do: limited(spend(:email_client, client_key(client)))
+
+  @doc """
+  sign_up/3 is a sign-up of `email` from `client`, on a page opened with the invitation of
+  the address `invited`, nil without one: `email_request/1`, except for `invited` itself,
+  which is `:ok` and spends nothing, whether the invitation is used by now or not. The two
+  are one address where the accounts table takes them for one; one that differs in the case
+  of a letter beyond a to z counts.
+  """
+  @spec sign_up(String.t(), String.t() | nil, String.t() | nil) :: :ok | :limited
+  def sign_up(email, invited, client) do
+    if is_binary(invited) and String.downcase(email, :ascii) == String.downcase(invited, :ascii),
+      do: :ok,
+      else: email_request(client)
+  end
 
   @doc """
   A page a link opens, loaded from `client` (`ApiaryWeb.Origin`'s `remote_ip`): `:ok`,

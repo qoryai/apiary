@@ -16,8 +16,8 @@ defmodule ApiaryProWeb.UserLive.Registration do
   A load of the page with an invitation's token counts against the limit of the pages a
   link opens (`ApiaryWeb.AttemptLimits.link_page_mount/1`) before the token is looked up;
   past it, the page redirects with the limit's message, as the core's pages do. A form sent
-  without an invitation counts against the client's limit, as on the core's page
-  (`ApiaryWeb.AttemptLimits.email_request/1`).
+  counts against the client's limit, as on the core's page
+  (`ApiaryWeb.AttemptLimits.sign_up/3`).
 
   The page is the account's step of the set-up, in the core's frame
   (`ApiaryWeb.SetUpComponents.frame/1`), with the same progress indicator as the core's:
@@ -301,7 +301,7 @@ defmodule ApiaryProWeb.UserLive.Registration do
 
     case change_sign_up(socket, user_params) do
       %{valid?: true} = changeset ->
-        case counted(socket.assigns) do
+        case counted(socket.assigns, changeset) do
           :ok ->
             sign_up(socket, user_params)
 
@@ -321,12 +321,15 @@ defmodule ApiaryProWeb.UserLive.Registration do
     {:noreply, assign_form(socket, Map.put(changeset, :action, :validate))}
   end
 
-  # A sign-up without an invitation, counted before the address is looked up or anything is
-  # written.
-  defp counted(%{invitation: nil, origin: origin}),
-    do: AttemptLimits.email_request((origin || %{})[:remote_ip])
-
-  defp counted(_invited), do: :ok
+  # A sign-up, counted before its address is looked up or anything is written, but one with
+  # the address the page's invitation was sent to.
+  defp counted(%{invitation: invitation, origin: origin}, changeset) do
+    AttemptLimits.sign_up(
+      Ecto.Changeset.get_field(changeset, :email),
+      invitation && invitation.email,
+      (origin || %{})[:remote_ip]
+    )
+  end
 
   # The sign-up of a form found whole, which the core asks again.
   defp sign_up(socket, user_params) do

@@ -197,6 +197,21 @@ defmodule ApiaryWeb.AttemptLimitsTest do
       assert AttemptLimits.password_log_in(unique_user_email(), client) == :ok
     end
 
+    test "a sign-up counts, but one with the address its invitation was sent to" do
+      client = "198.51.100.74"
+      sign_up = &AttemptLimits.sign_up(&1, &2, client)
+
+      for _ <- 1..25, do: assert(sign_up.("Dana@Example.com", "dana@example.com") == :ok)
+      for _ <- 1..10, do: assert(sign_up.(unique_user_email(), nil) == :ok)
+      for _ <- 1..10, do: assert(sign_up.(unique_user_email(), "dana@example.com") == :ok)
+
+      assert sign_up.(unique_user_email(), nil) == :limited
+      assert sign_up.(unique_user_email(), "dana@example.com") == :limited
+      assert sign_up.("dana@example.com", "dana@example.com") == :ok
+      # Two accounts to the table.
+      assert sign_up.("dána@example.com", "dana@example.com") == :limited
+    end
+
     test "a log-in link: a client past its limit spends no address's bucket" do
       email = unique_user_email()
       client = "198.51.100.54"
@@ -566,7 +581,7 @@ defmodule ApiaryWeb.AttemptLimitsTest do
   describe "the core's sign-up page" do
     # The edition serves its page at the path, so the core's is asked here as the module
     # it is: what "save" makes of a page open from `client`.
-    defp core_sign_up(client, email) do
+    defp core_sign_up(client, email, name \\ unique_organisation_name()) do
       socket =
         Phoenix.Component.assign(%Phoenix.LiveView.Socket{},
           invitation: nil,
@@ -577,7 +592,7 @@ defmodule ApiaryWeb.AttemptLimitsTest do
           origin: %{remote_ip: client, user_agent: nil}
         )
 
-      params = %{"email" => email, "organisation_name" => unique_organisation_name()}
+      params = %{"email" => email, "organisation_name" => name}
 
       {:noreply, socket} =
         ApiaryWeb.UserLive.Registration.handle_event("save", %{"user" => params}, socket)
@@ -599,6 +614,19 @@ defmodule ApiaryWeb.AttemptLimitsTest do
 
       assert core_sign_up("198.51.100.73", email).sent_to == email
       assert Apiary.Accounts.get_user_by_email(email)
+    end
+
+    test "a form that misses something is not counted" do
+      :ok = Apiary.Edition.put_test_stub(Apiary.EditionStubs.SignUpOpen)
+      client = "198.51.100.75"
+
+      for _ <- 1..25 do
+        assigns = core_sign_up(client, unique_user_email(), "")
+        assert assigns.form.errors[:organisation_name]
+        refute assigns.flash["error"]
+      end
+
+      assert AttemptLimits.email_request(client) == :ok
     end
   end
 

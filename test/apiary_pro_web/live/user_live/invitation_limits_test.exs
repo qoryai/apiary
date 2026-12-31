@@ -3,7 +3,8 @@ defmodule ApiaryProWeb.UserLive.InvitationLimitsTest do
   The edition's sign-up page with an invitation is a page a link opens: each load counts against
   the client address's limit (`ApiaryWeb.AttemptLimits`) before the token is looked up,
   as on the core's pages, and past it a real token and an unknown one get the same answer.
-  A form sent without an invitation counts against the client's limit of emails.
+  A form sent counts against the client's limit of emails, but one with the address the
+  invitation was sent to.
   """
   # The limits come from the application environment, which every test shares: here the
   # numbers the module gives, not the test configuration's.
@@ -23,8 +24,8 @@ defmodule ApiaryProWeb.UserLive.InvitationLimitsTest do
     on_exit(fn -> Application.put_env(:apiary, AttemptLimits, config) end)
 
     %{scope: owner} = sign_up_fixture()
-    %{token: token} = invitation_fixture(owner)
-    %{token: token}
+    %{token: token, invitation: invitation} = invitation_fixture(owner)
+    %{token: token, invited: invitation.email}
   end
 
   defp from(text) do
@@ -99,11 +100,38 @@ defmodule ApiaryProWeb.UserLive.InvitationLimitsTest do
     assert Apiary.Accounts.get_user_by_email(free)
   end
 
-  test "a sign-up with an invitation is not counted with a client's emails", %{token: token} do
+  test "past it, the address of an invitation signs up, and no other one on that page does, once it is used",
+       %{token: token, invited: invited} do
+    ApiaryPro.SignUpFixtures.open!([:organisation])
     client = "198.51.100.64"
     spend_emails(client)
 
-    {_lv, html} = sign_up(client, unique_user_email(), ~p"/users/register?invitation=#{token}")
+    {lv, html} =
+      sign_up(client, String.upcase(invited), ~p"/users/register?invitation=#{token}")
+
+    assert html =~ "Check your email"
+    assert Apiary.Accounts.get_user_by_email(invited)
+
+    # The page still takes the form.
+    other = unique_user_email()
+    form = %{"email" => other, "organisation_name" => unique_organisation_name()}
+    assert render_click(lv, "save", %{"user" => form}) =~ "Too many attempts."
+    refute Apiary.Accounts.get_user_by_email(other)
+  end
+
+  test "past it, another address than the invitation's is refused, and the invitation stays",
+       %{token: token, invited: invited} do
+    client = "198.51.100.65"
+    spend_emails(client)
+    path = ~p"/users/register?invitation=#{token}"
+
+    other = unique_user_email()
+    {_lv, html} = sign_up(client, other, path)
+    assert html =~ "Too many attempts."
+    refute html =~ "Check your email"
+    refute Apiary.Accounts.get_user_by_email(other)
+
+    {_lv, html} = sign_up(client, invited, path)
     assert html =~ "Check your email"
   end
 end
