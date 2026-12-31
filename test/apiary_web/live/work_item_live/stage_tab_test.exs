@@ -8163,14 +8163,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
     # Shape's gate lists the scope's person alone.
     defp only_mine!(scope) do
-      document = Processes.default_document("software")
       gate = %{"kind" => "person", "approvers" => %{"members" => [scope.user.id]}}
-
-      stages =
-        for stage <- document["stages"],
-            do: if(stage["id"] == @shape, do: Map.put(stage, "gate", gate), else: stage)
-
-      {:ok, _version} = Processes.save(scope, scope.workspace, %{document | "stages" => stages})
+      process!(scope, %{"gate" => gate})
     end
 
     test "a member who may not decide reads that the stage waits, and why", %{scope: scope} do
@@ -8181,11 +8175,13 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert line(view, "#work-item-needs-point-1-text") == @email
       refute has_element?(view, "#work-item-needs-kind")
 
-      # With no stored stop the heading is all there is.
+      # A stop that is not stored says that the run stopped.
       Repo.delete_all(from e in Stages.Escalation, where: e.work_item_id == ^work_item.id)
       view = reader_view!(scope, work_item)
-      assert line(view, "#work-item-needs") == "Shape · Waits for a person"
-      refute has_element?(view, "#work-item-needs .q-xp-needs-body")
+      assert line(view, "#work-item-needs-h") == "Shape · Waits for a person"
+
+      assert line(view, "#work-item-needs-point-1-text") ==
+               "The agent stopped before it finished."
     end
 
     test "a member who may not decide reads that the stage needs answers", %{scope: scope} do
