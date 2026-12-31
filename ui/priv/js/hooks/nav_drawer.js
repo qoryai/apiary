@@ -1,10 +1,10 @@
-// The sidebar. Below 768 px it is a drawer: focus moves in and back out, the top bar and
+// The side menu. Below 768 px it is a drawer: focus moves in and back out, the top bar and
 // the page behind are inert and do not scroll, Escape and navigation close it. From 768 px
-// it folds to icons and back, by its fold button or the [ key outside a field; the fold is
-// a reading preference in localStorage, which the root layout applies before the first
-// paint. While it is folded each item's name is its title, and the fold button is named
-// for what it does then, in the words the server put on it (data-label, data-label-folded).
-import {singleKeys} from "./shortcuts"
+// it folds to icons and back, by its fold button or, where the application gives the button
+// one (aria-keyshortcuts), a key outside a field; the fold is a reading preference in
+// localStorage, which the root layout applies before the first paint. While it is folded each
+// item's name is its title, and the fold button is named for what it does then, in the words
+// the server put on it (data-label, data-label-folded).
 const KEY = "qory:sidebar"
 
 export const NavDrawer = {
@@ -58,12 +58,10 @@ export const NavDrawer = {
       if (e.key === "Escape" && toggle?.checked && !wide.matches && !e.defaultPrevented) {
         set(false)
       } else if (
-        e.key === "[" &&
-        singleKeys() &&
+        this.isShortcut(e.key) &&
         wide.matches &&
         !e.metaKey && !e.ctrlKey && !e.altKey &&
-        !e.target.closest?.("input, textarea, select, [contenteditable]") &&
-        this.el.querySelector("[data-sidebar-collapse]")
+        !e.target.closest?.("input, textarea, select, [contenteditable]")
       ) {
         this.fold(!this.folded())
       }
@@ -88,6 +86,14 @@ export const NavDrawer = {
     document.documentElement.style.overflow = ""
   },
 
+  // The fold button's key, while the reader has the single-key shortcuts on
+  // (`QoryUI.Page.theme_script/1`).
+  isShortcut(key) {
+    const fold = this.el.querySelector("[data-sidebar-collapse]")
+    return fold?.getAttribute("aria-keyshortcuts") === key &&
+      document.documentElement.getAttribute("data-shortcuts") !== "off"
+  },
+
   folded() {
     return document.documentElement.dataset.sidebar === "collapsed"
   },
@@ -101,15 +107,15 @@ export const NavDrawer = {
     this.titles()
   },
 
-  // While folded, an item shows no words: its name is its title. An entry that carries a
-  // narrowing keeps the server's words for it as its title, folded or not (data-title).
+  // While folded, an item shows no words: its name is its title. An item with words from the
+  // server for it (data-title) has them as its title, folded or not.
   titles() {
     const folded = this.folded()
     for (const item of this.el.querySelectorAll("#sidebar .q-nav-item")) {
       const text = item.querySelector(".q-nav-text")?.textContent.trim()
       if (item.dataset.title) item.setAttribute("title", item.dataset.title)
       else if (folded && text) item.setAttribute("title", text)
-      else if (!item.id.startsWith("nav-pin-")) item.removeAttribute("title")
+      else item.removeAttribute("title")
     }
     const fold = this.el.querySelector("[data-sidebar-collapse]")
     const label = fold?.dataset[folded ? "labelFolded" : "label"]

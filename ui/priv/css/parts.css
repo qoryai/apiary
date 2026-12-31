@@ -116,6 +116,28 @@
     border-radius: 9999px;
     animation: q-ripple 2.4s var(--q-ease-out) infinite;
   }
+  .q-dot {
+    position: relative;
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    flex: none;
+    border-radius: 9999px;
+    background-color: currentColor;
+  }
+  .q-ripple::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+    border: 1px solid currentColor;
+    border-radius: 9999px;
+    animation: q-ripple 2.4s var(--q-ease-out) infinite;
+  }
+  /* While the socket is away nothing claims to be live. */
+  .phx-client-error :is(.q-ripple, .listening-dot)::after,
+  .phx-server-error :is(.q-ripple, .listening-dot)::after {
+    display: none;
+  }
   @keyframes q-ripple {
     from {
       opacity: 0.9;

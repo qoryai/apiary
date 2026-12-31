@@ -11,6 +11,27 @@ defmodule Apiary.Runs.Worked do
   alias Apiary.Runs.{Run, SessionRecord}
 
   @doc """
+  run_ended_at/1 is when `run` ended, as an Ecto query expression: its exit, else its last
+  sign of life, else when its member left it, which writes no exit but a duration. Nil for
+  a run that a member has now.
+  """
+  defmacro run_ended_at(run) do
+    quote do
+      fragment(
+        """
+        coalesce(?, ?,
+          CASE WHEN ? IS NOT NULL THEN ? + ? * interval '1 millisecond' END)
+        """,
+        unquote(run).exited_at,
+        unquote(run).last_heartbeat_at,
+        unquote(run).member_since,
+        unquote(run).started_at,
+        unquote(run).duration_ms
+      )
+    end
+  end
+
+  @doc """
   sessions/1 is a row for each session record of the runs of `query`, bound as `:run`; for a
   run that a member has or had, which has none, a row for each session it started
   (`Apiary.Stages.member_sessions/1`), with no cost; and one row for a run with neither:
@@ -18,8 +39,8 @@ defmodule Apiary.Runs.Worked do
   starts with, each nil for none, and for a test work item's run always its walk's
   `workflow` (`Apiary.Runs.ListFacts.workflow/1`); `list_entry_id` and
   `work_item_process_id` of its run of the queue; `dispatch_run_id`; the session's
-  `session_number`, `started_at`, `ended_at`, the run's end or last sign of life for one with
-  no end, and `cost_usd`.
+  `session_number`, `started_at`, `ended_at`, the run's end (`run_ended_at/1`) for one with no
+  end, and `cost_usd`.
   """
   @spec sessions(Ecto.Queryable.t()) :: Ecto.Query.t()
   def sessions(query) do
@@ -47,21 +68,13 @@ defmodule Apiary.Runs.Worked do
           ),
         session_number: coalesce(s.session_number, m.sequence),
         started_at: coalesce(s.started_at, m.inserted_at),
-        # A run that its member left has no exit, but its start and its duration.
         ended_at:
           fragment(
-            """
-            coalesce(?, CASE WHEN ? IS NOT NULL THEN ? END, ?, ?,
-              CASE WHEN ? IS NOT NULL THEN ? + ? * interval '1 millisecond' END)
-            """,
+            "coalesce(?, CASE WHEN ? IS NOT NULL THEN ? END, ?)",
             s.ended_at,
             m.state,
             m.updated_at,
-            r.exited_at,
-            r.last_heartbeat_at,
-            r.member_since,
-            r.started_at,
-            r.duration_ms
+            run_ended_at(r)
           ),
         cost_usd: s.cost_usd
       }

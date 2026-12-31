@@ -12,7 +12,9 @@ of its column (`width`), on a page of a level's settings the level's sections an
 page's section (`sections`, `section`), on a list narrowed to one target that target
 (`narrowed`) and, in `crumb` slots, the page's segments of the breadcrumb. The shell shows
 one scope's sidebar at a time, the one the page belongs to, or, on a person's
-page and an Instance page, the one the person came from (Two levels, below).
+page and an Instance page, the one the person came from (Two levels, below). It fills
+`QoryUI.Frame.shell/1`, the frame of the shared look, with the entries of that scope: the bar
+(`top_bar/1`), the sidebar (`side_menu/1`), the second column and the page.
 
 - **A page belongs to one scope**: a workspace, an organisation, the person or the
   Instance. The navigation is data, `ApiaryWeb.Nav.Entry` values, and the entry a page
@@ -110,9 +112,9 @@ page and an Instance page, the one the person came from (Two levels, below).
   the core's of their group (`ApiaryWeb.Edition.account_menu_entries/1`), its group
   `:instance` after the theme. Nothing in it is about Qory Apiary itself, and so not the
   Instance level: Instance settings is the Qory Apiary menu's (below).
-- **The sidebar** holds the scope's pages, in groups, and at its foot the way out of them:
-  the connected applications, the scope's settings and the Qory Apiary menu. Each group is
-  a named `<nav>`: a workspace's Overview, then Record (Runs, Targets, Machines) and Guard
+- **The sidebar** (`QoryUI.Frame.side_menu/1`) holds the scope's pages, in groups, and at
+  its foot the way out of them: the connected applications, the scope's settings and the
+  Qory Apiary menu. Each group is a named `<nav>`: a workspace's Overview, then Record (Runs, Targets, Machines) and Guard
   (Network access, then Policy, which carries the policy's mode word alone, how many
   targets override the mode in its title; without `security` Network access alone, the record
   of it), then the targets the person pinned (`counts.pins`, the first seven in the
@@ -1780,7 +1782,7 @@ a tab 14 px and regular, the current one medium (and a tab's underline honey, th
 step); a count 12 px in the sans face, a tab's in a filled pill and a tab's denials red
 words without one; a pinned target 12.5 px mono; an entry of the second column 14 px, in the column and in
 its disclosure alike.
-The classes of the shell are in `ui/priv/css/frame.css` and in `app.css`'s shell block, and they are
+The classes of the shell are in `ui/priv/css/frame.css`, in `ui/priv/css/sidebar.css` and in `app.css`'s shell block, and they are
 `@layer qory`: a Tailwind display utility on the same element loses to them, so the shell
 hides its parts on phones in that block.
 
@@ -1937,7 +1939,7 @@ mark and the theme menu.
 A page composes components; it never writes a custom button, input, table, modal or
 badge. Those of the shared look are in `ui/` ([its README](../ui/README.md)): `QoryUI.Core` has the
 mark, messages, buttons, tooltips, the theme choice and icons, `QoryUI.Page` the main column and
-a page's header, `QoryUI.Frame` the top bar and its menus. The console's general ones are in
+a page's header, `QoryUI.Frame` the frame, the top bar and its menus, and the side menu. The console's general ones are in
 `ApiaryWeb.CoreComponents` (`core_components.ex`); the
 ones a group of pages shares are beside them: `RunComponents` for the runs list (its
 Filter menu's sections, the rail, the pager, the runs table and the preview), the run page
@@ -2257,7 +2259,7 @@ in), else the body's, so the server never re-renders for a clock. The full time 
 `title`. Everything else a person reads as a date, time or number goes through
 `ApiaryWeb.Format`.
 
-**Scripts.** A hook lives under `assets/js/hooks/`, or, as `Menu`, `Switcher` and `Toast`, under
+**Scripts.** A hook lives under `assets/js/hooks/`, or, as `Menu`, `NavDrawer`, `Switcher` and `Toast`, under
 `ui/priv/js/hooks/`, and is registered in `assets/js/hooks.js`, the collection `app.js` and an edition's bundle import. It holds no words (see
 [lingo.md](lingo.md)), and keeps in `localStorage` only a reading preference, such as
 the theme, the sidebar's fold or the keyboard shortcuts; filters, the order, the page and
@@ -4727,7 +4729,7 @@ the Activity page's.
   field, and only while Preferences' **Keyboard shortcuts** is on, as it is unless the
   reader turned it off (WCAG 2.1.4): a reading preference of the browser
   (`qory:shortcuts` in `localStorage`), written on `<html>` as `data-shortcuts="off"`
-  before the first paint, which every hook asks through `singleKeys()`
+  before the first paint, which every hook asks, the application's through `singleKeys()`
   (`assets/js/hooks/shortcuts.js`). A shortcut with ⌘ or Ctrl, such as ⌘K, asks nothing.
   In an output's text the arrow keys move the button **Comment** from sentence to sentence
   while it has the focus: one stop for Tab, whatever the length of the text.
