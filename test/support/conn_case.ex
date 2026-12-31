@@ -70,7 +70,7 @@ defmodule ApiaryWeb.ConnCase do
   def await_tasks do
     for pid <- Task.Supervisor.children(Apiary.Runs.TaskSupervisor) do
       ref = Process.monitor(pid)
-      assert_receive {:DOWN, ^ref, :process, ^pid, _reason}
+      assert_receive {:DOWN, ^ref, :process, ^pid, _reason}, 5_000
     end
 
     :ok

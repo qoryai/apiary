@@ -482,6 +482,14 @@ defmodule ApiaryWeb.UserLive.LoginLinkTest do
     def deliver(email, _config), do: raise("not sent: #{inspect(email.to)}")
   end
 
+  defmodule Refusing do
+    @moduledoc false
+    use Swoosh.Adapter
+
+    @impl true
+    def deliver(email, _config), do: {:error, "refused: #{inspect(email.to)}"}
+  end
+
   setup do: on_exit(&await_tasks/0)
 
   # Asked for in the link form, and in the password form with "Email me a link".
@@ -529,18 +537,24 @@ defmodule ApiaryWeb.UserLive.LoginLinkTest do
   test "an email that cannot be sent gets the same answer, and its log names no address" do
     user = user_fixture()
     mailer = Application.get_env(:apiary, Apiary.Mailer)
-    Application.put_env(:apiary, Apiary.Mailer, Keyword.put(mailer, :adapter, Raising))
     on_exit(fn -> Application.put_env(:apiary, Apiary.Mailer, mailer) end)
 
-    log =
-      capture_log(fn ->
-        {lv, send} = ask(:link, user.email)
-        assert send.() =~ "a log-in link is on its way"
-        await_tasks()
-        assert render(lv) =~ "a log-in link is on its way"
-      end)
+    for {adapter, line} <- [
+          {Raising, "a log-in link was not sent: RuntimeError"},
+          {Refusing, "a log-in link was not sent: the mail server did not take it"}
+        ] do
+      Application.put_env(:apiary, Apiary.Mailer, Keyword.put(mailer, :adapter, adapter))
 
-    assert log =~ "a log-in link was not sent: RuntimeError"
-    refute log =~ user.email
+      log =
+        capture_log(fn ->
+          {lv, send} = ask(:link, user.email)
+          assert send.() =~ "a log-in link is on its way"
+          await_tasks()
+          assert render(lv) =~ "a log-in link is on its way"
+        end)
+
+      assert log =~ line
+      refute log =~ user.email
+    end
   end
 end

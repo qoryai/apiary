@@ -275,12 +275,15 @@ defmodule ApiaryWeb.UserLive.Login do
   end
 
   # The lookup, the link and its email, in a task: the page answers without them, and does
-  # not learn of a failure. Of an exception the class alone is logged, never the address or the link.
+  # not learn of a failure. The log says that one was not sent, with an exception's class
+  # alone, never the address, the link or the mail server's reason.
   defp send_link(email) do
     Task.Supervisor.start_child(Apiary.Runs.TaskSupervisor, fn ->
       try do
-        if user = Accounts.get_user_by_email(email),
-          do: Accounts.deliver_login_instructions(user, &url(~p"/users/log-in/#{&1}"))
+        with %Accounts.User{} = user <- Accounts.get_user_by_email(email),
+             {:error, _reason} <-
+               Accounts.deliver_login_instructions(user, &url(~p"/users/log-in/#{&1}")),
+             do: Logger.error("a log-in link was not sent: the mail server did not take it")
       rescue
         exception ->
           Logger.error("a log-in link was not sent: #{inspect(exception.__struct__)}")
