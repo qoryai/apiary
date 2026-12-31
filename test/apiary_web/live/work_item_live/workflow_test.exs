@@ -2189,6 +2189,19 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
                "Waits for you: 1 point"
              )
 
+      # A member who may not decide has the same link by the stage and its state.
+      %{user: reader} = member_fixture(scope, :member)
+      list_explore_approvers!(scope, [scope.user.id])
+      reader = log_in_user(build_conn(), reader)
+      {:ok, view, _html} = live(reader, page(scope, work_item.number) <> "/ticket")
+      refute has_element?(view, "#work-item-stage-waits")
+
+      assert has_element?(
+               view,
+               ~s|#work-item-stage-decision a[href="#{page(scope, work_item.number)}/explore#work-item-needs"]|,
+               "Explore · Waits for a person"
+             )
+
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
       assert has_element?(view, "#work-item-needs-point-1", text)
       refute has_element?(view, "#work-item-stage-waits")

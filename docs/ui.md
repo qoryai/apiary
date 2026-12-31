@@ -307,7 +307,10 @@ place:
   again or Confirm on the step card; it is filled where none is. Where the block is on the page,
   the card has no "Waits for you" line: the block lists the points. On another tab, at
   Explore, the card links to the block: "Waits for you: 2 points", or "Your decision on
-  Explore" where the block lists no point. The block has the points, the note, "Criteria
+  Explore" where the block lists no point. To a member who may not decide, the block's heading
+  is the stage and its state, "Build · Waits for a person", "Build · Needs answers" or "Build ·
+  Paused", and under it is only why, with no form; at Explore, the card's link to a block with
+  points has the same words. The block has the points, the note, "Criteria
   this note changes" and one row with every button that sends them, in this order, and no
   output of the stage: the stage's tab shows those.
   An open finding in a point has no finding id. Below the points the block lists the

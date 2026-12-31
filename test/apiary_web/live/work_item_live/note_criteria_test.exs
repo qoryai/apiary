@@ -1926,6 +1926,12 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
       assert has_element?(view, "#work-item-stage-state", "Paused")
       refute has_element?(view, "#work-item-stage-decision")
+
+      # The block has the line alone, under the stage and its state.
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
+      assert has_element?(view, "#work-item-needs-h", "Explore · Paused")
+      assert has_element?(view, "#work-item-needs-paused", @pause_line)
+      refute has_element?(view, "#work-item-needs form")
     end
 
     test "on Qory's harness after the run pushed a verdict: paused all the same",
